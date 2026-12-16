@@ -125,11 +125,19 @@ void main(){
     P.x+=sq(C.g)*.18*sin(1.37*t+P.x*2.+P.z*1.91);
     P.z+=sq(C.g)*.14*cos(t+P.z*2.35);
   }else if(kind==7){
-    float theta=t*(7.+mod(swim.w,4.))+swim.w;
-    vec3 v=pos;v.x+=.127*sin(theta-pos.z*5.)*sq(pos.z+.46);
-    mat3 m=orientation(swim.x+.097*sin(theta),swim.y,.34*sin(theta*.35));
+    // A travelling wave grows from the shoulders into the forked tail.
+    // Phase is integrated per fish so accelerating never resets the beat.
+    float theta=swim.w,span=pos.z+.48,arg=theta-span*5.6;
+    float amplitude=.013+.163*span*span;
+    vec3 v=pos;
+    v.x+=amplitude*sin(arg);
+    v.z-=.031*span*span*sq(sin(arg));
+    if(tint.z<.1&&abs(pos.x)>.03)v.z+=abs(pos.x)*.35*cos(2.*theta);
+    float slope=.326*span*sin(arg)-5.6*amplitude*cos(arg);
+    mat3 m=orientation(swim.x+.041*sin(theta),swim.y,.17*sin(theta)+.092*sin(theta*2.));
     P=instance.xyz+instance.w*(m*v);
-    N=m*normal;species=swim.z;
+    N=m*normalize(vec3(normal.xy,normal.z-normal.x*slope));
+    species=swim.z;
   }
   gl_Position=depthOnly==1?vec4(solar(P),1.):vp*vec4(P,1.);
 }`;
@@ -177,27 +185,49 @@ void main(){
     n=bump(n,a.r,.055);
     ao=.41+.54*noise(P.xz*.74);
     vec2 ground=eye.xz+(P.xz-eye.xz)*(eye.y/(eye.y-P.y));
-    vec3 glow=vec3(0.);
+    // Only a diffuse shadow falls beneath visitors. No spinning field.
     for(int i=0;i<20;i++){
       if(i==visitors)break;
       vec2 delta=ground-eddy[i].xy;
-      float r=length(delta);
-      if(r<1.64){
-        float a=atan(delta.y,delta.x)+t*1.26;
-        float band=r-.52-.09*cos(3.*a-5.*r)-.14*sin(a*2.+4.*r);
-        float fall=exp(-2.76*r*r)*eddy[i].z;
-        base*=1.-fall*.87;
-        vec3 col=mix(vec3(1.,.28,.022),vec3(.025,.92,1.),eddy[i].w);
-        float shoal=exp(-24.*band*band)*(.48+.5*cos(3.*a-r*12.));
-        glow+=col*eddy[i].z*(.126*shoal+.046*fall);
-      }
+      base*=1.-.49*exp(-3.8*dot(delta,delta))*eddy[i].z;
     }
     if(dance.w>0.){
       float r=length(ground-dance.xy);
-      base*=1.-.63*exp(-.41*r*r)*dance.w;
+      base*=1.-.44*exp(-.41*r*r)*dance.w;
     }
-    emission+=glow;
+    vec2 under=P.xz-center;
+    float pool=exp(-1.54*dot(under,under));
+    base*=1.-.64*pool;
+    emission+=pool*vec3(.094,.039,.013)*(1.+dance.z*2.);
     spec=.026;
+  }else if(kind==9){
+    float grain=noise(P.xz*94.);
+    float growth=sin(C.y*191.+1.9*grain+.8*sin(C.x*47.));
+    float rim=smoothstep(.89,1.,C.y);
+    float ridge=smoothstep(.07,.96,C.z);
+    float nacre=.5+.5*sin(22.*C.y+5.*dot(v,n)+2.*grain);
+    base=mix(vec3(.46,.044,.025),vec3(1.,.53,.218),ridge);
+    base=mix(base,vec3(1.,.78,.49),rim*.92);
+    base=mix(base,mix(vec3(.71,.44,.53),vec3(.95,.79,.59),nacre),
+       .76*(1.-smoothstep(.26,.81,C.y)));
+    base*=.81+.21*grain+.089*growth;
+    base*=1.-.8*exp(-9.1*dot(P.xz-center,P.xz-center));
+    n=bump(n,grain+.22*growth,.0025);
+    float wave=.5+.5*cos(6.*C.y-2.45*t);
+    emission=base*(.22+.17*ridge+.15*wave+(.44+1.44*rim)*dance.z);
+    emission+=vec3(.89,.27,.08)*rim*(.12+.37*ridge);
+    gloss=74.;spec=.35;
+  }else if(kind==10){
+    float fresnel=pow(1.-sat(dot(v,n)),1.8);
+    float band=.5+.5*sin(8.*dot(v,n)+n.z*2.8+t*.86);
+    vec3 pearl=mix(vec3(.99,.68,.54),vec3(.25,.94,1.),band);
+    base=pearl*.56;
+    float glint=pow(sat(dot(n,normalize(vec3(-.48,1.,-.38)))),68.);
+    emission=pearl*(.33+.28*fresnel+.15*sin(2.45*t)+.54*dance.z)
+      +vec3(2.4,2.6,2.4)*glint+vec3(.17,.47,.64)*fresnel;
+    gloss=123.;spec=.68;
+  }else if(kind==11){
+    emission=vec3(.58,.96,1.)*(1.21+.38*sin(2.45*t+C.x*4.)+2.4*dance.z);
   }else if(kind==1){
     vec3 w=pow(abs(n),vec3(4));w/=dot(w,vec3(1));
     vec3 p=P*.66;
@@ -239,15 +269,15 @@ void main(){
     float flank=smoothstep(-.51,.09,C.y);
     vec3 silver=mix(vec3(.75,.92,.95),vec3(.024,.17,.24),flank);
     vec3 gold=mix(vec3(1.,.76,.16),vec3(1.,.19,.024),flank);
-    base=species<.5?silver:gold;
+    float curious=smoothstep(1.,2.,species);
+    vec3 bright=mix(vec3(1.,.32,.014),vec3(.032,.86,1.),smoothstep(2.,3.,species));
+    base=mix(silver,gold,smoothstep(0.,1.,species));
     if(C.z<.5)base=vec3(1.,.56,.04);
-    if(length((L.zy-vec2(-.339,.021))*vec2(.91,1.))<.039)base=vec3(.006);
-    if(species>1.5){
-      vec3 bright=species>2.5?vec3(.032,.86,1.):vec3(1.,.28,.013);
-      base*=vec3(.045,.11,.19);
-      emission=bright*(.045+1.7*smoothstep(.25,.84,C.y)+.96*(1.-C.z));
-      if(abs(L.z+.07)<.043)emission*=.11;
-    }
+    base=mix(base,base*vec3(.095,.17,.32),curious);
+    float stripe=1.-smoothstep(.013,.027,abs(L.y-.039+.096*L.z*L.z));
+    emission=curious*bright*(.045+1.36*smoothstep(.23,.84,C.y)+.92*(1.-C.z)+.51*stripe);
+    if(abs(L.z+.07)<.039)emission*=.15;
+    if(length((L.zy-vec2(-.339,.021))*vec2(.91,1.))<.039){base=vec3(.006);emission*=.06;}
     spec=.74;gloss=55.;
   }
   vec2 st=solar(P).xy*2.36;

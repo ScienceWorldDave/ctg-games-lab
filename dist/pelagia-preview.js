@@ -120,25 +120,54 @@ export function reefPreview(canvas,room,controls){
       if(f<=0)continue;
       const u=(m[0]*X+m[4]*Y+m[8]*Z+m[12])*f,v=(m[1]*X+m[5]*Y+m[9]*Z+m[13])*f;
       if(abs(u)>1.06||abs(v)>1.06)continue;
-      const h=data[n+4],p=data[n+5],a=sin(h)*cos(p),b=sin(p),c=-cos(h)*cos(p);
+      const phase=data[n+7],h=data[n+4]+.041*sin(phase),p=data[n+5],a=sin(h)*cos(p),b=sin(p),c=-cos(h)*cos(p);
       const w=m[3]*a+m[7]*b+m[11]*c,scale=data[n+3]*f*.25;
       const dx=width*scale*(m[0]*a+m[4]*b+m[8]*c-w*u);
       const dy=-height*scale*(m[1]*a+m[5]*b+m[9]*c-w*v);
       const radius=min(37,max(.8,sqrt(dx*dx+dy*dy))),side=radius*.23+.5;
       const ox=x+width*.5*(1+u),oy=y+height*.5*(1-v);
       const length=dx*dx+dy*dy+.001;
-      const shimmer=sin(data[n+7]+h*3);
-      const col=species===3?rgb(63,236,255):species===2?rgb(255,184,39):species===1?rgb(240,132+shimmer*50,38):rgb(122+shimmer*92,169+shimmer*55,191+shimmer*43);
-      const x0=max(x,Math.floor(ox-abs(dx)-side)),x1=min(x+width,ox+abs(dx)+side);
-      const y0=max(y,Math.floor(oy-abs(dy)-side)),y1=min(y+height,oy+abs(dy)+side);
+      const shimmer=sin(phase+h*3);
+      const gold=min(1,species),lit=max(0,min(1,species-1)),blue=max(0,species-2);
+      const red=(122+shimmer*74)*(1-gold)+gold*240+lit*15-blue*192;
+      const green=(169+shimmer*45)*(1-gold)+gold*(139+shimmer*31)+lit*45+blue*52;
+      const cyan=(191+shimmer*43)*(1-gold)+gold*38+blue*217;
+      const col=rgb(red,green,cyan),flank=rgb(red*.45,green*.67,cyan*.8);
+      const edge=side+radius*.28;
+      const x0=max(x,Math.floor(ox-abs(dx)*1.14-edge)),x1=min(x+width,ox+abs(dx)*1.14+edge);
+      const y0=max(y,Math.floor(oy-abs(dy)*1.14-edge)),y1=min(y+height,oy+abs(dy)*1.14+edge);
+      const beat=sin(phase-4.65),bend=sin(phase-2.46);
       for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
         const idx=j*W+i;
         if(depth[idx]>f)continue;
-        const along=((i-ox)*dx+(j-oy)*dy)/length,across=((i-ox)*dy-(j-oy)*dx)/(side*radius);
-        if(along*along+across*across<.76||along<-.7&&along>-1.13&&abs(across)<(-along-.7)*2.1){
-          atlas[idx]=across>.34?rgb(30,91,120):col;depth[idx]=f;
+        const along=((i-ox)*dx+(j-oy)*dy)/length;
+        if(along< -1.13||along>.95)continue;
+        // Bend the caudal peduncle and forked tail through the same
+        // varying phases as the 3D instances, even when hovering.
+        const span=.5*(1-along);
+        const curve=span*span*(bend*(1-span)+beat*span)*radius*.28;
+        const across=(((i-ox)*dy-(j-oy)*dx)/radius-curve)/side;
+        const tail=along<-.54&&abs(across)<(-along-.5)*1.9&&along>-.87-.25*abs(across);
+        const body=(along-.11)**2*1.42+across*across*(1-.55*along)<.94;
+        if(tail||body){
+          const eye=radius>9&&abs(along-.6)<.098&&abs(across-.4)<.22;
+          atlas[idx]=eye?rgb(9,21,32):tail||across>.51?flank:col;depth[idx]=f;
         }
       }
+    }
+  }
+  // The CPU habitat includes the unoccupied shell. Scatter light across
+  // the fluted rim when someone stands at the shared projection eye.
+  const floorView=views.find(v=>v.s.panel===4);
+  function pearl(tide,t){
+    const {x,y,width,height,s}=floorView;
+    const px=x+width*room.center[0]/s.w,py=y+height*room.center[1]/s.h;
+    const glow=.58+.21*sin(t*2.45)+tide.pearl;
+    for(let j=Math.floor(py-97);j<py+97;j++)for(let i=Math.floor(px-98);i<px+98;i++){
+      const a=(i-px)/89,b=(j-py)/87,r=a*a+b*b;
+      if(r>1.19)continue;
+      const k=j*W+i,v=atlas[k],g=glow*(.43*max(0,1-r*12)+tide.pearl*.43*(1-r*.78));
+      atlas[k]=rgb((v&255)+84*g,((v>>8)&255)+112*g,((v>>16)&255)+134*g);
     }
   }
   return function draw(game,players){
@@ -152,7 +181,7 @@ export function reefPreview(canvas,room,controls){
       key=id;map=viewMap(camera,views,room);
       image=ctx.createImageData(w,h);pixels=new Uint32Array(image.data.buffer);
     }
-    atlas.set(backdrop);depth.fill(0);
+    atlas.set(backdrop);depth.fill(0);pearl(game.tide,game.time);
     for(const a of game.tide.rays){pose(a);for(const view of map.panels)animal(view);}
     const shoal=school(game);
     for(const v of map.panels)fish(v,shoal);

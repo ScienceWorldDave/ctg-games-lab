@@ -447,7 +447,15 @@ export function createPlan(canvas,room){
       line([i,-1],[i,11],'#25434b');line([-1,i],[11,i],'#25434b');
     }
     if(game.tide){
-      for(const c of game.tide.currents)circle(c.p,k*.62,c.link?'#83efff':'#ffb974',false);
+      // Mark the common eye on the operator's plan with the same scallop.
+      const [ox,oz]=room.center;
+      for(let i=-6;i<=6;i++){
+        const a=i*.20;
+        line([ox,oz+.33],[ox+.69*Math.sin(a),oz+.33-.79*Math.cos(a)],'#e99c65',Math.max(1,k*.044));
+      }
+      circle(room.center,k*.17,game.tide.pearl>.5?'#fffde2':'#a0ebfc');
+      for(const c of game.tide.currents)if(c.visiting&&!c.shy)
+        circle(c.p,k*.53,c.link?'#83efff':'#ffb974',false);
       if(game.tide.pass)circle(game.tide.pass.focus,k*.94,'#fcfbce',false);
       for(const {p,size,yaw} of game.tide.rays){
         if(p[1]>=.1)continue;

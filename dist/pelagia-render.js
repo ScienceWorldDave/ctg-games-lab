@@ -1,5 +1,5 @@
 import {frames,offAxis,diff,dot,referenceLayout} from './spatial.js';
-import {manta,pilchard,reefs,seabed} from './pelagia-mesh.js';
+import {manta,pilchard,reefs,seabed,scallop} from './pelagia-mesh.js';
 import {schools} from './pelagia-school.js';
 import * as S from './pelagia-shaders.js';
 
@@ -67,7 +67,8 @@ export function pelagiaProjection(gl,room,program,layout){
   function draw(mesh){
     gl.bindVertexArray(mesh.vao);gl.drawElements(gl.TRIANGLES,mesh.n,gl.UNSIGNED_INT,0);
   }
-  const floor=upload(seabed(room.center)),ray=upload(manta()),wave=upload(field(),[2]);
+  const floor=upload(seabed(room.center)),shell=upload(scallop(room.center));
+  const ray=upload(manta()),wave=upload(field(),[2]);
   const colonies=reefs(room.center).map(p=>({mesh:upload(p),center:p.center,radius:p.radius}));
   for(const cam of cameras)cam.reefs=colonies.filter(p=>visible(p,cam.vp));
   const fish=upload(pilchard()),instances=gl.createBuffer();
@@ -162,14 +163,14 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     const eddies=new Float32Array(80);
     const {currents,pass}=game.tide;
-    currents.forEach((c,i)=>eddies.set([...c.p,c.fade,c.link],4*i));
+    currents.forEach((c,i)=>eddies.set([...c.p,c.fade*(c.shy?0:1),c.link],4*i));
     function objects(cam){
       const u=use(cam?'shaded':'depth',cam?.vp);
       gl.uniform1i(u.depthOnly,cam?0:1);
       if(cam){
         gl.uniform1i(u.visitors,currents.length);gl.uniform4fv(u.eddy,eddies);
-        if(pass)gl.uniform4f(u.dance,...pass.focus,0,Math.min(1,(game.time-pass.time)*.63,(pass.time+pass.duration-game.time)*.46));
-        else gl.uniform4f(u.dance,0,0,0,0);
+        if(pass)gl.uniform4f(u.dance,...pass.focus,game.tide.pearl,Math.min(1,(game.time-pass.time)*.63,(pass.time+pass.duration-game.time)*.46));
+        else gl.uniform4f(u.dance,0,0,game.tide.pearl,0);
         sample(u.shade,sun.depth,4);sample(u.flux,flux.rgb,3);
         sample(u.sand,maps[0],0);sample(u.rock,maps[1],1);sample(u.skin,maps[2],2);
       }
@@ -179,6 +180,7 @@ export function pelagiaProjection(gl,room,program,layout){
       }
       gl.bindVertexArray(fish.vao);gl.drawElementsInstanced(gl.TRIANGLES,fish.n,gl.UNSIGNED_INT,0,count);
       for(const p of cam?cam.reefs:colonies)draw(p.mesh);
+      if(!cam||cam.frame.panel===4)draw(shell);
       if(cam)draw(floor);
     }
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);select(sun);gl.clear(gl.DEPTH_BUFFER_BIT);

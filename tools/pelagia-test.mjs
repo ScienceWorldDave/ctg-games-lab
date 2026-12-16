@@ -4,7 +4,7 @@ import {parseGallery,createPlayer,spawn,rayHit} from '../dist/game.js';
 import {pelagia,swimDemo} from '../dist/pelagia.js';
 import {schools} from '../dist/pelagia-school.js';
 import {waterAudio} from '../dist/pelagia-audio.js';
-import {manta,pilchard} from '../dist/pelagia-mesh.js';
+import {manta,pilchard,scallop} from '../dist/pelagia-mesh.js';
 const room=parseGallery(fs.readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
 const a=createPlayer([4.2,3.7],0),b=createPlayer([5.5,4.1],1);
 function advance(game,duration,players){
@@ -54,7 +54,7 @@ advance(step,.45,[walker]);
 for(let i=0;i<40;i++){walker.point[1]-=.037;step.tick(1/60,[walker]);}
 assert.equal(step.tide.runs.length,1);
 assert.equal(step.tide.runs[0].dir[1],-1);
-for(const build of [manta,pilchard]){
+for(const build of [manta,pilchard,()=>scallop(room.center)]){
   const {vertices,indices}=build();
   assert(vertices.every(Number.isFinite));
   assert(indices.every(i=>i<vertices.length/10));
@@ -73,7 +73,7 @@ const ctx={currentTime:0,sampleRate:48000,createBuffer:(_,n)=>({getChannelData:(
   createGain:node,createStereoPanner:node,createOscillator:node,createBiquadFilter:node,createBufferSource:node};
 const audio=waterAudio(ctx,node(),node());
 audio.select(true);audio.score();audio.follow(live.tide);
-for(const k of ['rush','call','dive','shoal'])audio.cue(k,[3,4],2);
+for(const k of ['rush','call','dive','shoal','pearl'])audio.cue(k,[3,4],2);
 assert(voices.length>20);
 assert.equal(voices.filter(v=>!v.stopped).length,2);
 audio.select(false);assert(voices.every(v=>v.stopped));
@@ -82,10 +82,98 @@ console.log('Pelagia ambience, spatial automation, cues and release passed');
 for(const count of [1,2]){
   const show=pelagia(room);
   const people=Array.from({length:count},(_,i)=>createPlayer(spawn(room,i),i));
-  for(let j=0;j<300;j++){
+  for(let j=0;j<400;j++){
     people.forEach((visitor,i)=>swimDemo(visitor,i,room,show.time,1/60,show.time*1000));
     show.tick(1/60,people);
   }
   assert.equal(show.tide.pass.group,count);
 }
 console.log('Automatic solo and cooperative demonstrations passed');
+
+// The same swimmers peel off, hold station and retreat. A turn or a
+// tracking jump must never drag or teleport a fish with the visitor.
+const [cx,cz]=room.center;
+function footOf(p,k){
+  const m=1.54/(1.54-Math.min(0,p[k+1]));
+  return [cx+(p[k]-cx)*m,cz+(p[k+2]-cz)*m];
+}
+const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+const chimes=[];
+const reef=pelagia(room,k=>chimes.push(k)),guest=createPlayer([cx-1.45,cz],9);
+const original=reef.tide.fish.slice(),total=schools(room)(reef).count;
+let before=original,first=Infinity;
+function watch(speed,frames,quiet=false){
+  for(let i=0;i<frames;i++){
+    guest.point[0]+=speed/60;
+    reef.tick(1/60,[guest]);
+    const after=reef.tide.fish,c=reef.tide.currents[0];
+    if(c.visiting)first=Math.min(first,reef.time);
+    assert.equal(original.length,after.length);
+    if(quiet)assert(c.shy&&!c.visiting&&!c.calm);
+    for(let k=0;k<after.length;k+=8){
+      assert.equal(original[k+3],after[k+3]);
+      assert(distance(footOf(before,k),footOf(after,k))<.055);
+      assert(Math.abs(before[k+4]-after[k+4])<.20);
+      assert.notEqual(before[k+7],after[k+7]);
+      if(quiet&&c.quietSince&&reef.time-c.quietSince>1&&after[k+1]<0)
+        assert(distance(footOf(after,k),guest.point)>1.15);
+    }
+    before=after.slice();
+  }
+}
+watch(.725,120);
+assert(first<2);
+watch(0,210);
+assert(reef.tide.currents[0].visiting>=4);
+assert.equal(chimes.filter(k=>k==='pearl').length,1);
+assert(reef.tide.pearl>.99);
+assert.equal(schools(room)(reef).count,total);
+let leftSchool=0;
+for(let k=0;k<original.length;k+=8){
+  const poses=reef.tide.fish;
+  if(poses[k+6]>1.6&&distance(footOf(poses,k),room.center)<1.25&&
+    distance(footOf(original,k),room.center)>1.7)leftSchool++;
+}
+assert(leftSchool>0);
+watch(2.7,51);
+assert(reef.tide.pearl<.2);
+watch(0,172,true);
+// Interrupt the recovery with brisk walking under the run threshold.
+watch(-1.42,39,true);
+watch(0,300,true);
+watch(0,70);
+assert(reef.tide.currents[0].visiting>0);
+assert.equal(schools(room)(reef).count,total);
+const duet=pelagia(room),scout=createPlayer([3,4],2),other=createPlayer([7.9,4],3);
+advance(duet,3,[scout,other]);
+for(let i=0;i<32;i++){
+  scout.point[1]-=.04;
+  duet.tick(1/60,[scout,other]);
+}
+advance(duet,1,[scout,other]);
+assert(duet.tide.currents[0].shy&&!duet.tide.currents[1].shy);
+assert(duet.tide.currents[1].visiting>0);
+advance(duet,.8,[other]);
+advance(duet,.8,[scout,other]);
+assert(duet.tide.currents.find(c=>c.id===scout.id).shy);
+assert(JSON.stringify(live.tide).length<128*1024);
+console.log('School continuity, bounded turns, pearl, walking, per-person retreat, restart and full five-second recovery passed');
+
+for(const hz of [4,15,30,60,120]){
+  const dt=1/hz,sim=pelagia(room),v=createPlayer([cx-2,cz],1);
+  sim.tick(0,[v]);
+  for(let i=0;i<hz;i++){
+    v.point[0]+=dt*.9;
+    sim.tick(dt,[v]);
+    assert(!sim.tide.currents[0].shy);
+  }
+  for(let i=0;i<hz;i++){
+    v.point[0]+=dt*2.2;
+    sim.tick(dt,[v]);
+  }
+  const c=sim.tide.currents[0];
+  assert(c.shy);
+  for(let i=0;i<7*hz&&c.shy;i++)sim.tick(dt,[v]);
+  assert(!c.shy&&sim.time-c.quietSince>=5&&sim.time-c.quietSince<=5+dt+.001);
+}
+console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');

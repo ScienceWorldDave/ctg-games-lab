@@ -85,6 +85,11 @@ export function waterAudio(ctx,music,fx){
         note(events,t+.043*j+.034*Math.random(),hz*.64,hz*1.16,.18+.08*Math.random(),.016,.042,pan);
       }
     }
+    if(kind==='pearl'){
+      note(events,t,880,880,1.78,.023,.054,pan);
+      note(events,t+.09,1317.4,1318.5,2.1,.055,.035,pan);
+      note(events,t+.17,1760,1760,1.67,.06,.017,pan);
+    }
     if(kind==='call'){
       const chord=group>1?[146.83,220,293.66,369.99,440,659.25]:[146.83,220,440];
       chord.forEach((hz,i)=>note(events,t+.175*i,hz*.97,hz,3.86,.39,.077,pan,-pan));

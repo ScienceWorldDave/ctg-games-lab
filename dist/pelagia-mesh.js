@@ -97,14 +97,50 @@ export function manta(reduced=false){
 
 export function pilchard(){
   const g=new Mesh();
-  g.grid(10,10,7,(u,v)=>[v,.4+.6*cos(tau*u),1],(u,v)=>{
+  g.grid(12,14,7,(u,v)=>[v,.4+.6*cos(tau*u),1],(u,v)=>{
     const r=pow(sin(PI*v),.72)*(1-.47*v);
-    return [sin(tau*u)*r*.085,cos(tau*u)*r*.174,v*.81-.48];
+    return [sin(tau*u)*r*.105,cos(tau*u)*r*.174,v*.81-.48];
   });
   for(const s of [-1,1]){
-    g.grid(2,1,7,[.85,.78,0],(u,v)=>[0,s*u*(.04+.12*v),.265+.07*u+.134*v+.076*v*u]);
+    g.grid(4,5,7,[.85,.78,0],(u,v)=>[0,s*u*(.047+.145*v),.262+.042*u+.127*v+.123*v*u]);
+    g.grid(2,3,7,[.45,.66,.6],(u,v)=>[0,s*(.118-.042*v+.06*u*(1-v)),-.17+.39*v+.079*u]);
     g.grid(2,1,7,[.5,.4,0],(u,v)=>[s*(.052+.093*v),-.04*v,-.21+.16*u+.18*v*(1-u)]);
   }
+  return g.finish();
+}
+
+// A fluted valve with a rolled edge, hinge, and a round pearl centred
+// directly on the eye's vertical axis. Its footprint is about 1.2 m.
+export function scallop([x,z]){
+  const g=new Mesh(),ribs=17;
+  function valve(u,v,back=false){
+    const q=2*u-1,a=q*1.292,groove=.5-.5*cos(tau*ribs*u);
+    const edge=1.61-.57*pow(abs(q),1.62)+.048*groove+.014*sin(17*a);
+    const r=edge*v;
+    const bowl=-1.40+.39*sq((v-.41)/.66)+.046*sin(4*a)*v*v;
+    const pleat=(.085*groove+.005*sin(4*tau*ribs*u))*(.17*v+.83*v*v);
+    const h=back?bowl-.065-.26*(1-v)+pleat*.67:bowl+pleat;
+    return [x+r*sin(a),h,z+.64-r*cos(a)];
+  }
+  const tint=(u,v)=>[u,v,.5-.5*cos(tau*ribs*u)];
+  g.grid(306,66,9,tint,valve);
+  g.grid(204,12,9,tint,(u,v)=>valve(u,v,true),-1);
+  g.grid(306,5,9,u=>tint(u,1),(u,v)=>{
+    const top=valve(u,1),bottom=valve(u,1,true);
+    return [top[0],top[1]*(1-v)+bottom[1]*v,top[2]];
+  });
+  for(const side of [0,1]){
+    g.grid(64,2,9,u=>tint(side,u),(u,v)=>{
+      const a=valve(side,u),b=valve(side,u,true);
+      return [a[0],a[1]*(1-v)+b[1]*v,a[2]];
+    });
+    g.oval([x+(side-.5)*.43,-1.36,z+.634],[.29,.104,.133],9,[side,.89,.8]);
+  }
+  for(let i=0;i<ribs;i++){
+    const p=valve((i+.5)/ribs,.945);
+    g.oval(p,[.022,.016,.022],11,[i/ribs,0,0],10);
+  }
+  g.oval([x,-1.143,z],[.234,.234,.234],10,[1,1,1],72);
   return g.finish();
 }
 

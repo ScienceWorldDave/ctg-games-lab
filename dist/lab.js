@@ -126,7 +126,7 @@ function updateControls(){
   $('jump').hidden=!!game.tree;
   document.querySelector('.open-editor').href=mode==='live'?'./operator.html?editor':'./?editor';
   const hints=game.tide?
-    {drag:'Bring two visitors together and hold still.',mouse:'Move quickly to send a school up the wall.',simulate:'Watch for a dive as visitors gather.'}:game.tree?
+    {drag:'Move slowly or rest on the pearl.',mouse:'After a dash, slow down for five seconds.',simulate:'Watch fish approach, scatter and return.'}:game.tree?
     {drag:'Drag a visitor onto an amber root tip across from Wall 2.',mouse:'Rest on an amber root tip across from Wall 2.',simulate:'Visitors send light from the far side of the room.'}:
     game.garden?
     {mouse:settings.forestJumps?'Follow a root. Click to jump.':'Follow a root and hold still to charge it.',simulate:'Watch roots carry light into trees.',drag:'Add a visitor with + or drag a player onto a root.'}:
@@ -216,8 +216,8 @@ async function main(){
     $('legend').innerHTML=game.garden?'<span>Walk to grow roots</span><span>Stay to charge a tree</span>':'<span>❄ Step to freeze</span><span>ϟ Discharge</span><span>» Shoot for rapid fire</span><span>Step on a can to spray</span>';
     if(game.tide){
       $('title').textContent=orbit?.preview?'Pelagia · CPU preview':'Pelagia';
-      $('goal').textContent='Walk to scatter the fish. Stand together to draw a manta closer.';
-      $('legend').innerHTML='<span>Amber · Following</span><span>Turquoise · Swimming together</span>';
+      $('goal').textContent='Move slowly to meet the fish. Stand on the pearl for the best view.';
+      $('legend').innerHTML='<span>Amber · Curious</span><span>Turquoise · Together</span>';
     }
     if(game.tree){
       $('title').textContent='Heartwood';
@@ -421,7 +421,10 @@ async function main(){
     live.display(orbit?.preview?null:orbit,now);
   }
   function frame(now){
-    const dt=previous?Math.min(game.tree ? .35 : .08,(now-previous)/1000):0;
+    // Pelagia substeps its swimmers. Let a slow CPU preview advance
+    // through the full interval between frames, up to a suspension guard.
+    const maxStep=game.tree ? .35 : game.tide&&orbit?.preview ? .30 : .08;
+    const dt=previous?Math.min(maxStep,(now-previous)/1000):0;
     previous=now;
     if(mode==='live'){
       linkedFrame(now);

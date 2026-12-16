@@ -6,6 +6,18 @@ Serve dist over HTTP. The static lab uses WebGL 2 and the supplied metric galler
 
 Drag the 3D view to orbit or look around inside the room. Scroll to zoom. The inside camera is at the gallery centre, 1.54 m above the floor. The floor map follows the camera heading. Move on the map with the mouse or arrow keys. In Drag players mode move a numbered person, use brackets to select, and press Space on the floor view to jump or Enter to fire. Simulator supports 1–20 walking players. Jump and Fire are manual controls. Present hides controls. Escape returns.
 
+## Pelagia
+
+Choose Pelagia in the lab. Open [two simulated visitors](http://127.0.0.1:8080/#game=pelagia&mode=simulate&count=2) on the installed server to watch the approach from above. Inside room looks through the calibrated screens at the common eye. Hide people removes preview avatars. No avatars, controls or labels enter the projection.
+
+* Move to part nearby fish. A quick stride sends a school up the wall along the direction of travel. Jump for a deliberate release. Routes towards the open doorway are suppressed.
+* Pause and a cluster of amber fish gathers. Two or more people resting within 2.35 m turn their fish turquoise and draw in a larger school. A solo visitor can summon the manta after three seconds of stillness. The ray finishes its pass before it accepts another invitation.
+* The first pair in Simulator walk together, wait, then split. Drag players to test other positions. Enable Sound for a stereo current that follows the manta, pitched bubble sounds, a group chord and a low swell on the dive.
+
+For projection, use the [gallery instructions](CTG-OPERATIONS.md#pelagia-gallery-check). Pelagia shares the lab's room mesh, projection math, tracking, operator snapshots and mixer. The gallery advances the simulation once per frame. The operator reconstructs the same fish from the compact snapshot. The scene uses its own indexed reef meshes, deforming mantas, instanced fish, local material maps, a directional depth map and an animated caustic texture. Each off-axis view gets a depth buffer, underwater light scattering, ambient occlusion, bloom and tone mapping. The WebGL 2 renderer uses floating-point colour targets when available. Three local WebP maps provide generated material textures. In browsers without WebGL 2, the simulator labels its reduced-detail CPU preview. It projects the animated animals and visitors against a baked image of the five reef surfaces. The projection output requires WebGL 2. No external downloads are needed at runtime.
+
+Run `node tools/pelagia-test.mjs` to check visitor response, the dive trajectory, deterministic Live reconstruction with 20 people, audio automation and mesh integrity.
+
 ## Bioluminescent Forest
 
 New visitors trigger entry waves by default. Enable Jump waves in Parameters to trigger a wave by clicking in Mouse mode or pressing Space. Use Drag players and + to test new visitors. The wave briefly previews the interactive foliage without charging it. Moving leaves a trail and scatters spores. Both controls can be set to zero. Twelve floor plants glow as you cross them.

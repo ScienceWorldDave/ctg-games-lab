@@ -1,0 +1,222 @@
+import {frames,offAxis,diff,dot,referenceLayout} from './spatial.js';
+import {manta,pilchard,reefs,seabed} from './pelagia-mesh.js';
+import {schools} from './pelagia-school.js';
+import * as S from './pelagia-shaders.js';
+
+function field(){
+  const v=[],idx=[],n=256;
+  for(let i=0;i<=n;i++)for(let j=0;j<=n;j++){
+    v.push(i/n*1.25-.125,j/n*1.25-.125);
+    const a=i*(n+1)+j;
+    if(i<n&&j<n)idx.push(a,a+1,a+n+1,a+n+1,a+1,a+n+2);
+  }
+  return {vertices:new Float32Array(v),indices:new Uint32Array(idx)};
+}
+function visible({center,radius},mat){
+  const [x,y,z]=center;
+  for(const i of [0,1,2])for(const s of [1,-1]){
+    const a=mat[3]+s*mat[i],b=mat[7]+s*mat[i+4],c=mat[11]+s*mat[i+8];
+    if(x*a+y*b+z*c+mat[15]+s*mat[i+12]<-radius*Math.hypot(a,b,c))return false;
+  }
+  return true;
+}
+export function pelagiaProjection(gl,room,program,layout){
+  const eye=[room.center[0],1.54,room.center[1]];
+  const cameras=frames(room).map(frame=>{
+    const {corners:[a,b,c,d]}=frame;
+    const mesh=upload({vertices:new Float32Array([a,b,c,d].flat()),indices:new Uint32Array([0,1,2,0,2,3])},[3]);
+    return {frame,mesh,vp:offAxis(frame,eye,.08,120)};
+  });
+  const updateFish=schools(room);
+  const hdr=!!gl.getExtension('EXT_color_buffer_float');
+  const programs={};
+  for(const [name,vs,fs] of [
+    ['light',S.fluxVS,S.fluxFS],['sky',S.plane,S.sky],['shaded',S.creatures,S.material],['depth',S.creatures,S.shadow],
+    ['dust',S.motes,S.dust],['fog',S.plane,S.scatter],['reduce',S.plane,S.reduce],['display',S.screen,S.develop]
+  ]){
+    const p=program(gl,vs,fs);
+    const u={};
+    for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){
+      const k=gl.getActiveUniform(p,i).name;
+      u[k.replace('[0]','')]=gl.getUniformLocation(p,k);
+    }
+    programs[name]={p,u};
+  }
+  let frameTime=0;
+  function use(name,matrix){
+    const {p,u}=programs[name];gl.useProgram(p);
+    if(u.t)gl.uniform1f(u.t,frameTime);
+    if(u.eye)gl.uniform3fv(u.eye,eye);
+    if(u.center)gl.uniform2fv(u.center,room.center);
+    if(matrix&&u.vp)gl.uniformMatrix4fv(u.vp,false,matrix);
+    return u;
+  }
+  function upload({vertices,indices},sizes=[3,3,3,1]){
+    const vao=gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    for(const [target,bytes] of [[gl.ARRAY_BUFFER,vertices],[gl.ELEMENT_ARRAY_BUFFER,indices]]){
+      gl.bindBuffer(target,gl.createBuffer());gl.bufferData(target,bytes,gl.STATIC_DRAW);
+    }
+    const stride=sizes.reduce((a,b)=>a+b,0)*4;
+    let off=0;
+    sizes.forEach((size,i)=>{
+      gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,stride,off);off+=size*4;
+    });
+    return {vao,n:indices.length};
+  }
+  function draw(mesh){
+    gl.bindVertexArray(mesh.vao);gl.drawElements(gl.TRIANGLES,mesh.n,gl.UNSIGNED_INT,0);
+  }
+  const floor=upload(seabed(room.center)),ray=upload(manta()),wave=upload(field(),[2]);
+  const colonies=reefs(room.center).map(p=>({mesh:upload(p),center:p.center,radius:p.radius}));
+  for(const cam of cameras)cam.reefs=colonies.filter(p=>visible(p,cam.vp));
+  const fish=upload(pilchard()),instances=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,instances);
+  gl.bufferData(gl.ARRAY_BUFFER,3200*32,gl.DYNAMIC_DRAW);
+  for(let i=4;i<=5;i++){
+    gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,16*(i-4));gl.vertexAttribDivisor(i,1);
+  }
+  const T=gl.TEXTURE_2D,F=gl.FRAMEBUFFER;
+  function bind(tex,unit=0){
+    gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(T,tex);
+  }
+  function sample(loc,tex,unit){
+    bind(tex,unit);gl.uniform1i(loc,unit);
+  }
+  function texture(filter,wrap=gl.CLAMP_TO_EDGE){
+    const tex=gl.createTexture();bind(tex);
+    gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,filter);gl.texParameteri(T,gl.TEXTURE_MAG_FILTER,filter);
+    gl.texParameteri(T,gl.TEXTURE_WRAP_S,wrap);gl.texParameteri(T,gl.TEXTURE_WRAP_T,wrap);
+    return tex;
+  }
+  let ready=0;
+  const maps=['reefsand','reefrock','pelagicskin'].map((name,i)=>{
+    const tex=texture(gl.LINEAR,gl.MIRRORED_REPEAT);
+    gl.texImage2D(T,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([[223,210,191,255],[127,89,73,255],[28,38,51,255]][i]));
+    const im=new Image();
+    im.onload=()=>{
+      bind(tex);gl.texImage2D(T,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);
+      gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+      const ext=gl.getExtension('EXT_texture_filter_anisotropic');
+      if(ext)gl.texParameterf(T,ext.TEXTURE_MAX_ANISOTROPY_EXT,4);
+      ready++;gl.canvas.dataset.pelagiaMaps=String(ready);
+    };
+    im.onerror=()=>console.error('Missing Pelagia texture',name);
+    im.src=new URL('maps/'+name+'.webp',import.meta.url);
+    return tex;
+  });
+  function target(w,h,mode='color'){
+    const fbo=gl.createFramebuffer();gl.bindFramebuffer(F,fbo);
+    let rgb,depth;
+    if(mode!=='shadow'){
+      rgb=texture(gl.LINEAR,mode==='flux'?gl.REPEAT:gl.CLAMP_TO_EDGE);
+      gl.texStorage2D(T,mode==='flux'?10:1,hdr&&mode!=='flux'?gl.RGBA16F:gl.RGBA8,w,h);
+      gl.framebufferTexture2D(F,gl.COLOR_ATTACHMENT0,T,rgb,0);
+    }else{gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);}
+    if(mode==='scene'||mode==='shadow'){
+      depth=texture(mode==='scene'?gl.NEAREST:gl.LINEAR);
+      gl.texStorage2D(T,1,gl.DEPTH_COMPONENT24,w,h);
+      if(mode==='shadow')gl.texParameteri(T,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+      gl.framebufferTexture2D(F,gl.DEPTH_ATTACHMENT,T,depth,0);
+    }
+    if(gl.checkFramebufferStatus(F)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Pelagia framebuffer '+mode+' failed');
+    return {fbo,rgb,depth,w,h};
+  }
+  function select(buf){gl.bindFramebuffer(F,buf.fbo);gl.viewport(0,0,buf.w,buf.h);}
+  const flux=target(512,512,'flux'),sz=layout?3072:1536,sun=target(sz,sz,'shadow');
+  const cache=new Map();
+  function buffers(w,h){
+    const key=w+'x'+h;
+    if(!cache.has(key)){
+      const scene=target(w,h,'scene'),lit=target(w,h);
+      const bloom=[2,4,8,16].map(s=>target(Math.ceil(w/s),Math.ceil(h/s)));
+      cache.set(key,{scene,lit,bloom});
+    }
+    return cache.get(key);
+  }
+  function release(){
+    for(const {scene,lit,bloom} of cache.values())for(const b of [scene,lit,...bloom]){
+      gl.deleteFramebuffer(b.fbo);gl.deleteTexture(b.rgb);if(b.depth)gl.deleteTexture(b.depth);
+    }
+    cache.clear();
+  }
+  function fullscreen(){gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3);}
+  function axes(u,s){
+    gl.uniform3fv(u.corner,s.origin);
+    gl.uniform3fv(u.across,s.right.map(a=>a*s.w));
+    gl.uniform3fv(u.rise,s.up.map(a=>a*s.h));
+  }
+  let previousScale;
+  return function project(game,players,settings,view,drawPeople){
+    const {flat,w,h,eye:observer,vp}=view;
+    frameTime=game.time;
+    const scale=flat?(settings.pelagiaNative===0?.5:1):.62;
+    if(previousScale!==scale){release();previousScale=scale;}
+    const {data,count}=updateFish(game);
+    gl.bindBuffer(gl.ARRAY_BUFFER,instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,count*8);
+    gl.disable(gl.CULL_FACE);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.DEPTH_TEST);
+    gl.clearColor(0,0,0,1);
+    select(flux);gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);use('light');draw(wave);
+    gl.disable(gl.BLEND);bind(flux.rgb);
+    gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    const eddies=new Float32Array(80);
+    const {currents,pass}=game.tide;
+    currents.forEach((c,i)=>eddies.set([...c.p,c.fade,c.link],4*i));
+    function objects(cam){
+      const u=use(cam?'shaded':'depth',cam?.vp);
+      gl.uniform1i(u.depthOnly,cam?0:1);
+      if(cam){
+        gl.uniform1i(u.visitors,currents.length);gl.uniform4fv(u.eddy,eddies);
+        if(pass)gl.uniform4f(u.dance,...pass.focus,0,Math.min(1,(game.time-pass.time)*.63,(pass.time+pass.duration-game.time)*.46));
+        else gl.uniform4f(u.dance,0,0,0,0);
+        sample(u.shade,sun.depth,4);sample(u.flux,flux.rgb,3);
+        sample(u.sand,maps[0],0);sample(u.rock,maps[1],1);sample(u.skin,maps[2],2);
+      }
+      for(const a of game.tide.rays){
+        gl.uniform4f(u.animal,...a.p,a.size);gl.uniform4f(u.pose,a.yaw,a.pitch,a.bank,a.phase);
+        draw(ray);
+      }
+      gl.bindVertexArray(fish.vao);gl.drawElementsInstanced(gl.TRIANGLES,fish.n,gl.UNSIGNED_INT,0,count);
+      for(const p of cam?cam.reefs:colonies)draw(p.mesh);
+      if(cam)draw(floor);
+    }
+    gl.enable(gl.DEPTH_TEST);gl.depthMask(true);select(sun);gl.clear(gl.DEPTH_BUFFER_BIT);
+    objects(null);
+    gl.bindFramebuffer(F,null);gl.viewport(0,0,w,h);
+    if(!flat)gl.clearColor(.023,.048,.068,1);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    for(const cam of cameras){
+      const s=cam.frame;
+      if(!flat&&s.panel!==4&&dot(diff(observer,s.origin),s.normal)<0)continue;
+      const rect=flat?.find(v=>v.panel===s.panel);
+      const {w:rw,h:rh}=referenceLayout.surfaces.find(v=>v.panel===s.panel);
+      const width=Math.round((rect?.viewport[2]??rw)*scale),height=Math.round((rect?.viewport[3]??rh)*scale);
+      const {scene,lit,bloom}=buffers(width,height);
+      select(scene);gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST);
+      let u=use('sky');axes(u,s);sample(u.flux,flux.rgb,3);fullscreen();
+      gl.enable(gl.DEPTH_TEST);objects(cam);
+      gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+      use('dust',cam.vp);gl.bindVertexArray(null);gl.drawArrays(gl.POINTS,0,12500);
+      gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);
+      select(lit);u=use('fog');axes(u,s);sample(u.flux,flux.rgb,3);
+      sample(u.source,scene.rgb,0);sample(u.depth,scene.depth,1);gl.uniform3fv(u.forward,s.normal.map(k=>-k));fullscreen();
+      let prev=lit;
+      for(const b of bloom){
+        select(b);u=use('reduce');sample(u.source,prev.rgb,0);gl.uniform1i(u.first,prev===lit?1:0);
+        gl.uniform2f(u.pixel,1/prev.w,1/prev.h);fullscreen();prev=b;
+      }
+      gl.bindFramebuffer(F,null);
+      if(rect)gl.viewport(...rect.viewport);
+      else{gl.enable(gl.DEPTH_TEST);gl.viewport(0,0,w,h);}
+      u=use('display',rect?.vp??vp);
+      gl.uniform3fv(u.origin,s.origin);
+      gl.uniform3fv(u.uAxis,s.right.map(a=>a/s.w));gl.uniform3fv(u.vAxis,s.up.map(a=>a/s.h));
+      sample(u.source,lit.rgb,0);sample(u.halo,bloom[1].rgb,1);sample(u.haze,bloom[3].rgb,2);
+      draw(cam.mesh);
+    }
+    if(!flat&&!game.tide.hidePeople)drawPeople(players,vp);
+    gl.activeTexture(gl.TEXTURE0);
+  };
+}

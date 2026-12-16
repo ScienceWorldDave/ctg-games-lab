@@ -1,7 +1,8 @@
+import {waterAudio} from './pelagia-audio.js';
 import {forestAudio} from './grove-audio.js';
 // Original adaptive score and event voices. Schedule on the audio clock.
 export function soundEngine(settings){
-  let grove, ctx, music, fx, timer, next=0, beat=0, active=false, paused=false, garden=false;
+  let ocean,sea=false,grove, ctx, music, fx, timer, next=0, beat=0, active=false, paused=false, garden=false;
   let voiceCount=0, lastSplat=-1;
   function setup(){
     ctx=new AudioContext();
@@ -14,13 +15,15 @@ export function soundEngine(settings){
     delay.delayTime.value=.32;feedback.gain.value=.23;filter.frequency.value=2600;
     music.connect(delay);fx.connect(delay);delay.connect(filter);filter.connect(feedback);
     feedback.connect(delay);feedback.connect(master);
-    if(garden)selectForest();
+    if(garden||sea)selectSoundscape();
     volumes();
   }
-  function selectForest(){
+  function selectSoundscape(){
     if(!ctx)return;
     if(garden&&!grove)grove=forestAudio(ctx,music,fx);
     grove?.select(garden);
+    if(sea&&!ocean)ocean=waterAudio(ctx,music,fx);
+    ocean?.select(sea);
     next=ctx.currentTime+.035;
   }
   function volumes(){
@@ -43,6 +46,7 @@ export function soundEngine(settings){
   }
   function score(){
     if(!active||paused||ctx.state!=='running')return;
+    if(sea){ocean.score();return;}
     if(garden){grove.score();return;}
     if(next<ctx.currentTime)next=ctx.currentTime+.025;
     while(next<ctx.currentTime+.18){
@@ -79,6 +83,7 @@ export function soundEngine(settings){
   }
   function cue(type,point=[5,4],chain=0){
     if(!active||paused||!ctx||ctx.state!=='running')return;
+    if(sea){ocean.cue(type,point,chain);return;}
     const now=ctx.currentTime, pan=Math.max(-.9,Math.min(.9,(point[0]-5)/6));
     const tone=(a,b,d,v,delay=0,shape='sine')=>voice(fx,a,b,now+delay,d,v,shape,pan);
     const notes=(list,spacing=.1,vol=.14)=>list.forEach((f,i)=>tone(f,f*1.002,.95,vol,i*spacing));
@@ -118,6 +123,7 @@ export function soundEngine(settings){
     }
   }
   return {enable,volumes,cue,follow(trees){if(active&&garden&&!paused)grove?.follow(trees);},get active(){return active;},
-    setGame(value){garden=value;beat=0;selectForest();cue('switch');},
+    followWater(tide){if(sea&&active&&!paused)ocean?.follow(tide);},
+    setGame(value,water=false){sea=water;garden=value;beat=0;selectSoundscape();cue('switch');},
     pause(value){paused=value;return enable(active);}};
 }

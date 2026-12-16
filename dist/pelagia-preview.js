@@ -1,0 +1,183 @@
+// Interactive CPU path for the operator/simulator only. The static habitat
+// comes from the five rendered cameras. Rasterize the moving animals into
+// the same views every frame. Never used by the gallery output page.
+import {frames,offAxis,referenceLayout,project,dot,diff} from './spatial.js';
+import {schools} from './pelagia-school.js';
+import {manta} from './pelagia-mesh.js';
+
+const {sin,cos,min,max,abs,sqrt}=Math;
+const W=3710,H=1200;
+const rgb=(r,g,b)=>0xff000000|(min(255,b)<<16)|(min(255,g)<<8)|min(255,r);
+function viewMap({eye,vp:m,w,h},views,room){
+  const forward=[m[3],m[7],m[11]];
+  function axis(row){
+    const v=[m[row],m[row+4],m[row+8]],shift=dot(v,forward);
+    const d=v.map((k,i)=>k-shift*forward[i]),scale=dot(d,d);
+    return {d:d.map(k=>k/scale),shift};
+  }
+  const u=axis(0),v=axis(1);
+  const base=forward.map((f,i)=>f-u.d[i]*u.shift-v.d[i]*v.shift);
+  const lookup=new Int32Array(w*h).fill(-1);
+  const edges=room.floor.map(([x,z],i)=>{
+    const [a,b]=room.floor[(i+1)%4];return [z-b,a-x,x*b-z*a];
+  });
+  const panels=views.filter(o=>dot(diff(eye,o.s.origin),o.s.normal)>0);
+  for(const {s,x,y,width,height} of panels){
+    const n=s.normal,d=dot(diff(eye,s.origin),n);
+    const r=s.right;
+    for(let j=0;j<h;j++){
+      const b=1-2*(j+.5)/h;
+      const ox=base[0]+v.d[0]*b,oy=base[1]+v.d[1]*b,oz=base[2]+v.d[2]*b;
+      for(let i=0;i<w;i++){
+        const a=(i+.5)*2/w-1;
+        const dx=ox+u.d[0]*a,dy=oy+u.d[1]*a,dz=oz+u.d[2]*a;
+        const f=-d/(dx*n[0]+dy*n[1]+dz*n[2]);
+        if(!(f>0))continue;
+        const X=eye[0]+f*dx,Z=eye[2]+f*dz;
+        const U=((X-s.origin[0])*r[0]+(Z-s.origin[2])*r[2])/s.w;
+        const V=s.panel===4?Z/s.h:1-(eye[1]+dy*f)/s.h;
+        if(U<0||U>=1||V<0||V>=1)continue;
+        if(s.panel===4&&edges.some(e=>e[0]*X+e[1]*Z+e[2]<0))continue;
+        lookup[j*w+i]=(x+Math.floor(U*width))+(y+Math.floor(V*height))*W;
+      }
+    }
+  }
+  return {panels,lookup};
+}
+
+export function reefPreview(canvas,room,controls){
+  const ctx=canvas.getContext('2d'),eye=[room.center[0],1.54,room.center[1]];
+  const views=frames(room).map(s=>{
+    const a=referenceLayout.surfaces.find(r=>s.panel===r.panel);
+    return {s,m:offAxis(s,eye),x:a.x/2,y:a.y/2,width:a.w/2,height:a.h/2};
+  });
+  let backdrop,image,pixels,key,map;
+  const atlas=new Uint32Array(W*H),depth=new Float32Array(W*H);
+  const {vertices:verts,indices}=manta(true),world=new Float32Array(verts.length/10*4);
+  const screen=new Float32Array(world.length);
+  const source=new Image(),school=schools(room);
+  source.onload=()=>{
+    const plate=document.createElement('canvas');plate.width=W;plate.height=H;
+    const g=plate.getContext('2d');g.drawImage(source,0,0,W,H);
+    backdrop=new Uint32Array(g.getImageData(0,0,W,H).data.buffer);
+  };
+  source.src=new URL('maps/pelagia-reef.webp',import.meta.url);
+  function pose({p,size,yaw,pitch,bank,phase}){
+    const a=sin(yaw),b=cos(yaw),c=sin(pitch),d=cos(pitch),e=sin(bank),f=cos(bank);
+    for(let i=0,j=0;i<verts.length;i+=10,j+=4){
+      let x=verts[i],y=verts[i+1],z=verts[i+2];
+      const span=abs(x)/2.86,beat=phase-1.62*span-.68*z;
+      y+=min(1,.43+.57*max(0,(p[1]+.62)/1.32))*span*span*(1.47*sin(beat)+.19)+.041*sin(phase-z*1.6);
+      x*=1-.136*span*span*sin(beat)**2;
+      x+=.097*max(0,z-1.2)*sin(phase*.86-z*1.46);
+      const r=x*f-y*e,u=x*e+y*f,q=z*d+u*c;
+      world[j]=p[0]+size*(r*b-a*q);
+      world[j+1]=p[1]+size*(u*d-z*c);
+      world[j+2]=p[2]+size*(r*a+b*q);
+      const m=verts[i+9],shine=sin(beat+x*.7+z*4)*.5+.5;
+      const nl=verts[i+4]*d*f+verts[i+3]*d*e-verts[i+5]*c;
+      const k=abs(x);
+      const white=m===3&&k>.26&&z+k*.47<.37&&z-k*.15>-.74&&k+z*.64<1.21;
+      const tint=m===4||white?.78:m===3?.075:verts[i+6];
+      world[j+3]=tint*(.62+.32*nl+.22*shine)+.055*shine;
+    }
+  }
+  function animal({m,x,y,width,height}){
+    for(let i=0;i<world.length;i+=4){
+      const X=world[i],Y=world[i+1],Z=world[i+2];
+      const f=1/(m[3]*X+m[7]*Y+m[11]*Z+m[15]);
+      screen[i]=x+width*.5*(1+(m[0]*X+m[4]*Y+m[8]*Z+m[12])*f);
+      screen[i+1]=y+height*.5*(1-(m[1]*X+m[5]*Y+m[9]*Z+m[13])*f);
+      screen[i+2]=f;screen[i+3]=world[i+3];
+    }
+    for(let i=0;i<indices.length;i+=3){
+      const a=indices[i]*4,b=indices[i+1]*4,c=indices[i+2]*4;
+      const z=screen[a+2];
+      if(min(z,screen[b+2],screen[c+2])<=0)continue;
+      const X=screen[a],Y=screen[a+1],u=screen[b],v=screen[b+1],r=screen[c],s=screen[c+1];
+      const l=max(x,Math.floor(min(X,u,r))),h=min(x+width,Math.ceil(max(X,u,r)));
+      const top=max(y,Math.floor(min(Y,v,s))),end=min(y+height,Math.ceil(max(Y,v,s)));
+      if(l>=h||top>=end)continue;
+      const det=(u-X)*(s-Y)-(v-Y)*(r-X);
+      if(abs(det)<1e-7)continue;
+      for(let j=top;j<end;j++)for(let k=l;k<h;k++){
+        const dx=k+.5-X,dy=j+.5-Y;
+        const B=(dx*(s-Y)-dy*(r-X))/det,C=(dy*(u-X)-dx*(v-Y))/det,A=1-B-C;
+        if(min(A,B,C)<0)continue;
+        const f=A*z+B*screen[b+2]+C*screen[c+2],idx=j*W+k;
+        if(f<=depth[idx])continue;
+        depth[idx]=f;
+        const t=A*screen[a+3]+B*screen[b+3]+C*screen[c+3];
+        atlas[idx]=rgb(2+t*202,17+sqrt(t)*188,39+sqrt(t)*190);
+      }
+    }
+  }
+  function fish(view,{data,count}){
+    const {m,x,y,width,height}=view;
+    for(let n=0;n<count*8;n+=8){
+      const X=data[n],Y=data[n+1],Z=data[n+2],species=data[n+6];
+      const f=1/(m[3]*X+m[7]*Y+m[11]*Z+m[15]);
+      if(f<=0)continue;
+      const u=(m[0]*X+m[4]*Y+m[8]*Z+m[12])*f,v=(m[1]*X+m[5]*Y+m[9]*Z+m[13])*f;
+      if(abs(u)>1.06||abs(v)>1.06)continue;
+      const h=data[n+4],p=data[n+5],a=sin(h)*cos(p),b=sin(p),c=-cos(h)*cos(p);
+      const w=m[3]*a+m[7]*b+m[11]*c,scale=data[n+3]*f*.25;
+      const dx=width*scale*(m[0]*a+m[4]*b+m[8]*c-w*u);
+      const dy=-height*scale*(m[1]*a+m[5]*b+m[9]*c-w*v);
+      const radius=min(37,max(.8,sqrt(dx*dx+dy*dy))),side=radius*.23+.5;
+      const ox=x+width*.5*(1+u),oy=y+height*.5*(1-v);
+      const length=dx*dx+dy*dy+.001;
+      const shimmer=sin(data[n+7]+h*3);
+      const col=species===3?rgb(63,236,255):species===2?rgb(255,184,39):species===1?rgb(240,132+shimmer*50,38):rgb(122+shimmer*92,169+shimmer*55,191+shimmer*43);
+      const x0=max(x,Math.floor(ox-abs(dx)-side)),x1=min(x+width,ox+abs(dx)+side);
+      const y0=max(y,Math.floor(oy-abs(dy)-side)),y1=min(y+height,oy+abs(dy)+side);
+      for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
+        const idx=j*W+i;
+        if(depth[idx]>f)continue;
+        const along=((i-ox)*dx+(j-oy)*dy)/length,across=((i-ox)*dy-(j-oy)*dx)/(side*radius);
+        if(along*along+across*across<.76||along<-.7&&along>-1.13&&abs(across)<(-along-.7)*2.1){
+          atlas[idx]=across>.34?rgb(30,91,120):col;depth[idx]=f;
+        }
+      }
+    }
+  }
+  return function draw(game,players){
+    const camera=controls.camera(),{w,h,vp}=camera;
+    if(!backdrop){
+      ctx.fillStyle='#0d202d';ctx.fillRect(0,0,w,h);ctx.fillStyle='#9feee8';
+      ctx.textAlign='center';ctx.font='16px system-ui';ctx.fillText('Loading reef…',w/2,h/2);return;
+    }
+    const id=[w,h,...vp].join('/');
+    if(id!==key){
+      key=id;map=viewMap(camera,views,room);
+      image=ctx.createImageData(w,h);pixels=new Uint32Array(image.data.buffer);
+    }
+    atlas.set(backdrop);depth.fill(0);
+    for(const a of game.tide.rays){pose(a);for(const view of map.panels)animal(view);}
+    const shoal=school(game);
+    for(const v of map.panels)fish(v,shoal);
+    for(let i=0;i<pixels.length;i++){
+      const k=map.lookup[i];pixels[i]=k<0?0xff120c06:atlas[k];
+    }
+    ctx.putImageData(image,0,0);
+    if(game.tide.hidePeople)return;
+    const at=([x,z],y)=>{const [u,v,d]=project(vp,[x,y,z]);return [(1+u)*w*.5,(1-v)*h*.5,d];};
+    for(const [i,visitor] of players.entries()){
+      const pt=visitor.point,H=visitor.height??1.62;
+      const foot=at(pt,.04),head=at(pt,H*.925),chest=at(pt,H*.71),hip=at(pt,H*.5);
+      if(min(head[2],foot[2])<.63)continue;
+      const size=max(2,Math.hypot(head[0]-foot[0],head[1]-foot[1])*.084);
+      ctx.lineCap='round';
+      function line(a,b,u,v,r,col){
+        ctx.strokeStyle=col;ctx.lineWidth=r*size;ctx.beginPath();
+        ctx.moveTo(a[0]+size*u,a[1]);ctx.lineTo(b[0]+size*v,b[1]);ctx.stroke();
+      }
+      for(const sign of [-1,1]){
+        line(hip,foot,.44*sign,.71*sign,.81,'#52849c');
+        line(chest,hip,sign,1.4*sign,.62,'#bbebed');
+      }
+      line(chest,hip,0,0,2,i?'#82e3ed':'#bdf488');
+      ctx.fillStyle='#dceef5';ctx.beginPath();ctx.arc(head[0],head[1],size,0,Math.PI*2);ctx.fill();
+    }
+  };
+}

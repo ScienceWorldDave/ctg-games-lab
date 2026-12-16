@@ -63,3 +63,7 @@ body[data-game=heartwood] .plan-stage{height:clamp(285px,36vh,435px)}
 body[data-game=heartwood] #legend span:nth-child(2){color:#ffce85}
 @media(max-width:1230px){.masthead{flex-wrap:wrap}.games{flex-wrap:wrap}}
 @media(max-width:620px){.games button{white-space:normal}}
+
+body[data-game=pelagia]{--accent:#89e7e5}
+body[data-game=pelagia] #legend span:first-child{color:#ffbd7c}
+body[data-game=pelagia] .plan-stage{height:clamp(285px,36vh,435px)}

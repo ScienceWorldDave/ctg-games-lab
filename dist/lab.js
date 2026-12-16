@@ -1,7 +1,9 @@
+import {pelagia,swimDemo} from './pelagia.js';
 import {galleryTree} from './heartwood-room.js';
 import {previewRoom} from './heartwood-preview.js';
 import {MAX_PLAYERS, clamp, sub, length, add, parseGallery, createGame, createPlayer, spawn, move, simulate, inside} from './game.js';
-import {createOrbit,createPlan} from './render.js';
+import {reefPreview} from './pelagia-preview.js';
+import {orbitCamera,createOrbit,createPlan} from './render.js';
 import {soundEngine} from './sound.js';
 
 const groups=[
@@ -37,6 +39,7 @@ const linkedRanges=[
   ['wScale','Centroid scale',1,6,.05,4,'m per unit w'],
   ['jumpSpeed','Jump threshold',.1,3,.05,.65,'m/s']
 ];
+const tideRanges=[['pelagiaNative','Native projection resolution',0,1,1,1,'switch']];
 const heartwoodRanges=[['heartwoodNative','Native projection resolution',0,1,1,0,'switch']];
 let simulatorSettings, linkedGeneration=-1;
 const storageKey='ctg-gallery-laser-v1';
@@ -56,6 +59,10 @@ if((initial.get('game')??saved.game)==='heartwood'){
   gameId='heartwood';
   if(!initial.has('mode'))mode='drag';
 }
+if((initial.get('game')??saved.game)==='pelagia'){
+  gameId='pelagia';
+  if(initial.has('game')&&!initial.has('mode'))mode='simulate';
+}
 let paused=false,selected=0,drag=null,copyTimer;
 let players=[],game,orbit=null,previous=0,live=null;
 const floor=$('floor'),viewport=$('orbit'),audio=soundEngine(settings);
@@ -70,14 +77,17 @@ function persist(){
 }
 function parameters(){
   $('parameters').replaceChildren();
-  const panels=mode!=='live'?groups:game.tree?[...groups,['Heartwood',heartwoodRanges]]:[...groups,['Tracking',linkedRanges]];
+  const panels=mode!=='live'?groups:game.tide?[...groups,['Pelagia',tideRanges]]:game.tree?[...groups,['Heartwood',heartwoodRanges]]:[...groups,['Tracking',linkedRanges]];
   for(const [group,rows] of panels){
+    if(game.tide&&!['Controls','Sound','Pelagia'].includes(group))continue;
+    if(game.tide&&group==='Controls'&&mode==='live')continue;
     if(game.tree&&!['Controls','Sound','Heartwood'].includes(group))continue;
     if(group===(game.garden?'Moth Debugger':'Bioluminescent Forest'))continue;
     const heading=document.createElement('h3');heading.textContent=group;
     $('parameters').append(heading);
     for(const [key,label,min,max,step,fallback,suffix] of rows){
-      if((game.garden||game.tree)&&key==='smooth')continue;
+      if(game.tide&&key==='opacity')continue;
+      if((game.garden||game.tree||game.tide)&&key==='smooth')continue;
       if(mode==='live'&&key==='speed')continue;
       const wrap=document.createElement('div'),field=document.createElement('label');
       const name=document.createElement('span'),value=document.createElement('output'),input=document.createElement('input');
@@ -112,10 +122,11 @@ function updateControls(){
   $('population').hidden=mode==='mouse'||mode==='live';$('fewer').disabled=count===1;$('more').disabled=count===MAX_PLAYERS;
   $('fire').disabled=paused||game.celebration>0||(mode==='live'&&!live.canTrigger);
   $('jump').disabled=$('fire').disabled||(game.garden&&!settings.forestJumps);
-  $('fire').hidden=game.garden||!!game.tree;
+  $('fire').hidden=game.garden||!!game.tree||!!game.tide;
   $('jump').hidden=!!game.tree;
   document.querySelector('.open-editor').href=mode==='live'?'./operator.html?editor':'./?editor';
-  const hints=game.tree?
+  const hints=game.tide?
+    {drag:'Bring two visitors together and hold still.',mouse:'Move quickly to send a school up the wall.',simulate:'Watch for a dive as visitors gather.'}:game.tree?
     {drag:'Drag a visitor onto an amber root tip across from Wall 2.',mouse:'Rest on an amber root tip across from Wall 2.',simulate:'Visitors send light from the far side of the room.'}:
     game.garden?
     {mouse:settings.forestJumps?'Follow a root. Click to jump.':'Follow a root and hold still to charge it.',simulate:'Watch roots carry light into trees.',drag:'Add a visitor with + or drag a player onto a root.'}:
@@ -137,9 +148,9 @@ function readPositions(room){
   });
 }
 function updateStatus(){
-  if(game.tree){
+  if(game.tree||game.tide){
     $('level').textContent='';
-    $('pops').textContent=game.tree.status;
+    $('pops').textContent=(game.tree??game.tide).status;
     $('celebrate').hidden=$('frozen').hidden=true;
     return;
   }
@@ -168,7 +179,20 @@ async function main(){
     if(shader instanceof Error)throw shader;
     orbit=createOrbit(viewport,room,shader);
   }catch(e){
-    if(viewport.getContext('2d'))orbit=previewRoom(viewport,room);
+    if(viewport.getContext('2d')){
+      const controls=orbitCamera(viewport,room,1);
+      let reef,tree;
+      orbit={preview:true,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;},
+        draw(game,players,settings){
+          if(game.tide){
+            reef??=reefPreview(viewport,room,controls);
+            reef(game,players);
+          }else{
+            tree??=previewRoom(viewport,room,controls);
+            tree.draw(game,players,settings);
+          }
+        }};
+    }
     $('orbit-error').hidden=false;$('orbit-error').textContent='The 3D viewport requires WebGL 2. The floor view still works.';
     $('reset-view').disabled=true;$('present').disabled=true;
   }
@@ -180,16 +204,21 @@ async function main(){
   }
   function showGame(id){
     document.body.dataset.game=id;
-    $('figures').hidden=!game.tree;
-    if(game.tree)game.tree.hidePeople=$('figures').getAttribute('aria-pressed')==='true';
-    const unavailable=!orbit||(orbit.preview&&!game.tree);
+    $('figures').hidden=!game.tree&&!game.tide;
+    if(game.tree||game.tide)(game.tree??game.tide).hidePeople=$('figures').getAttribute('aria-pressed')==='true';
+    const unavailable=!orbit||(orbit.preview&&!game.tree&&!game.tide);
     $('orbit-error').hidden=!unavailable;
-    if(orbit?.preview&&!game.tree)viewport.getContext('2d').clearRect(0,0,viewport.width,viewport.height);
+    if(orbit?.preview&&!game.tree&&!game.tide)viewport.getContext('2d').clearRect(0,0,viewport.width,viewport.height);
     $('reset-view').disabled=$('present').disabled=$('inside').disabled=!!unavailable;
-    $('era').hidden=game.garden||!!game.tree;
+    $('era').hidden=game.garden||!!game.tree||!!game.tide;
     $('title').textContent=game.garden?'Bioluminescent Forest':'Moth Debugger';
     $('goal').textContent=game.garden?'Stay on a root to charge its tree and build its sound.':'Clear all four walls. Move to charge a stronger jump.';
     $('legend').innerHTML=game.garden?'<span>Walk to grow roots</span><span>Stay to charge a tree</span>':'<span>❄ Step to freeze</span><span>ϟ Discharge</span><span>» Shoot for rapid fire</span><span>Step on a can to spray</span>';
+    if(game.tide){
+      $('title').textContent=orbit?.preview?'Pelagia · CPU preview':'Pelagia';
+      $('goal').textContent='Walk to scatter the fish. Stand together to draw a manta closer.';
+      $('legend').innerHTML='<span>Amber · Following</span><span>Turquoise · Swimming together</span>';
+    }
     if(game.tree){
       $('title').textContent='Heartwood';
       $('goal').textContent='Stand on an amber root tip for 1.5 seconds. Follow the light up the tree on Wall 2.';
@@ -202,15 +231,16 @@ async function main(){
   function choose(id){
     if(mode==='live'){live.configure({game:id,restart:id===gameId});return;}
     if(id==='heartwood'&&gameId!==id)mode='drag';
+    if(id==='pelagia'&&gameId!==id)mode='simulate';
     gameId=id;
-    game=id==='heartwood'?galleryTree(room,settings,audio.cue):createGame(room,settings,id,audio.cue);
-    audio.setGame(!!game.tree||game.garden);
+    game=id==='pelagia'?pelagia(room,audio.cue):id==='heartwood'?galleryTree(room,settings,audio.cue):createGame(room,settings,id,audio.cue);
+    audio.setGame(!!game.tree||game.garden,!!game.tide);
     resetPlayers();
     showGame(id);
   }
   if(mode==='live'){
     simulatorSettings={...settings};
-    game=gameId==='heartwood'?galleryTree(room,settings):createGame(room,settings,gameId);
+    game=gameId==='pelagia'?pelagia(room):gameId==='heartwood'?galleryTree(room,settings):createGame(room,settings,gameId);
     showGame(gameId);
     live.start(initial.get('game'));
   }else choose(gameId);
@@ -237,7 +267,7 @@ async function main(){
     else choose('bugs');
     persist();
   });
-  $('inside').disabled=!orbit||(orbit.preview&&!game.tree);
+  $('inside').disabled=!orbit||(orbit.preview&&!game.tree&&!game.tide);
   $('inside').addEventListener('click',()=>{
     const on=orbit.toggle();
     $('inside').setAttribute('aria-pressed',String(on));
@@ -245,9 +275,10 @@ async function main(){
     $('camera-hint').textContent=on?'Drag to look around':'Drag to orbit · Scroll to zoom';
   });
   $('figures').onclick=()=>{
-    game.tree.hidePeople=!game.tree.hidePeople;
-    $('figures').setAttribute('aria-pressed',String(game.tree.hidePeople));
-    $('figures').textContent=game.tree.hidePeople?'Show people':'Hide people';
+    const subject=game.tree??game.tide;
+    subject.hidePeople=!subject.hidePeople;
+    $('figures').setAttribute('aria-pressed',String(subject.hidePeople));
+    $('figures').textContent=subject.hidePeople?'Show people':'Hide people';
   };
   $('restart').addEventListener('click',()=>choose(gameId));
   $('audio').addEventListener('click',async()=>{
@@ -258,7 +289,7 @@ async function main(){
       $('audio').setAttribute('aria-pressed',String(audio.active));audio.cue('switch');
     }catch{$('audio').textContent='Sound unavailable';}
   });
-  const fire=()=>{if(game.tree)return;if(mode==='live')live.trigger('fire');else if(!paused)game.fire(players[selected]);};
+  const fire=()=>{if(game.tree||game.tide)return;if(mode==='live')live.trigger('fire');else if(!paused)game.fire(players[selected]);};
   const jump=()=>{if(game.tree)return;if(mode==='live')live.trigger('jump');else if(!paused&&(!game.garden||settings.forestJumps))game.jump(players[selected]);};
   $('jump').addEventListener('click',jump);
   $('fire').addEventListener('click',fire);
@@ -284,7 +315,7 @@ async function main(){
       mode=b.dataset.mode;
       if(mode==='live'){
         simulatorSettings={...settings};
-        paused=false;linkedGeneration=-1;live.start();showGame(gameId);
+        paused=false;linkedGeneration=-1;audio.pause(true);live.start();showGame(gameId);
       }else{
         live.stop();Object.assign(settings,simulatorSettings);paused=false;
         $('pause').textContent='Pause';$('pause').setAttribute('aria-pressed','false');
@@ -314,7 +345,7 @@ async function main(){
     if(e.button!==0||mode==='simulate')return;
     const point=plan.fromPointer(e);
     if(mode==='mouse'&&inside(point,room,0)){
-      steer(players[0],point,e);if(game.garden)jump();else fire();persist();return;
+      steer(players[0],point,e);if(game.garden||game.tide)jump();else fire();persist();return;
     }
     if(mode!=='drag')return;
     let dist=plan.hitRadius(),nearest=-1;
@@ -363,8 +394,8 @@ async function main(){
     if(snapshot&&live.game){
       const changed=gameId!==snapshot.id||linkedGeneration!==live.generation||game!==live.game;
       game=live.game;gameId=snapshot.id;paused=snapshot.paused;
-      if(game.tree)game.tree.hidePeople=$('figures').getAttribute('aria-pressed')==='true';
-      for(const [key,,,,,fallback,suffix] of [...params,...linkedRanges,...heartwoodRanges]){
+      if(game.tree||game.tide)(game.tree??game.tide).hidePeople=$('figures').getAttribute('aria-pressed')==='true';
+      for(const [key,,,,,fallback,suffix] of [...params,...linkedRanges,...heartwoodRanges,...tideRanges]){
         if(key==='opacity'||key==='speed')continue;
         const field=$('param-'+key);
       if(field&&field===document.activeElement)continue;
@@ -404,6 +435,7 @@ async function main(){
         game.forest.pulse(p.point,192+p.id*17);
       previousCount=active.length;
       if(mode==='simulate')active.forEach((p,i)=>{
+          if(game.tide&&i<2){swimDemo(p,i,room,game.time,dt,now,settings.speed);return;}
         if(game.time>=(p.restUntil||0)){
           if(game.tree&&p.seekTree&&!p.goal)p.goal=game.tree.pads[i%game.tree.pads.length].point;
           if(game.garden&&p.seekTree&&(!p.goal||length(sub(p.goal,p.point))<.22)){
@@ -421,11 +453,12 @@ async function main(){
         }
       });
       game.tick(dt,active);
+      if(game.tide)audio.followWater(game.tide);
       if(game.garden)audio.follow(game.forest.trees);
     }
     orbit?.draw(game,active,settings);
     if(!document.body.classList.contains("presenting"))plan.draw(game,active,mode==='simulate'||mode==='live'?-1:selected,settings,orbit?.azimuth);
-    const status=[game.tree?.status,game.level,game.pops,game.forest?.awake,Math.ceil(game.frozen),Math.ceil(game.boost),game.celebration>0,game.celebration>.65].join("/");
+    const status=[game.tree?.status,game.tide?.status,game.level,game.pops,game.forest?.awake,Math.ceil(game.frozen),Math.ceil(game.boost),game.celebration>0,game.celebration>.65].join("/");
     if(status!==lastStatus){updateStatus();lastStatus=status;}
     requestAnimationFrame(frame);
   }

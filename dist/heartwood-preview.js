@@ -71,8 +71,7 @@ function wakeMap(room){
   };
 }
 
-export function previewRoom(canvas,room){
-  const controls=orbitCamera(canvas,room,1);
+export function previewRoom(canvas,room,controls=orbitCamera(canvas,room,1)){
   const ctx=canvas.getContext('2d');
   const panels=frames(room),distort=wakeMap(room);
   const roots=rootPaths(room).map(path=>path.map(([x,z],i)=>{

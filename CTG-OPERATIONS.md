@@ -2,7 +2,7 @@
 
 ## One atlas for the gallery
 
-The Windows gallery runs the local Node server on port 8080. Set `/project1/webrender1` to `http://127.0.0.1:8080/gallery.html` at 7420 × 2400 and open `http://127.0.0.1:8080/operator.html` in the operator browser. The same atlas and crop rectangles serve Bioluminescent Forest, Moth Debugger, Heartwood and the Environment Editor. Switch games in Live mode. Open the Environment Editor from Live to send its scene and calibration settings to the atlas, and use Games to return to gameplay. The operator browser stores the editor scene locally.
+The Windows gallery runs the local Node server on port 8080. Set `/project1/webrender1` to `http://127.0.0.1:8080/gallery.html` at 7420 × 2400 and open `http://127.0.0.1:8080/operator.html` in the operator browser. The same atlas and crop rectangles serve Bioluminescent Forest, Moth Debugger, Pelagia, Heartwood and the Environment Editor. Switch games in Live mode. Open the Environment Editor from Live to send its scene and calibration settings to the atlas, and use Games to return to gameplay. The operator browser stores the editor scene locally.
 
 Adding `environment=1` directly still opens the standalone Environment output. The Environment renderer now defaults to 50% for its offscreen color and depth buffers. The final 7420 × 2400 output and crop coordinates stay at full size. Rendering waits on the previous GPU submission before drawing another frame.
 
@@ -70,3 +70,22 @@ This procedure follows commits on GitHub's `main` branch. ChatGPT Sites
 publishes from its own repository. A Sites change must reach GitHub before a
 GitHub installation can pull it. Existing installations that use
 `Pull Games.cmd` follow the hosted Sites release catalog.
+
+
+## Pelagia gallery check
+
+For the Git test branch, stop playback between shows and run these commands in the source checkout. The installer uses the existing Git installation at `C:\CTG\CTG-Local` by default. If you originally supplied a custom destination, pass the same path to the installer.
+
+```powershell
+git fetch origin
+if ($LASTEXITCODE -eq 0) { git switch pelagia }
+if ($LASTEXITCODE -eq 0) { git pull --ff-only origin pelagia }
+if ($LASTEXITCODE -eq 0) { node tools/install-gallery.mjs }
+```
+
+1. Run `Start.cmd` in the installation folder. Refresh the operator browser and Web Render TOP. Keep the Web Render TOP at `http://127.0.0.1:8080/gallery.html`, 7420 × 2400. Leave the installation layout, crop TOPs and wall component in place.
+2. Open [Live](http://127.0.0.1:8080/operator.html), select **Pelagia** and enable **Sound** on the projection if needed. The atlas starts at native resolution. Live reports completed atlas frames per second. Turning off **Native projection resolution** halves each internal dimension while preserving the atlas and all crops.
+3. Stand near the centre at the common 1.54 m eye height. Look for continuous silhouettes, lighting and shadows between the walls and the floor. In Live, drag on the floor plan to add one temporary visitor alongside real tracks. With two nearby stationary people the schools turn turquoise, then a manta banks down from a wall and passes beneath their shared position. The floor outside the playable quadrilateral stays black.
+4. To check projection without a tracker, temporarily use `http://127.0.0.1:8080/gallery.html?game=pelagia&demo=2` in the same TOP. This drives the full atlas from two simulated visitors and bypasses Live. Restore the normal URL to return to operator control. The simulator tab alone never projects its simulated visitors.
+
+For rollback, stop the server, switch to `main`, run the installer against the same destination and restart. The hosted Sites updater follows a separate release history.

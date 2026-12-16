@@ -1,0 +1,50 @@
+# CTG Games Lab
+
+Serve dist over HTTP. The static lab uses WebGL 2 and the supplied metric gallery mesh. No build or remote asset services are required.
+
+## Controls
+
+Drag the 3D view to orbit or look around inside the room. Scroll to zoom. The inside camera is at the gallery centre, 1.54 m above the floor. The floor map follows the camera heading. Move on the map with the mouse or arrow keys. In Drag players mode move a numbered person, use brackets to select, and press Space on the floor view to jump or Enter to fire. Simulator supports 1–20 walking players. Jump and Fire are manual controls. Present hides controls. Escape returns.
+
+## Bioluminescent Forest
+
+New visitors trigger entry waves by default. Enable Jump waves in Parameters to trigger a wave by clicking in Mouse mode or pressing Space. Use Drag players and + to test new visitors. The wave briefly previews the interactive foliage without charging it. Moving leaves a trail and scatters spores. Both controls can be set to zero. Twelve floor plants glow as you cross them.
+
+Stay on the main root or any branch of a foreground cedar. Light builds from the point of contact, reaching the crown in 4.5 seconds. Each tree has a shared charge. When the last person leaves it immediately drains at the rate set by Tree discharge time (1 to 20 seconds for a full charge, default 5). Returning resumes from the remaining level. Each long wall has two trees. The additional 5.56 m cedar spans their shared corner, and its root winds into the centre. The other three trees are on the shorter walls. The forest panorama stays fixed while light intensity and fireflies change.
+
+Enable Sound for gentle overlapping chords and harp phrases. The forest uses only pitched sources, including the jump arpeggio. Soundscape controls the bed. Effects controls the tree instruments and interaction cues. Each tree has an independent gain matched to its charge, with a short shared reverb tail. Each tree also adds a bowed harmony from the current chord. Occasional synthesized bird calls come from active trees. The synthesizer in grove-audio.js renders harp, bowed strings, handpan, horn, flute, hand percussion, celesta, marimba, bowl and reed sounds. Run node tools/audio-test.mjs to check synthesis and level automation.
+
+## Moth Debugger
+
+Select an era or clear all 24 insects to advance. The six eras repeat with faster movement. Aim by moving, then click to fire. Adjust Aim smoothing and Aim movement to damp direction changes and ignore small movements. Sparks increase with movement and charge. Nearby components spark and send current out along their connected traces. Jump to shoot a laser and release a short-range pulse. Travel up to four metres first to increase its radius from 1.25 to 1.9 m. Step on the ice pad to freeze movement, shoot the gold fitting to arc to nearby insects, or shoot the lime chevrons for eight seconds of group rapid fire. Step on a pink can to release a six-second insect mist. Direct shots leave goo and cannot propagate to other insects. The settings link includes the current era. The next set of wall and floor maps preloads for the radial wipe.
+
+## Rendering
+
+render.js renders the gallery, avatars and surface effects. laser.frag shades the surfaces and animated insects. forest.js integrates growth and keeps a persistent floor texture. The environment uses illustrated material plates plus real-time detail, light and movement. The era textures are resampled. The forest uses a 2172 × 724 distant panorama, separate cedar and flowering atlases, transparent roots, and a single clearing and trail texture mapped across the floor. These are browser preview assets. The simulator uses local state and does not ingest live tracking or output calibrated projector feeds.
+
+The wall coordinate starts at the door and traverses panels 3, 0, 1, 2 in order. The two reels straddle the corner at 26.18 m. The floor material, current path data and component positions are generated together by tools/backplanes.py. Run node tools/test.mjs for simulation checks.
+
+## Environment editor · spatial foundation
+
+Open `/?editor`. The public editor uses the reference output sizes from the gallery tests. After a manual pull the gallery's local editor reads its own layout.json and can display read-only tracking from the local sender. The public site never opens a tracking socket. Copy setup carries the numeric scene settings in a link. Use the same query on the local simulator for a gallery check.
+
+* **Projected room** displays the five rendered textures on the actual screens. Drag to orbit. Near walls are hidden. The sphere should look distorted from outside.
+* **Eye view** puts the observer at the shared projection origin. The checkerboard and equator should meet across each selected seam. The blank area above the walls is outside the projection.
+* **World** displays the source meshes with the physical rig superimposed. Guides toggle the wireframe and eye rays. The grid and ID patterns are applied to the outputs only.
+* Drag on the plan or enter X, Y, Z in metres. Y is up. Initial eye height is 1.54 m above the centre of the four floor vertices. The 30 cm edge margin applies only to editing the viewpoint.
+* Select an output to inspect its raw raster. Texture scale changes render cost while keeping the final crop rectangles fixed. The CPU time includes command submission and guide drawing. GPU timings are sampled asynchronously on supported devices. The reduced CPU preview approximates lighting and uses analytical intersections in place of mesh draws.
+* On the gallery PC, keep Web Render pointed at `gallery.html` and open the Environment Editor from the Live operator view to project its scene and calibration settings. Use Games to return to playback. Open gallery output still builds a standalone `gallery.html?environment=1` URL for calibration. Environment rendering defaults to 50% texture scale while retaining the full atlas. The grid and ID modes also show tracked positions on the floor.
+
+The installed panels are ordered 3, 0, 1, 2, 4 for Walls 1–4 and the floor. The floor mask is the quadrilateral obtained by extending Wall 4 to Wall 1. The UV and atlas bounds remain 9.938725 × 10.287333 m to retain registration. The first 2.452 m of Wall 1 are scenic only. The open span from Wall 4 to the intersection ends a shot.
+
+spatial.js constructs off-axis view-projection matrices from the physical screen axes. The floor camera covers its calibrated bounding rectangle and is masked during composition. stage.js provides indexed test geometry and a linear-light GGX material. environment.js shares mesh buffers, a depth buffer and a colour atlas across the five passes. Orbit, inspection and guide changes reuse cached textures. Run `node tools/spatial-test.mjs` alongside the simulation and audio tests.
+
+## Phase 2
+
+World grid uses gallery axes. Cyan marks integer X planes, amber marks integer Z planes, and white marks metre heights. On Wall 2 the Z plane is coincident and omitted. Each angled wall shows both families wherever they cross. Physical alignment is independent of the sweet spot.
+
+Scene supports nested transforms, indexed primitives, static glTF 2.0 / GLB triangle meshes, base colour factors, material overrides, key angle, exposure, undo and redo. Select a .gltf together with its .bin files. Each imported scene becomes a single centred mesh fitted to 2 m. Use scale 1 for source dimensions. Drop files onto the editor or use Import 3D. The selection limit is 180 MB. Each model can contain up to one million vertices and one million triangles. Animated and rigged models import as undeformed geometry without playback or texture maps. Disable Draco and Meshopt compression. In World, drag the orange centre to move a root on X/Z, arcs to rotate, squares for axis scale or All for uniform scale. Projection → Show sweet spot on floor toggles a 38 cm ring and crosshair under the eye position. Parenting interprets the current transform in parent space. Ground puts the bottom of a visible root subtree at Y zero.
+
+Save file exports a self-contained CTG-scene.json. Open file restores it. Copy rig link includes projection settings only. The Live operator view stores its current editor scene in the operator browser and sends it to the local atlas. For standalone playback, place CTG-scene.json alongside gallery.html on the local machine and use `gallery.html?environment=1&scene=file`. Scene data stays outside the release catalogue. Run `node tools/scene-test.mjs` for grid, model and projection checks.
+
+See the [production and VisVis installation notes](CTG-OPERATIONS.md) for the atlas controls, TouchDesigner source files and Windows release workflow.

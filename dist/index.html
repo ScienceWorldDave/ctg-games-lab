@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#121518">
+<title>CTG Games Lab</title>
+<link rel="stylesheet" href="./lab.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="brand"><div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div><strong>CTG Games Lab</strong><small>Gallery prototyping</small></div></div>
+  <div class="games" role="group" aria-label="Game">
+    <button data-game="bugs" aria-pressed="true">Moth Debugger</button>
+    <button data-game="forest" aria-pressed="false">Bioluminescent Forest</button>
+    <button data-game="heartwood" aria-pressed="false">Heartwood</button>
+  </div>
+  <a class="open-editor" href="./?editor">Environment editor</a>
+  <button id="audio" aria-pressed="false">Sound off</button>
+  <button id="pause" class="pause" aria-pressed="false">Pause</button>
+</header>
+<main>
+  <section class="workspace" aria-label="Game workspace">
+    <section class="panel orbit-panel">
+      <div class="panel-head"><div><h1 id="title">Moth Debugger</h1><p id="goal">Clear the moths and beetles from all four walls.</p></div><div class="camera-tools"><button id="inside" aria-pressed="false">Inside room</button><button id="figures" hidden aria-pressed="false">Hide people</button><button id="reset-view">Reset view</button><button id="present" aria-pressed="false" title="Show the gallery without the controls">Present</button></div></div>
+      <div class="orbit-stage">
+        <canvas id="orbit" tabindex="0" aria-label="Orbit view of the gallery. Drag or use arrow keys to orbit. Scroll or use plus and minus to zoom."></canvas>
+        <div id="orbit-error" role="status" hidden></div>
+        <div class="overlay overlay-top"><span class="live-dot"></span><span id="scene-state">Running</span></div>
+        <div class="overlay score"><span id="level"></span><strong id="pops"></strong></div>
+        <div id="celebrate" hidden role="status"></div>
+        <div id="frozen" hidden></div>
+        <button id="leave" hidden>Exit presentation</button><div id="camera-hint" class="overlay overlay-bottom">Drag to orbit<span>·</span>Scroll to zoom</div>
+      </div>
+      <footer class="viewport-footer"><div id="legend"></div><button id="restart">Restart game</button></footer>
+    </section>
+    <aside class="sidebar">
+      <section class="panel plan-panel">
+        <div class="panel-head"><div><h2>Floor view</h2><p>Aligned to camera</p></div><span class="counter" id="player-count"></span></div>
+        <div class="modes" role="group" aria-label="Player input mode">
+          <button data-mode="mouse">Mouse</button><button data-mode="simulate">Simulator</button><button data-mode="drag">Drag players</button>
+        </div>
+        <div class="plan-stage"><canvas id="floor" tabindex="0" aria-label="Gallery floor with draggable visitors and interaction zones"></canvas><div class="exit-key">– – Exit</div></div>
+        <div class="plan-controls">
+          <div id="population"><button id="fewer" aria-label="Remove a player">−</button><button id="more" aria-label="Add a player">+</button></div>
+          <p id="mode-hint"></p>
+          <div class="triggers"><button id="fire">Fire</button><button id="jump" title="Simulate a jump (Space on floor view)">Jump</button></div>
+        </div>
+      </section>
+      <section class="panel parameter-panel">
+        <div class="panel-head"><div><h2>Parameters</h2></div><button id="reset-settings">Reset</button></div>
+        <select aria-label="Starting era" id="era">
+<option value="1">1940s · Vacuum tubes</option><option value="2">1960s · Tape drive</option>
+<option value="3">1980s · Microcomputer</option><option value="4">2000s · Cooling array</option>
+<option value="5">2020s · Liquid cooling</option><option value="6">Future · Photonic core</option>
+</select><div id="parameters"></div>
+        <div class="settings-footer"><small>Save this setup for another device.</small><button id="copy">Copy setup link</button><span id="copy-status" role="status"></span></div>
+      </section>
+    </aside>
+  </section>
+</main>
+<script type="module">
+if(new URLSearchParams(location.search).has('tree'))import('./heartwood.js');
+else if(new URLSearchParams(location.search).has('editor'))import('./editor.js');
+else import('./lab.js');
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+.live-mode #labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#labels span{position:absolute;transform:translate(-50%,-100%);padding:.25rem .45rem;border-radius:.35rem;background:#101c25ed;color:#d9fff0;font:.78rem ui-monospace,monospace;white-space:nowrap}
+#linked-people{padding:0 1rem .8rem;max-height:11rem;overflow:auto}
+#linked-people:empty,#linked-people[hidden]{display:none}
+#linked-people div{padding:.36rem 0;border-top:1px solid var(--edge);font:.8rem ui-monospace,monospace}
+.live-mode #floor{cursor:crosshair}
+.live-mode .param:has(#param-speed){display:none}

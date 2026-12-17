@@ -162,7 +162,7 @@ async function main(){
   }
   // The gallery runs one game per page. Let GLSL discard the other game's
   // shading paths. Keep #version first and the simulator's runtime switch intact.
-  const shader=fragment.replace('\n','\n#define GALLERY_GARDEN '+game.garden+'\n');
+  const shader=fragment.replace('\n','\n#define GALLERY_GARDEN '+Boolean(game.garden)+'\n');
   const renderer=createOrbit(canvas,room,shader,layout);
   const gl=canvas.getContext('webgl2');
   if(gl.drawingBufferWidth!==layout.width||gl.drawingBufferHeight!==layout.height)throw Error('GPU reduced canvas size. Check maximum framebuffer dimensions.');

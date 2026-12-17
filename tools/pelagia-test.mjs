@@ -13,6 +13,7 @@ function advance(game,duration,players){
 }
 const sounds=[];
 const g=pelagia(room,(...cue)=>sounds.push(cue));
+assert.equal(g.garden,false,'The gallery GLSL garden constant must be a boolean');
 advance(g,1,[createPlayer([1.2,8.63],0)]);
 assert.equal(g.tide.currents.length,0);
 advance(g,1,[a,b]);

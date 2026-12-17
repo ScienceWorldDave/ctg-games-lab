@@ -12,7 +12,7 @@ export function pelagia(room,cue=()=>{}){
   const advance=shallows(room,tide),alarms=new Map();
   tide.pearl=0;
   let lastCue=-1,nextCall=1.7,open=false;
-  const game={id:'pelagia',garden:0,era:0,level:1,time:0,tide,charge:new Map(),tick,jump,fire:()=>false};
+  const game={id:'pelagia',garden:false,era:0,level:1,time:0,tide,charge:new Map(),tick,jump,fire:()=>false};
   function shoal(p,dx,dz,jump=false){
     const time=game.time;
     const dir=unit([dx,dz]);

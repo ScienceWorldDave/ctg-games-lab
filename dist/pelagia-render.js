@@ -78,6 +78,17 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,16*(i-4));gl.vertexAttribDivisor(i,1);
   }
   const T=gl.TEXTURE_2D,F=gl.FRAMEBUFFER;
+  const colorFormat=hdr?gl.RGBA16F:gl.RGBA8;
+  // Choose the highest common sample count up to 4, including HDR and depth.
+  // The canvas context's antialias flag does not affect offscreen targets.
+  function sampleCount(format,withDepth){
+    const supported=f=>Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,f,gl.SAMPLES)||[]);
+    const colors=supported(format),depth=withDepth?supported(gl.DEPTH_COMPONENT24):colors;
+    return [4,2].find(n=>colors.includes(n)&&depth.includes(n))||0;
+  }
+  const sceneSamples=sampleCount(colorFormat,true),fluxSamples=sampleCount(gl.RGBA8,false);
+  gl.canvas.dataset.pelagiaMsaa=String(sceneSamples);
+  gl.canvas.dataset.pelagiaCausticMsaa=String(fluxSamples);
   function bind(tex,unit=0){
     gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(T,tex);
   }
@@ -106,12 +117,12 @@ export function pelagiaProjection(gl,room,program,layout){
     im.src=new URL('maps/'+name+'.webp',import.meta.url);
     return tex;
   });
-  function target(w,h,mode='color'){
+  function target(w,h,mode='color',samples=0){
     const fbo=gl.createFramebuffer();gl.bindFramebuffer(F,fbo);
     let rgb,depth;
     if(mode!=='shadow'){
       rgb=texture(gl.LINEAR,mode==='flux'?gl.REPEAT:gl.CLAMP_TO_EDGE);
-      gl.texStorage2D(T,mode==='flux'?10:1,hdr&&mode!=='flux'?gl.RGBA16F:gl.RGBA8,w,h);
+      gl.texStorage2D(T,mode==='flux'?Math.floor(Math.log2(w))+1:1,mode==='flux'?gl.RGBA8:colorFormat,w,h);
       gl.framebufferTexture2D(F,gl.COLOR_ATTACHMENT0,T,rgb,0);
     }else{gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);}
     if(mode==='scene'||mode==='shadow'){
@@ -121,15 +132,46 @@ export function pelagiaProjection(gl,room,program,layout){
       gl.framebufferTexture2D(F,gl.DEPTH_ATTACHMENT,T,depth,0);
     }
     if(gl.checkFramebufferStatus(F)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Pelagia framebuffer '+mode+' failed');
-    return {fbo,rgb,depth,w,h};
+    const buf={fbo,rgb,depth,w,h};
+    if(samples){
+      const ms=gl.createFramebuffer(),attachments=[];
+      gl.bindFramebuffer(F,ms);
+      function attachment(point,format){
+        const rb=gl.createRenderbuffer();
+        attachments.push(rb);
+        gl.bindRenderbuffer(gl.RENDERBUFFER,rb);
+        gl.renderbufferStorageMultisample(gl.RENDERBUFFER,samples,format,w,h);
+        gl.framebufferRenderbuffer(F,point,gl.RENDERBUFFER,rb);
+      }
+      attachment(gl.COLOR_ATTACHMENT0,mode==='flux'?gl.RGBA8:colorFormat);
+      if(depth)attachment(gl.DEPTH_ATTACHMENT,gl.DEPTH_COMPONENT24);
+      if(gl.checkFramebufferStatus(F)===gl.FRAMEBUFFER_COMPLETE){
+        buf.ms=ms;buf.attachments=attachments;
+      }else{
+        // Keep the original single-sample target if allocation is unsupported.
+        gl.deleteFramebuffer(ms);attachments.forEach(rb=>gl.deleteRenderbuffer(rb));
+        gl.canvas.dataset[mode==='flux'?'pelagiaCausticMsaa':'pelagiaMsaa']='0';
+      }
+      gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+    }
+    return buf;
   }
-  function select(buf){gl.bindFramebuffer(F,buf.fbo);gl.viewport(0,0,buf.w,buf.h);}
-  const flux=target(512,512,'flux'),sz=layout?3072:1536,sun=target(sz,sz,'shadow');
+  function select(buf){gl.bindFramebuffer(F,buf.ms??buf.fbo);gl.viewport(0,0,buf.w,buf.h);}
+  // Resolve HDR coverage and depth before fog, bloom or texture sampling.
+  function resolve(buf){
+    if(!buf.ms)return;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,buf.ms);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,buf.fbo);
+    gl.blitFramebuffer(0,0,buf.w,buf.h,0,0,buf.w,buf.h,
+      gl.COLOR_BUFFER_BIT|(buf.depth?gl.DEPTH_BUFFER_BIT:0),gl.NEAREST);
+    gl.bindFramebuffer(F,buf.fbo);
+  }
+  const flux=target(1024,1024,'flux',fluxSamples),sz=layout?3072:1536,sun=target(sz,sz,'shadow');
   const cache=new Map();
   function buffers(w,h){
     const key=w+'x'+h;
     if(!cache.has(key)){
-      const scene=target(w,h,'scene'),lit=target(w,h);
+      const scene=target(w,h,'scene',sceneSamples),lit=target(w,h);
       const bloom=[2,4,8,16].map(s=>target(Math.ceil(w/s),Math.ceil(h/s)));
       cache.set(key,{scene,lit,bloom});
     }
@@ -138,6 +180,7 @@ export function pelagiaProjection(gl,room,program,layout){
   function release(){
     for(const {scene,lit,bloom} of cache.values())for(const b of [scene,lit,...bloom]){
       gl.deleteFramebuffer(b.fbo);gl.deleteTexture(b.rgb);if(b.depth)gl.deleteTexture(b.depth);
+      if(b.ms){gl.deleteFramebuffer(b.ms);b.attachments.forEach(rb=>gl.deleteRenderbuffer(rb));}
     }
     cache.clear();
   }
@@ -159,7 +202,7 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.clearColor(0,0,0,1);
     select(flux);gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);use('light');draw(wave);
-    gl.disable(gl.BLEND);bind(flux.rgb);
+    gl.disable(gl.BLEND);resolve(flux);bind(flux.rgb);
     gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     const eddies=new Float32Array(80);
     const {currents,pass}=game.tide;
@@ -202,6 +245,7 @@ export function pelagiaProjection(gl,room,program,layout){
       gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       use('dust',cam.vp);gl.bindVertexArray(null);gl.drawArrays(gl.POINTS,0,12500);
       gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);
+      resolve(scene);
       select(lit);u=use('fog');axes(u,s);sample(u.flux,flux.rgb,3);
       sample(u.source,scene.rgb,0);sample(u.depth,scene.depth,1);gl.uniform3fv(u.forward,s.normal.map(k=>-k));fullscreen();
       let prev=lit;

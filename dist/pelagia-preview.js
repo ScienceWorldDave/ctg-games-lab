@@ -17,7 +17,7 @@ function viewMap({eye,vp:m,w,h},views,room){
   }
   const u=axis(0),v=axis(1);
   const base=forward.map((f,i)=>f-u.d[i]*u.shift-v.d[i]*v.shift);
-  const lookup=new Int32Array(w*h).fill(-1);
+  const lookup=new Int32Array(w*h).fill(-1),weights=new Uint16Array(w*h);
   const edges=room.floor.map(([x,z],i)=>{
     const [a,b]=room.floor[(i+1)%4];return [z-b,a-x,x*b-z*a];
   });
@@ -38,11 +38,15 @@ function viewMap({eye,vp:m,w,h},views,room){
         const V=s.panel===4?Z/s.h:1-(eye[1]+dy*f)/s.h;
         if(U<0||U>=1||V<0||V>=1)continue;
         if(s.panel===4&&edges.some(e=>e[0]*X+e[1]*Z+e[2]<0))continue;
-        lookup[j*w+i]=(x+Math.floor(U*width))+(y+Math.floor(V*height))*W;
+        // Bilinear reconstruction within each panel (never sample a neighbour panel).
+        const sx=max(0,min(width-1.0001,U*width-.5)),sy=max(0,min(height-1.0001,V*height-.5));
+        const ix=Math.floor(sx),iy=Math.floor(sy),k=j*w+i;
+        lookup[k]=(x+ix)+(y+iy)*W;
+        weights[k]=Math.round((sx-ix)*255)|(Math.round((sy-iy)*255)<<8);
       }
     }
   }
-  return {panels,lookup};
+  return {panels,lookup,weights};
 }
 
 export function reefPreview(canvas,room,controls){
@@ -186,7 +190,15 @@ export function reefPreview(canvas,room,controls){
     const shoal=school(game);
     for(const v of map.panels)fish(v,shoal);
     for(let i=0;i<pixels.length;i++){
-      const k=map.lookup[i];pixels[i]=k<0?0xff120c06:atlas[k];
+      const k=map.lookup[i];
+      if(k<0){pixels[i]=0xff120c06;continue;}
+      const q=map.weights[i],u=(q&255)/255,v=(q>>>8)/255;
+      const a=atlas[k],b=atlas[k+1],c=atlas[k+W],d=atlas[k+W+1];
+      const wa=(1-u)*(1-v),wb=u*(1-v),wc=(1-u)*v,wd=u*v;
+      pixels[i]=rgb(
+        (a&255)*wa+(b&255)*wb+(c&255)*wc+(d&255)*wd,
+        ((a>>>8)&255)*wa+((b>>>8)&255)*wb+((c>>>8)&255)*wc+((d>>>8)&255)*wd,
+        ((a>>>16)&255)*wa+((b>>>16)&255)*wb+((c>>>16)&255)*wc+((d>>>16)&255)*wd);
     }
     ctx.putImageData(image,0,0);
     if(game.tide.hidePeople)return;

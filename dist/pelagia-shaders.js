@@ -50,7 +50,7 @@ export const fluxFS=header+`
 in vec2 before;out vec4 color;
 void main(){
   vec2 a=dFdx(before),b=dFdy(before);
-  float f=abs(a.x*b.y-b.x*a.y)*512.*512.;
+  float f=abs(a.x*b.y-b.x*a.y)*1024.*1024.;
   color=vec4(vec3(.115*f),1.);
 }`;
 
@@ -59,7 +59,7 @@ uniform vec3 corner,across,rise;
 vec3 direction(vec2 uv){return normalize(corner+across*uv.x+rise*uv.y-eye);}
 uniform sampler2D flux;
 vec2 ripple(vec2 p){
-  return textureLod(flux,p*.097+vec2(t*.006,0.),2.).rg*vec2(1.,-.74)
+  return textureLod(flux,p*.097+vec2(t*.006,0.),3.).rg*vec2(1.,-.74)
     +vec2(noise(p*1.23+t*.32),noise(p*2.2-t*.28))*.34;
 }
 `;
@@ -172,6 +172,16 @@ vec3 bump(vec3 n,float h,float amount){
   vec3 grad=(s*dFdx(h)+r*dFdy(h))*sign(det)/max(abs(det),.0000001);
   return normalize(n-amount*grad/(1.+length(grad)*amount*.64));
 }
+// Reconstruct the light using the projected pixel footprint. A small
+// minimum footprint suppresses the texel-sized stair steps in focused light,
+// while the derivative-based mip level tracks oblique/distant surfaces.
+float filteredCaustic(vec2 st){
+  vec2 dx=dFdx(st),dy=dFdy(st);
+  float footprint=max(length(dx),length(dy));
+  float texel=1./float(textureSize(flux,0).x);
+  float level=log2(max(1.5,footprint/texel));
+  return textureLod(flux,st,level).r;
+}
 void main(){
   vec3 v=normalize(eye-P),n=normalize(N),l=normalize(sun);
   if(dot(n,v)<0.)n=-n;
@@ -281,7 +291,7 @@ void main(){
     spec=.74;gloss=55.;
   }
   vec2 st=solar(P).xy*2.36;
-  float light=texture(flux,st).r*6.3+texture(flux,st.yx*1.41+.2).r*2.1;
+  float light=filteredCaustic(st)*6.3+filteredCaustic(st.yx*1.41+.2)*2.1;
   float occ=visibility(P,n);
   float direct=max(0.,dot(n,l));
   float fres=pow(1.-sat(dot(v,n)),3.);
@@ -366,7 +376,7 @@ void main(){
   vec2 s=solar(eye).xy*.43,stepUV=(d.xz-d.y*sun.xz)*(.43/17.)*end/24.;
   s+=stepUV*(.49+.02*hash(gl_FragCoord.xy));
   for(int i=0;i<24;i++){
-    float v=textureLod(flux,s,3.45).r;
+    float v=textureLod(flux,s,4.45).r;
     sum+=max(0.,v-.113)*(.57+.43*sat((eye.y+d.y*float(i)*end/24.)*.5));
     s+=stepUV;
   }

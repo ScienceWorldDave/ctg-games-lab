@@ -57,13 +57,12 @@ body.presenting{overflow:hidden}
 .open-editor{display:inline-flex;align-items:center;gap:.5rem;border:1px solid #405550;color:#c3f28e;padding:.48rem .72rem;border-radius:7px;text-decoration:none;font-size:.875rem;white-space:nowrap}
 .open-editor:hover{background:#283b38}
 @media(max-width:630px){.open-editor{order:5;width:100%;justify-content:center}}
-body[data-game=heartwood]{--accent:#96f1de}
-body[data-game=heartwood] .triggers{display:none}
-body[data-game=heartwood] .plan-stage{height:clamp(285px,36vh,435px)}
-body[data-game=heartwood] #legend span:nth-child(2){color:#ffce85}
 @media(max-width:1230px){.masthead{flex-wrap:wrap}.games{flex-wrap:wrap}}
 @media(max-width:620px){.games button{white-space:normal}}
 
 body[data-game=pelagia]{--accent:#89e7e5}
 body[data-game=pelagia] #legend span:first-child{color:#ffbd7c}
 body[data-game=pelagia] .plan-stage{height:clamp(285px,36vh,435px)}
+#frusta{position:absolute;inset:0;pointer-events:none}
+#frusta[hidden]{display:none}
+#guides[aria-pressed=true]{color:var(--accent);border-color:#458e8a;background:#1b3938}

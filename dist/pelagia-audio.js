@@ -85,6 +85,13 @@ export function waterAudio(ctx,music,fx){
         note(events,t+.043*j+.034*Math.random(),hz*.64,hz*1.16,.18+.08*Math.random(),.016,.042,pan);
       }
     }
+    if(kind==='flush')wash(t,1550,pan,.9,.2);
+    if(kind==='knock'||kind==='clunk'){
+      const open=kind==='knock';
+      note(events,t,open?178:120,49,.39,.008,.21,pan);
+      note(events,t+.038,open?430:270,open?325:150,.24,.01,.061,pan);
+      if(open)for(let i=0;i<9;i++)note(events,t+.09*i,255+i*27,430+i*68,.17,.028,.031,pan);
+    }
     if(kind==='pearl'){
       note(events,t,880,880,1.78,.023,.054,pan);
       note(events,t+.09,1317.4,1318.5,2.1,.055,.035,pan);

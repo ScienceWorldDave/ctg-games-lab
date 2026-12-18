@@ -26,7 +26,7 @@ const logo=document.querySelector('.brand').innerHTML;
 document.body.className='studio';
 document.body.innerHTML=`
 <header class="masthead"><a class="brand" href="./" aria-label="CTG Games Lab">${logo}</a><h1>Environment editor</h1>
-<a href="${projecting?'./operator.html#game=heartwood':'./?tree'}" style="color:#c3f28e;text-decoration:none">Heartwood</a><a id="back" href="${projecting?'./operator.html':'./'}">Games</a><button id="copySetup">${icon('Link')}Copy rig link</button></header>
+<a id="back" href="${projecting?'./operator.html':'./'}">Games</a><button id="copySetup">${icon('Link')}Copy rig link</button></header>
 <main><section class="stage-shell">
 <div class="stage-bar"><div class="segment" role="group" aria-label="View">
 ${['Room','World','Eye'].map((name,i)=>'<button data-view="'+name+'">'+icon(name)+['Projected room','World','Eye view'][i]+'</button>').join('')}</div>

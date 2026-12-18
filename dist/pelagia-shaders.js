@@ -159,6 +159,7 @@ uniform sampler2D rock,sand,skin,flux;
 uniform sampler2DShadow shade;
 uniform vec4 eddy[20];
 uniform int visitors;
+uniform float buried;
 uniform vec4 dance;
 out vec4 color;
 float visibility(vec3 p,vec3 n){
@@ -283,6 +284,41 @@ void main(){
     spec=.145;gloss=55.;
   }else if(kind==5||kind==6){
     base=C*C;spec=kind==6?.92:.14;gloss=kind==6?104.:29.;
+  }else if(kind==12){
+    // Water-darkened grain and worn seams in the curved timber.
+    vec2 board=vec2(P.x+.36*P.z,P.y+.45*P.z);
+    float knot=noise(board*3.3);
+    float grain=noise(vec2(board.x*3.,board.y*57.+knot*6.));
+    base=C*C*(.57+.88*grain+.34*knot);
+    n=bump(n,grain,.023);gloss=34.;spec=.13;
+    emission=base*.13;
+  }else if(kind==13||kind==14){
+    float patina=noise(P.xy*19.+P.z*11.);
+    base=C*C*(.73+.46*patina);
+    if(kind==13){
+      base=mix(base,vec3(.05,.23,.19),smoothstep(.78,.98,patina)*.61);
+      emission=base*.34;spec=.54;gloss=53.;
+    }else{gloss=37.;spec=.089;}
+  }else if(kind==15||kind==20){
+    float grain=noise((P.xy+P.z*.7)*53.);
+    vec3 freckle=vec3(.92,.41,.18)*spot((P.xy+.34*P.z)*8.);
+    base=C*C*(.87+.28*grain)+freckle*.23;
+    emission=base*(.26+.21*sq(1.-sat(dot(n,v))));
+    n=bump(n,grain,.016);spec=.23;gloss=49.;
+  }else if(kind==16){
+    base=C*C;emission=base*.64;spec=.39;gloss=81.;
+  }else if(kind==17){
+    float mottling=noise(P.xz*24.)*.59+noise(P.xz*54.)*.41;
+    vec2 uv=P.xz*.29+vec2(.074*sin(P.z*1.34),.083*cos(P.x*1.37));
+    vec3 grain=pow(texture(sand,uv).rgb,vec3(2.2))*vec3(.21,.39,.41);
+    base=mix(C*C*(.52+.96*mottling),grain,buried*.79);
+    emission=C*(1.-buried)*.22;spec=.062;
+  }else if(kind==18){
+    float edge=pow(1.-sat(dot(n,v)),2.);
+    base=vec3(.018,.066,.082);spec=.83;gloss=90.;
+    emission=C*(.065+edge*1.59+.56*pow(sat(dot(n,normalize(sun))),13.));
+  }else if(kind==19){
+    base=C*C;emission=base*.094;spec=0.;
   }else if(kind==7){
     float flank=smoothstep(-.51,.09,C.y);
     vec3 silver=mix(vec3(.75,.92,.95),vec3(.024,.17,.24),flank);
@@ -307,7 +343,8 @@ void main(){
   float patchiness=noise(st*2.3+sin(t*.185)*.2);
   float shaft=smoothstep(.22,.81,.35*noise(st*5.8)+.65*patchiness);
   vec3 incident=vec3(1.55,1.47,1.16)*(.33+.98*light)*occ*(.12+1.34*shaft);
-  if(kind==0)incident*=.58;
+  if(kind==0||kind==17)incident*=.58;
+  if(kind>=12&&kind<=16)incident+=vec3(.59,.49,.35)*sat(dot(n,normalize(vec3(-.36,.71,.83))));
   if(kind==2)incident+=vec3(.73,.42,.19)*(.51+light*.46);
   if(kind==3)incident*=.76;
   float h=pow(sat(dot(n,normalize(v+l))),gloss);

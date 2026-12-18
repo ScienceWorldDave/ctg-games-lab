@@ -7,7 +7,7 @@ const norm=v=>Math.hypot(...v)>1e-8?unit(v):[0,1,0];
 export function randomStream(seed){
   return ()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
 }
-class Mesh {
+export class Mesh {
   constructor(reduced=false){this.reduced=reduced;}
   verts=[];indices=[];
   vertex(p,n,c,m){this.verts.push(...p,...n,...c,m);}
@@ -149,11 +149,14 @@ export function scallop([x,z],reduced=false){
   return g.finish();
 }
 
+export function sandHeight(a,b){
+  return -1.53+.09*sin(a*1.4+b*.42)*cos(b*1.2)+.068*sin(.4*a-.7*b)+.025*sin(5*b+.9*cos(a));
+}
 export function seabed([x,z],reduced=false){
   const g=new Mesh(reduced);
   g.grid(180,180,0,[1,1,1],(u,v)=>{
     const a=(u-.5)*75,b=(v-.5)*75;
-    return [x+a,-1.53+.09*sin(a*1.4+b*.42)*cos(b*1.2)+.068*sin(.4*a-.7*b)+.025*sin(5*b+.9*cos(a)),z+b];
+    return [x+a,sandHeight(a,b),z+b];
   },-1);
   return g.finish();
 }

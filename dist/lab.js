@@ -1,6 +1,5 @@
+import {galleryGuides} from './pelagia-guides.js';
 import {pelagia,swimDemo} from './pelagia.js';
-import {galleryTree} from './heartwood-room.js';
-import {previewRoom} from './heartwood-preview.js';
 import {MAX_PLAYERS, clamp, sub, length, add, parseGallery, createGame, createPlayer, spawn, move, simulate, inside} from './game.js';
 import {reefPreview} from './pelagia-preview.js';
 import {orbitCamera,createOrbit,createPlan} from './render.js';
@@ -40,7 +39,6 @@ const linkedRanges=[
   ['jumpSpeed','Jump threshold',.1,3,.05,.65,'m/s']
 ];
 const tideRanges=[['pelagiaNative','Native projection resolution',0,1,1,1,'switch']];
-const heartwoodRanges=[['heartwoodNative','Native projection resolution',0,1,1,0,'switch']];
 let simulatorSettings, linkedGeneration=-1;
 const storageKey='ctg-gallery-laser-v1';
 const initial=new URLSearchParams(location.hash.slice(1));
@@ -55,10 +53,6 @@ const requestedMode=initial.get('mode')??saved.mode;
 let mode=['drag','simulate','mouse'].includes(requestedMode)?requestedMode:'mouse';
 let count=clamp(Math.round(Number(initial.get('count')??saved.count)||6),1,MAX_PLAYERS);
 let gameId=['forest','garden','aurora','ripple'].includes(initial.get('game')??saved.game)?'forest':'bugs';
-if((initial.get('game')??saved.game)==='heartwood'){
-  gameId='heartwood';
-  if(!initial.has('mode'))mode='drag';
-}
 if((initial.get('game')??saved.game)==='pelagia'){
   gameId='pelagia';
   if(initial.has('game')&&!initial.has('mode'))mode='simulate';
@@ -77,17 +71,16 @@ function persist(){
 }
 function parameters(){
   $('parameters').replaceChildren();
-  const panels=mode!=='live'?groups:game.tide?[...groups,['Pelagia',tideRanges]]:game.tree?[...groups,['Heartwood',heartwoodRanges]]:[...groups,['Tracking',linkedRanges]];
+  const panels=mode!=='live'?groups:game.tide?[...groups,['Pelagia',tideRanges]]:[...groups,['Tracking',linkedRanges]];
   for(const [group,rows] of panels){
     if(game.tide&&!['Controls','Sound','Pelagia'].includes(group))continue;
     if(game.tide&&group==='Controls'&&mode==='live')continue;
-    if(game.tree&&!['Controls','Sound','Heartwood'].includes(group))continue;
     if(group===(game.garden?'Moth Debugger':'Bioluminescent Forest'))continue;
     const heading=document.createElement('h3');heading.textContent=group;
     $('parameters').append(heading);
     for(const [key,label,min,max,step,fallback,suffix] of rows){
       if(game.tide&&key==='opacity')continue;
-      if((game.garden||game.tree||game.tide)&&key==='smooth')continue;
+      if((game.garden||game.tide)&&key==='smooth')continue;
       if(mode==='live'&&key==='speed')continue;
       const wrap=document.createElement('div'),field=document.createElement('label');
       const name=document.createElement('span'),value=document.createElement('output'),input=document.createElement('input');
@@ -122,12 +115,10 @@ function updateControls(){
   $('population').hidden=mode==='mouse'||mode==='live';$('fewer').disabled=count===1;$('more').disabled=count===MAX_PLAYERS;
   $('fire').disabled=paused||game.celebration>0||(mode==='live'&&!live.canTrigger);
   $('jump').disabled=$('fire').disabled||(game.garden&&!settings.forestJumps);
-  $('fire').hidden=game.garden||!!game.tree||!!game.tide;
-  $('jump').hidden=!!game.tree;
+  $('fire').hidden=game.garden||!!game.tide;
   document.querySelector('.open-editor').href=mode==='live'?'./operator.html?editor':'./?editor';
   const hints=game.tide?
-    {drag:'Move slowly or rest on the pearl.',mouse:'After a dash, slow down for five seconds.',simulate:'Watch fish approach, scatter and return.'}:game.tree?
-    {drag:'Drag a visitor onto an amber root tip across from Wall 2.',mouse:'Rest on an amber root tip across from Wall 2.',simulate:'Visitors send light from the far side of the room.'}:
+    {drag:'Move slowly or rest on the pearl.',mouse:'After a dash, slow down for five seconds.',simulate:'Watch fish approach, scatter and return.'}:
     game.garden?
     {mouse:settings.forestJumps?'Follow a root. Click to jump.':'Follow a root and hold still to charge it.',simulate:'Watch roots carry light into trees.',drag:'Add a visitor with + or drag a player onto a root.'}:
     {mouse:'Move to aim. Click to fire. Jump to shoot and pulse.',simulate:'Players walk. Jump or fire manually.',drag:'Drag to aim.'};
@@ -148,9 +139,9 @@ function readPositions(room){
   });
 }
 function updateStatus(){
-  if(game.tree||game.tide){
+  if(game.tide){
     $('level').textContent='';
-    $('pops').textContent=(game.tree??game.tide).status;
+    $('pops').textContent=game.tide.status;
     $('celebrate').hidden=$('frozen').hidden=true;
     return;
   }
@@ -181,15 +172,12 @@ async function main(){
   }catch(e){
     if(viewport.getContext('2d')){
       const controls=orbitCamera(viewport,room,1);
-      let reef,tree;
+      let reef;
       orbit={preview:true,world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;},
         draw(game,players,settings){
           if(game.tide){
             reef??=reefPreview(viewport,room,controls);
             reef(game,players);
-          }else{
-            tree??=previewRoom(viewport,room,controls);
-            tree.draw(game,players,settings);
           }
         }};
     }
@@ -202,13 +190,25 @@ async function main(){
       p.goal=null;p.restUntil=0;p.seekTree=p.id%2===0;p.lastPulse=-10;p.vector=null;p.lastMove=null;p.aimAnchor=null;
     });
   }
+  const guides=galleryGuides($('frusta'),room);
+  function drawView(active){
+    orbit?.draw(game,active,settings);
+    if(!$('frusta').hidden)guides(orbit.world.view);
+  }
+  $('guides').onclick=()=>{
+    const visible=$('frusta').hidden;
+    $('guides').setAttribute('aria-pressed',String(visible));
+    $('frusta').hidden=!visible;
+  };
   const roomLabel=viewport.getAttribute('aria-label');
   function setWorld(on){
     orbit?.world.set(on);
     $('world').setAttribute('aria-pressed',String(on));
     $('world').textContent=on?'Gallery view':'World view';
     $('inside').hidden=on;
-    $('figures').hidden=on||(!game.tree&&!game.tide);
+    $('guides').hidden=!on;
+    $('frusta').hidden=!on||$('guides').getAttribute('aria-pressed')!=='true';
+    $('figures').hidden=on||!game.tide;
     const inside=$('inside').getAttribute('aria-pressed')==='true';
     $('camera-hint').textContent=on?(matchMedia('(pointer: coarse)').matches
       ?'Drag to orbit · Two fingers to pan or pinch to zoom'
@@ -221,12 +221,12 @@ async function main(){
     document.body.dataset.game=id;
     $('world').hidden=!game.tide||!orbit;
     setWorld(!!game.tide&&!!orbit?.world.active);
-    if(game.tree||game.tide)(game.tree??game.tide).hidePeople=$('figures').getAttribute('aria-pressed')==='true';
-    const unavailable=!orbit||(orbit.preview&&!game.tree&&!game.tide);
+    if(game.tide)game.tide.hidePeople=$('figures').getAttribute('aria-pressed')==='true';
+    const unavailable=!orbit||(orbit.preview&&!game.tide);
     $('orbit-error').hidden=!unavailable;
-    if(orbit?.preview&&!game.tree&&!game.tide)viewport.getContext('2d').clearRect(0,0,viewport.width,viewport.height);
+    if(orbit?.preview&&!game.tide)viewport.getContext('2d').clearRect(0,0,viewport.width,viewport.height);
     $('reset-view').disabled=$('present').disabled=$('inside').disabled=!!unavailable;
-    $('era').hidden=game.garden||!!game.tree||!!game.tide;
+    $('era').hidden=game.garden||!!game.tide;
     $('title').textContent=game.garden?'Bioluminescent Forest':'Moth Debugger';
     $('goal').textContent=game.garden?'Stay on a root to charge its tree and build its sound.':'Clear all four walls. Move to charge a stronger jump.';
     $('legend').innerHTML=game.garden?'<span>Walk to grow roots</span><span>Stay to charge a tree</span>':'<span>❄ Step to freeze</span><span>ϟ Discharge</span><span>» Shoot for rapid fire</span><span>Step on a can to spray</span>';
@@ -235,28 +235,21 @@ async function main(){
       $('goal').textContent='Move slowly to meet the fish. Stand on the pearl for the best view.';
       $('legend').innerHTML='<span>Amber · Curious</span><span>Turquoise · Together</span>';
     }
-    if(game.tree){
-      $('title').textContent='Heartwood';
-      $('goal').textContent='Stand on an amber root tip for 1.5 seconds. Follow the light up the tree on Wall 2.';
-      $('legend').innerHTML='<span>Teal · Water ripples</span><span>Amber · Root tips</span>';
-      if(orbit?.preview)$('legend').innerHTML+='<span>Sampled preview</span>';
-    }
     for(const b of document.querySelectorAll('button[data-game]'))b.setAttribute('aria-pressed',String(b.dataset.game===id));
     parameters();updateControls();updateStatus();
   }
   function choose(id){
     if(mode==='live'){live.configure({game:id,restart:id===gameId});return;}
-    if(id==='heartwood'&&gameId!==id)mode='drag';
     if(id==='pelagia'&&gameId!==id)mode='simulate';
     gameId=id;
-    game=id==='pelagia'?pelagia(room,audio.cue):id==='heartwood'?galleryTree(room,settings,audio.cue):createGame(room,settings,id,audio.cue);
-    audio.setGame(!!game.tree||game.garden,!!game.tide);
+    game=id==='pelagia'?pelagia(room,audio.cue):createGame(room,settings,id,audio.cue);
+    audio.setGame(game.garden,!!game.tide);
     resetPlayers();
     showGame(id);
   }
   if(mode==='live'){
     simulatorSettings={...settings};
-    game=gameId==='pelagia'?pelagia(room):gameId==='heartwood'?galleryTree(room,settings):createGame(room,settings,gameId);
+    game=gameId==='pelagia'?pelagia(room):createGame(room,settings,gameId);
     showGame(gameId);
     live.start(initial.get('game'));
   }else choose(gameId);
@@ -284,15 +277,16 @@ async function main(){
     else choose('bugs');
     persist();
   });
-  $('inside').disabled=!orbit||(orbit.preview&&!game.tree&&!game.tide);
+  $('inside').disabled=!orbit||(orbit.preview&&!game.tide);
   $('inside').addEventListener('click',()=>{
     const on=orbit.toggle();
     $('inside').setAttribute('aria-pressed',String(on));
     $('inside').textContent=on?'Orbit view':'Inside room';
     $('camera-hint').textContent=on?'Drag to look around':'Drag to orbit · Scroll to zoom';
   });
+  if(game.tide&&orbit&&initial.get('view')==='inside')$('inside').click();
   $('figures').onclick=()=>{
-    const subject=game.tree??game.tide;
+    const subject=game.tide;
     subject.hidePeople=!subject.hidePeople;
     $('figures').setAttribute('aria-pressed',String(subject.hidePeople));
     $('figures').textContent=subject.hidePeople?'Show people':'Hide people';
@@ -306,8 +300,8 @@ async function main(){
       $('audio').setAttribute('aria-pressed',String(audio.active));audio.cue('switch');
     }catch{$('audio').textContent='Sound unavailable';}
   });
-  const fire=()=>{if(game.tree||game.tide)return;if(mode==='live')live.trigger('fire');else if(!paused)game.fire(players[selected]);};
-  const jump=()=>{if(game.tree)return;if(mode==='live')live.trigger('jump');else if(!paused&&(!game.garden||settings.forestJumps))game.jump(players[selected]);};
+  const fire=()=>{if(game.tide)return;if(mode==='live')live.trigger('fire');else if(!paused)game.fire(players[selected]);};
+  const jump=()=>{if(mode==='live')live.trigger('jump');else if(!paused&&(!game.garden||settings.forestJumps))game.jump(players[selected]);};
   $('jump').addEventListener('click',jump);
   $('fire').addEventListener('click',fire);
   $('reset-view').addEventListener('click',()=>orbit?.reset());
@@ -347,6 +341,7 @@ async function main(){
     const link=new URL(location.href),state=new URLSearchParams();
     for(const [key] of params)state.set(key,String(settings[key]));
     if(orbit?.world.active)state.set('view','world');
+    else if(game.tide&&$('inside').getAttribute('aria-pressed')==='true')state.set('view','inside');
     state.set('era',game.era+1);state.set('game',gameId);state.set('mode',mode==='live'?'mouse':mode);state.set('count',String(count));
     if(mode!=='simulate'&&mode!=='live'){
       state.set('positions',currentPlayers().map(p=>p.point.map(v=>v.toFixed(3)).join(',')).join(';'));
@@ -412,8 +407,8 @@ async function main(){
     if(snapshot&&live.game){
       const changed=gameId!==snapshot.id||linkedGeneration!==live.generation||game!==live.game;
       game=live.game;gameId=snapshot.id;paused=snapshot.paused;
-      if(game.tree||game.tide)(game.tree??game.tide).hidePeople=$('figures').getAttribute('aria-pressed')==='true';
-      for(const [key,,,,,fallback,suffix] of [...params,...linkedRanges,...heartwoodRanges,...tideRanges]){
+      if(game.tide)game.tide.hidePeople=$('figures').getAttribute('aria-pressed')==='true';
+      for(const [key,,,,,fallback,suffix] of [...params,...linkedRanges,...tideRanges]){
         if(key==='opacity'||key==='speed')continue;
         const field=$('param-'+key);
       if(field&&field===document.activeElement)continue;
@@ -434,14 +429,14 @@ async function main(){
     $('player-count').textContent=active.filter(p=>p.trackingId!=='Mouse').length+' / '+MAX_PLAYERS;
     $('fire').disabled=!live.canTrigger||paused||game.celebration>0;
     $('jump').disabled=$('fire').disabled||(game.garden&&!settings.forestJumps);
-    orbit?.draw(game,active,settings);
+    drawView(active);
     if(!document.body.classList.contains('presenting'))plan.draw(game,active,-1,settings,orbit?.azimuth);
     live.display(orbit?.preview||orbit?.world.active?null:orbit,now);
   }
   function frame(now){
     // Pelagia substeps its swimmers. Let a slow CPU preview advance
     // through the full interval between frames, up to a suspension guard.
-    const maxStep=game.tree ? .35 : game.tide&&orbit?.preview ? .30 : .08;
+    const maxStep=game.tide&&orbit?.preview ? .30 : .08;
     const dt=previous?Math.min(maxStep,(now-previous)/1000):0;
     previous=now;
     if(mode==='live'){
@@ -458,7 +453,6 @@ async function main(){
       if(mode==='simulate')active.forEach((p,i)=>{
           if(game.tide&&i<2){swimDemo(p,i,room,game.time,dt,now,settings.speed);return;}
         if(game.time>=(p.restUntil||0)){
-          if(game.tree&&p.seekTree&&!p.goal)p.goal=game.tree.pads[i%game.tree.pads.length].point;
           if(game.garden&&p.seekTree&&(!p.goal||length(sub(p.goal,p.point))<.22)){
             const trees=game.forest.trees;
             const resting=trees.filter(h=>!h.charge);
@@ -467,8 +461,7 @@ async function main(){
           }
           simulate(p,dt,room,settings.speed*(.84+.04*(i%8))*(game.garden?1+.63*Math.sin(game.time*.87+i):1),settings.smooth/1000,now,game.garden?0:settings.aimMinCm/100);
           if(length(sub(p.goal,p.point))<.22){
-            p.restUntil=game.time+(game.tree&&p.seekTree?2.4:game.garden&&p.seekTree?5.5+Math.random()*1.4:Math.random()*1.3);
-            if(game.tree)p.goal=null;
+            p.restUntil=game.time+(game.garden&&p.seekTree?5.5+Math.random()*1.4:Math.random()*1.3);
             p.seekTree=!p.seekTree;
           }
         }
@@ -477,9 +470,9 @@ async function main(){
       if(game.tide)audio.followWater(game.tide);
       if(game.garden)audio.follow(game.forest.trees);
     }
-    orbit?.draw(game,active,settings);
+    drawView(active);
     if(!document.body.classList.contains("presenting"))plan.draw(game,active,mode==='simulate'||mode==='live'?-1:selected,settings,orbit?.azimuth);
-    const status=[game.tree?.status,game.tide?.status,game.level,game.pops,game.forest?.awake,Math.ceil(game.frozen),Math.ceil(game.boost),game.celebration>0,game.celebration>.65].join("/");
+    const status=[game.tide?.status,game.level,game.pops,game.forest?.awake,Math.ceil(game.frozen),Math.ceil(game.boost),game.celebration>0,game.celebration>.65].join("/");
     if(status!==lastStatus){updateStatus();lastStatus=status;}
     requestAnimationFrame(frame);
   }

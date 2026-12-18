@@ -1,4 +1,5 @@
-import { constants, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import {createHash} from "node:crypto";
+import { constants, lstatSync, readFileSync, renameSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +23,25 @@ mkdirSync(destination, { recursive: true });
 writeFileSync(marker, 'CTG Games Lab installed from a Git checkout\n');
 for (const directory of ['dist', 'tools', 'touchdesigner']) {
   mkdirSync(path.join(destination, directory), { recursive: true });
+}
+// Move only unmodified assets listed in the previous installation catalog.
+// Preserve edits, unknown files and all per-room calibration.
+const dist = path.join(destination, 'dist');
+const catalog = path.join(dist, 'release.json');
+if (existsSync(catalog)) {
+  const old = JSON.parse(readFileSync(catalog, 'utf8')).files;
+  const current = JSON.parse(readFileSync(path.join(source, 'dist', 'release.json'), 'utf8')).files;
+  const backup = path.join(destination, 'Game backups', new Date().toISOString().replaceAll(':','-'));
+  for (const [name, hash] of Object.entries(old)) {
+    if (Object.hasOwn(current, name) || !/^(?:heartwood(?:-[a-z]+)?\.(?:js|css)|maps\/(?:heartwood|hall)\d+\.webp)$/.test(name)) continue;
+    const file = path.join(dist, name);
+    if (!existsSync(file) || !lstatSync(file).isFile() || lstatSync(path.dirname(file)).isSymbolicLink()) continue;
+    const data = name.endsWith('.webp') ? readFileSync(file) : readFileSync(file,'utf8').replaceAll('\r\n','\n');
+    if (createHash('sha256').update(data).digest('hex') !== hash) continue;
+    const target = path.join(backup, name);
+    mkdirSync(path.dirname(target), {recursive:true});
+    renameSync(file, target);
+  }
 }
 cpSync(path.join(source, 'dist'), path.join(destination, 'dist'), { recursive: true });
 

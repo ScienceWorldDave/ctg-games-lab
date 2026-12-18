@@ -2,17 +2,19 @@
 
 ## One atlas for the gallery
 
-The Windows gallery runs the local Node server on port 8080. Set `/project1/webrender1` to `http://127.0.0.1:8080/gallery.html` at 7420 × 2400 and open `http://127.0.0.1:8080/operator.html` in the operator browser. The same atlas and crop rectangles serve Bioluminescent Forest, Moth Debugger, Pelagia, Heartwood and the Environment Editor. Switch games in Live mode. Open the Environment Editor from Live to send its scene and calibration settings to the atlas, and use Games to return to gameplay. The operator browser stores the editor scene locally.
+The Windows gallery runs the local Node server on port 8080. Set `/project1/webrender1` to `http://127.0.0.1:8080/gallery.html` at 7420 × 2400 and open `http://127.0.0.1:8080/operator.html` in the operator browser. The same atlas and crop rectangles serve Bioluminescent Forest, Moth Debugger, Pelagia and the Environment Editor. Switch games in Live mode. Open the Environment Editor from Live to send its scene and calibration settings to the atlas, and use Games to return to gameplay. The operator browser stores the editor scene locally.
 
 Adding `environment=1` directly still opens the standalone Environment output. The Environment renderer now defaults to 50% for its offscreen color and depth buffers. The final 7420 × 2400 output and crop coordinates stay at full size. Rendering waits on the previous GPU submission before drawing another frame.
 
-In Heartwood Live, **Native projection resolution** renders the five surfaces at 3100 × 1200, 2924 × 1200, 1920 × 1200, 1920 × 1200 and 2400 × 1920. The status line reports completed atlas frames per second. Preview and native modes each measured 60 completed atlas frames per second during the short TouchDesigner test with four incoming tracking points. The Environment scene rendered in the Web Render TOP after restarting TouchDesigner. Physical projector alignment and VisVis performance remain to be verified on site.
+In Pelagia Live, **Native projection resolution** renders the five surfaces at 3100 × 1200, 2924 × 1200, 1920 × 1200, 1920 × 1200 and 2400 × 1920. The status line reports completed atlas frames per second. Physical projector alignment and VisVis performance remain to be verified on site.
 
 ## Cloud development and Windows production
 
 The Site source is the development copy. Publish each production release with the regenerated `dist/release.json`. The catalog records hashes for the shared web assets and includes the gallery runtime scripts from `gallery/`.
 
 On a production PC, run `Pull Games.cmd` between shows. It downloads and verifies the release, backs up replaced files, and stops on conflicting local edits. Use `Stop.cmd` then `Start.cmd` after a pull, and refresh both the operator view and the Web Render TOP. Node.js runs the updater and local server. TouchDesigner runs the show. Development and publishing take place in the Site.
+
+Older installations using the hosted catalog stop if a file disappears. For the first update after the retired game was removed, copy the updated `gallery/pull-games.mjs` from this checkout to `tools/pull-games.mjs` in that installation before running `Pull Games.cmd`. This applies only to installations with `.games-release.json`. The Git installer handles the change directly. Both methods back up unmodified retired assets in `Game backups`.
 
 ## VisVis installation inputs
 
@@ -78,8 +80,8 @@ For the Git test branch, stop playback between shows and run these commands in t
 
 ```powershell
 git fetch origin
-if ($LASTEXITCODE -eq 0) { git switch pelagia }
-if ($LASTEXITCODE -eq 0) { git pull --ff-only origin pelagia }
+if ($LASTEXITCODE -eq 0) { git switch pelagia-world }
+if ($LASTEXITCODE -eq 0) { git pull --ff-only origin pelagia-world }
 if ($LASTEXITCODE -eq 0) { node tools/install-gallery.mjs }
 ```
 
@@ -87,5 +89,6 @@ if ($LASTEXITCODE -eq 0) { node tools/install-gallery.mjs }
 2. Open [Live](http://127.0.0.1:8080/operator.html), select **Pelagia** and enable **Sound** on the projection if needed. The atlas starts at native resolution. Live reports completed atlas frames per second. Turning off **Native projection resolution** halves each internal dimension while preserving the atlas and all crops.
 3. Stand over the pearl at the common 1.54 m eye height. Check that the shell brightens underfoot. A slow walk attracts individual fish. Run, then slow down for five seconds before they return. Look for continuous silhouettes, lighting and shadows between the walls and the floor. In Live, drag on the floor plan to add one temporary visitor alongside real tracks. With two nearby stationary people the schools turn turquoise, then a manta banks down from a wall and passes beneath their shared position. The floor outside the playable quadrilateral stays black.
 4. To check projection without a tracker, temporarily use `http://127.0.0.1:8080/gallery.html?game=pelagia&demo=2` in the same TOP. This drives the full atlas from two simulated visitors and bypasses Live. Restore the normal URL to return to operator control. The simulator tab alone never projects its simulated visitors.
+5. In World view, toggle **Guides** and check the labelled gallery, projection eye and dashed sight lines. The overlay stays local to the operator. At the default simulator speed the first visitor startles the flounder after about 15 seconds. For manual testing, face Wall 2 from the pearl and walk 2.43 m left and 1.18 m forward. The trigger radius is 0.85 m. Watch the fish cross to the chest on Wall 2. After it returns to the sand, move more than 1.28 m away before the next approach.
 
 For rollback, stop the server, switch to `main`, run the installer against the same destination and restart. The hosted Sites updater follows a separate release history.

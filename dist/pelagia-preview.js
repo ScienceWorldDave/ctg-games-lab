@@ -1,3 +1,4 @@
+import {cofferRig} from './pelagia-coffer.js';
 // Interactive CPU path for the operator/simulator only. The static habitat
 // comes from the five rendered cameras. Rasterize the moving animals into
 // the same views every frame. Never used by the gallery output page.
@@ -105,6 +106,21 @@ export function reefPreview(canvas,room,controls){
       }
       return {points,indices,screen:new Float32Array(points.length)};
     });
+  }
+  const buildCoffer=cofferRig(room);
+  let positions,scratch;
+  function treasureMesh(game){
+    const {vertices:v,indices,capacity,pose}=buildCoffer(game);
+    positions??=new Float32Array(capacity[0]/10);
+    scratch??=new Float32Array(positions.length);
+    for(let i=0,j=0;i<v.length;i+=10,j+=4){
+      positions[j]=v[i];positions[j+1]=v[i+1];positions[j+2]=v[i+2];
+      const m=v[i+9],lit=max(0,v[i+4]-.33*v[i+3]+.42*v[i+5]);
+      const shade=m===18||m===16?1:m===13?.86+.35*lit:.62+.43*lit;
+      const k=m===17?pose.fish.buried*.76:0;
+      positions[j+3]=rgb(v[i+6]*255*shade*(1-k)+87*k,v[i+7]*255*shade*(1-k)+138*k,v[i+8]*255*shade*(1-k)+133*k)&0xffffff;
+    }
+    return {points:positions.subarray(0,v.length*.4),indices,screen:scratch};
   }
   function animal(view,mesh){
     const {m,x,y,width,height}=view;
@@ -219,6 +235,7 @@ export function reefPreview(canvas,room,controls){
         for(const mesh of habitat)animal(view,mesh);
         plate.set(atlas.subarray(0,w*h));plateDepth.set(depth.subarray(0,w*h));
       }else{atlas.set(plate);depth.set(plateDepth);}
+      animal(view,treasureMesh(game));
       for(const ray of game.tide.rays){pose(ray);animal(view);}
       fish(view,school(game));
       pixels.set(atlas.subarray(0,w*h));ctx.putImageData(image,0,0);return;
@@ -233,6 +250,8 @@ export function reefPreview(canvas,room,controls){
       image=ctx.createImageData(w,h);pixels=new Uint32Array(image.data.buffer);
     }
     atlas.set(backdrop);depth.fill(0);pearl(game.tide,game.time);
+    const prop=treasureMesh(game);
+    for(const view of map.panels)animal(view,prop);
     for(const a of game.tide.rays){pose(a);for(const view of map.panels)animal(view);}
     const shoal=school(game);
     for(const v of map.panels)fish(v,shoal);

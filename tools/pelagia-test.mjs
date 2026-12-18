@@ -75,7 +75,7 @@ const ctx={currentTime:0,sampleRate:48000,createBuffer:(_,n)=>({getChannelData:(
   createGain:node,createStereoPanner:node,createOscillator:node,createBiquadFilter:node,createBufferSource:node};
 const audio=waterAudio(ctx,node(),node());
 audio.select(true);audio.score();audio.follow(live.tide);
-for(const k of ['rush','call','dive','shoal','pearl'])audio.cue(k,[3,4],2);
+for(const k of ['rush','call','dive','shoal','pearl','flush','knock','clunk'])audio.cue(k,[3,4],2);
 assert(voices.length>20);
 assert.equal(voices.filter(v=>!v.stopped).length,2);
 audio.select(false);assert(voices.every(v=>v.stopped));
@@ -228,4 +228,66 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
   controls.world.set(false);assert.deepEqual(controls.camera(),gallery);
   delete globalThis.window;
   console.log('Independent gallery and world views, orbit, pan, wheel, pinch and reset passed');
+}
+
+// Test a dive near each edge, including the joins back onto the patrol.
+for(const point of [room.center,[.85,1],[8.87,1.7],[1.7,6.71],[8.93,5.7]]){
+  const game=pelagia(room),visitor=createPlayer(point,0),dt=1/20;
+  for(let frame=0;frame<400;frame++){
+    const rays=game.tide.rays;
+    game.tick(dt,[visitor]);
+    for(const [j,r] of game.tide.rays.entries()){
+      const old=rays[j];
+      assert(Math.abs(old.yaw-r.yaw)<=.721*dt);
+      assert(Math.abs(old.pitch-r.pitch)<=.421*dt);
+      assert(Math.abs(old.bank-r.bank)<=.511*dt);
+      const delta=Math.atan2(r.p[0]-old.p[0],old.p[2]-r.p[2])-r.yaw;
+      assert(Math.cos(delta)>.94,'The ray should swim in its facing direction');
+    }
+  }
+}
+console.log('Ray heading, pitch, banking and visitor dive transitions passed');
+
+{
+  const {treasureSite,treasurePose,impact,shut,returnAt,resetAt}=await import('../dist/pelagia-treasure.js');
+  const {cofferRig}=await import('../dist/pelagia-coffer.js');
+  const {frames,project,offAxis}=await import('../dist/spatial.js');
+  const site=treasureSite(room),eye=[cx,1.54,cz];
+  const wall=offAxis(frames(room)[0],eye,.08,120);
+  const [x,y,z]=site.home;
+  assert(Math.hypot(cx+(x-cx)*1.54/(1.54-y)-site.foot[0],cz+(z-cz)*1.54/(1.54-y)-site.foot[1])<.001);
+  const events=[],game=pelagia(room,k=>events.push(k));
+  const visitors=[createPlayer([...site.foot],0),createPlayer([...site.foot],1)];
+  advance(game,.5,[]);assert.equal(game.tide.treasure.age,-1);
+  advance(game,resetAt+1,visitors);
+  assert.equal(game.tide.treasure.age,-1);
+  assert.deepEqual(events.filter(x=>['flush','knock','clunk'].includes(x)),['flush','knock','clunk']);
+  advance(game,.6,[]);advance(game,.2,visitors);
+  assert.equal(events.filter(x=>x==='flush').length,2);
+  const pose=t=>treasurePose(site,t,t);
+  assert.equal(pose(-1).fish.buried,1);
+  assert.equal(pose(impact).lid,0);
+  assert(pose(impact+.55).lid>1.7);
+  assert(!pose(3.5).fish.visible&&pose(3.5).rise===1&&pose(3.5).reach===0);
+  assert.equal(pose(5.8).reach,1);
+  assert(pose(6.15).reach===1&&pose(6.15).lid<pose(5.8).lid);
+  assert.equal(pose(shut+.35).lid,0);
+  assert(pose(returnAt).fish.visible);
+  assert.deepEqual(pose(resetAt).fish.p,site.home);
+  const build=cofferRig(room);
+  for(const age of [-1,0,1.35,impact,2.4,3.7,5.6,6.21,6.58,shut,12,16]){
+    const snapshot={time:age+18,tide:{treasure:{age}}};
+    const {vertices,indices,capacity}=build(snapshot);
+    assert(vertices.every(Number.isFinite)&&indices.every(i=>i<vertices.length/10));
+    assert(vertices.byteLength<=capacity[0]&&indices.byteLength<=capacity[1]);
+    // Wood, trim and octopus must remain inside Wall 2 throughout.
+    for(let k=0;k<vertices.length;k+=10){
+      if(![12,13,15,20].includes(vertices[k+9]))continue;
+      const [u,v,d]=project(wall,vertices.subarray(k,k+3));
+      assert(d>0&&Math.abs(u)<1&&Math.abs(v)<1);
+    }
+    const saved=vertices.slice();
+    assert.deepEqual(build(JSON.parse(JSON.stringify(snapshot))).vertices,saved);
+  }
+  console.log('Floor trigger, chest on Wall 2, complete reveal, reburial, rearming and live poses passed');
 }

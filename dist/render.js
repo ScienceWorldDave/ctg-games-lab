@@ -1,7 +1,5 @@
 import {offAxis,perspective} from './spatial.js';
 import {pelagiaProjection} from './pelagia-render.js';
-import {createRoomProjection} from './heartwood-projection.js';
-import {rootPaths,trigger,hold} from './heartwood-room.js';
 import {flatViews} from './atlas.js';
 import {components} from './pads.js';
 import {growthMap} from './forest.js';
@@ -65,10 +63,10 @@ const PLAYER_START=0, SHOT_START=300, TARGET_START=84;
 // A separate pivot keeps orbiting the reef independent of the gallery view.
 function worldCamera(canvas,room){
   const pointers=new Map(),fov=.94;
-  let active=false,yaw,pitch,radius,target;
+  let lastView,active=false,yaw,pitch,radius,target;
   function reset(){
     target=[room.center[0],.35,room.center[1]];
-    yaw=1.04;pitch=.82;radius=17;
+    yaw=.39;pitch=.65;radius=18;
   }
   reset();
   function limit(){
@@ -83,6 +81,7 @@ function worldCamera(canvas,room){
     const world=perspective(eye,target,w/h,fov);
     world.vp=offAxis(world,eye,.08,120);
     world.radius=radius;
+    lastView=world;
     return {eye,vp:world.vp,w,h,world};
   }
   function drag(dx,dy,pan){
@@ -127,7 +126,7 @@ function worldCamera(canvas,room){
     }
     e.preventDefault();
   }
-  return {camera,reset,key,zoom,get active(){return active;},get azimuth(){return yaw;},
+  return {camera,reset,key,zoom,get view(){return lastView;},get active(){return active;},get azimuth(){return yaw;},
     set(on){if(active!==on)pointers.clear();active=on;}};
 }
 
@@ -163,7 +162,7 @@ export function orbitCamera(canvas,room,maxRatio=2){
     }
     e.preventDefault();
   });
-  function camera(tree=false){
+  function camera(){
     if(world.active){
       const cap=maxRatio===1?1100:2560;
       const {w,h}=fitCanvas(canvas,Math.min(maxRatio,cap/Math.max(canvas.clientWidth,canvas.clientHeight,1)));
@@ -176,7 +175,7 @@ export function orbitCamera(canvas,room,maxRatio=2){
     let vp=projection(eye,target,aspect);
     if(insideRoom){
       eye.splice(0,3,target[0],1.54,target[2]);
-      vp=projection(eye,[eye[0]-Math.sin(az),eye[1]+Math.tan(tilt+(tree ? .19 : 0)),eye[2]-Math.cos(az)],aspect,clamp(1.12*zoom,.52,1.55));
+      vp=projection(eye,[eye[0]-Math.sin(az),eye[1]+Math.tan(tilt),eye[2]-Math.cos(az)],aspect,clamp(1.12*zoom,.52,1.55));
     }else{
     // Fit the complete shell, including the skewed corner, at every azimuth.
     const bounds=room.shell.flatMap(([x,z])=>[0,room.height].map(y=>{
@@ -283,7 +282,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
     });
     return names.every((n,j)=>ready.get(9+j)===n+((index+1)%6));
   }
-  let allocated=false,heartwood,ocean;
+  let allocated=false,ocean;
   const controls=orbitCamera(canvas,room);
   const data=new Float32Array(DATA_WIDTH*4);
   const write=(i,vec)=>data.set(vec,i*4);
@@ -304,7 +303,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
     gl.drawArrays(gl.TRIANGLES,0,used/6);
   }
   function draw(game,players,settings){
-    const {eye,vp,w,h,world}=flat?{w:canvas.width,h:canvas.height,vp:flat[0].vp}:controls.camera(!!game.tree);
+    const {eye,vp,w,h,world}=flat?{w:canvas.width,h:canvas.height,vp:flat[0].vp}:controls.camera();
     view=vp;
     if(game.tide){
       ocean??=pelagiaProjection(gl,room,program,layout);
@@ -313,12 +312,6 @@ export function createOrbit(canvas,room,fragment,layout=null){
         gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,textures.get(unit));
       }
       gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
-      return;
-    }
-    if(game.tree){
-      heartwood??=createRoomProjection(gl,room,program,sceneVertex,surfaces,floorMesh);
-      heartwood(game,players,settings,{eye,vp,w,h,flat},drawPeople);
-      gl.bindTexture(gl.TEXTURE_2D,tex);
       return;
     }
     gl.viewport(0,0,w,h);
@@ -488,7 +481,6 @@ function appendAvatar(result,offset,p,index){
 }
 
 export function createPlan(canvas,room){
-  const roots=rootPaths(room);
   const ctx=canvas.getContext('2d');
   let w=1,h=1,k=1,cos=1,sin=0,cx=0,cy=0;
   const rotate=([x,z])=>[x*cos-z*sin,x*sin+z*cos];
@@ -546,34 +538,6 @@ export function createPlan(canvas,room){
         }
         ctx.closePath();ctx.fillStyle='#83e4ff60';ctx.fill();
       }
-    }else if(game.tree){
-      const {base,charge,pads,ripples}=game.tree;
-      for(const [x,z,born,force] of ripples){
-        const age=game.time-born;
-        circle([x,z],k*(.12+age*(.73+.36*force)),`rgba(92,229,238,${force*(1-age/1.65)})`,false);
-      }
-      roots.forEach((path,i)=>{
-        const pad=pads[i];
-        const front=clamp((pad.elapsed-.15)/(hold-.15));
-        const hot=pad.source!==null;
-        for(let j=1;j<path.length;j++){
-          const f=1-j/(path.length-1);
-          line(path[j-1],path[j],hot&&f<=front?'#ffd36f':'#57b5ac',1.8+f*2);
-        }
-        if(hot){
-          line(pad.source,pad.point,'#fff3ac',3);
-          circle(path[Math.round((1-front)*(path.length-1))],4.3,'#fff6bb');
-        }
-        circle(pad.point,k*trigger,hot?'#ffc55885':'#de96383d');
-        circle(pad.point,k*trigger,'#ffcd80',false);
-        circle(pad.point,3,'#ffcd80');
-        if(hot&&!pad.spent){
-          ctx.beginPath();
-          ctx.arc(...map(pad.point),k*trigger,-Math.PI/2,-Math.PI/2+Math.PI*2*clamp(pad.elapsed/hold));
-          ctx.strokeStyle='#ffefab';ctx.lineWidth=3;ctx.stroke();
-        }
-      });
-      circle(base,7+charge*4,'#ffca61');
     }else if(game.garden){
       for(const f of game.forest.ferns)circle(f.p,k*f.r*.54,f.light?"#ff91dc":"#386448");
       for(const tree of game.forest.trees){
@@ -598,7 +562,7 @@ export function createPlan(canvas,room){
     ctx.restore();
     for(const [a,b] of room.walls)line(a,b,'#709397',2);
     line(room.floor[3],room.door1,'#786353',2);ctx.setLineDash([4,4]);line(room.door0,room.floor[3],'#b0d1d1');ctx.setLineDash([]);
-    if(!game.garden&&!game.tree&&!game.tide){
+    if(!game.garden&&!game.tide){
       for(const burst of game.bursts){const r=4.54*(game.time-burst.at);if(r<burst.radius)circle(burst.point,k*r,"#ffdf89",false);}
       for(const a of game.targets){
         if(a.pop?.reported){
@@ -635,7 +599,7 @@ export function createPlan(canvas,room){
     players.forEach((p,i)=>{
       const tint=i===0?'#c7f87a':'#96eee1',[x,z]=p.point,[dx,dz]=p.aim;
       if(i===selected)circle(p.point,11,'#e0fbd7',false);
-      if(!game.garden&&!game.tree&&!game.tide){
+      if(!game.garden&&!game.tide){
         const tip=[x+dx*.94,z+dz*.94];
         line(p.point,tip,tint,1.8);
         for(const sign of [-1,1])line(tip,[x+dx*.69+sign*dz*.14,z+dz*.69-sign*dx*.14],tint,1.6);

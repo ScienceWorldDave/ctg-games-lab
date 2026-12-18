@@ -1,3 +1,4 @@
+import {cofferRig} from './pelagia-coffer.js';
 import {frames,offAxis,diff,dot,referenceLayout} from './spatial.js';
 import {manta,pilchard,reefs,seabed,scallop} from './pelagia-mesh.js';
 import {schools} from './pelagia-school.js';
@@ -52,18 +53,23 @@ export function pelagiaProjection(gl,room,program,layout){
     if(matrix&&u.vp)gl.uniformMatrix4fv(u.vp,false,matrix);
     return u;
   }
-  function upload({vertices,indices},sizes=[3,3,3,1]){
+  function upload({vertices,indices,capacity},sizes=[3,3,3,1]){
     const vao=gl.createVertexArray();
     gl.bindVertexArray(vao);
+    const buffers=[];
     for(const [target,bytes] of [[gl.ARRAY_BUFFER,vertices],[gl.ELEMENT_ARRAY_BUFFER,indices]]){
-      gl.bindBuffer(target,gl.createBuffer());gl.bufferData(target,bytes,gl.STATIC_DRAW);
+      const buffer=gl.createBuffer();
+      gl.bindBuffer(target,buffer);
+      if(capacity)gl.bufferData(target,capacity[buffers.length],gl.DYNAMIC_DRAW);
+      else gl.bufferData(target,bytes,gl.STATIC_DRAW);
+      buffers.push(buffer);
     }
     const stride=sizes.reduce((a,b)=>a+b,0)*4;
     let off=0;
     sizes.forEach((size,i)=>{
       gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,stride,off);off+=size*4;
     });
-    return {vao,n:indices.length};
+    return {vao,n:indices.length,buffers};
   }
   function draw(mesh){
     gl.bindVertexArray(mesh.vao);gl.drawElements(gl.TRIANGLES,mesh.n,gl.UNSIGNED_INT,0);
@@ -194,7 +200,8 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.uniform3fv(u.across,s.right.map(a=>a*s.w));
     gl.uniform3fv(u.rise,s.up.map(a=>a*s.h));
   }
-  let previousScale;
+  const buildCoffer=cofferRig(room);
+  let previousScale,coffer;
   return function project(game,players,settings,view,drawPeople){
     const {flat,w,h,eye:observer,vp,world}=view;
     renderEye=world?.eye??eye;
@@ -202,6 +209,13 @@ export function pelagiaProjection(gl,room,program,layout){
     const scale=flat?(settings.pelagiaNative===0?.5:1):.62;
     const size=world?w+'x'+h:scale;
     if(previousScale!==size){release();previousScale=size;}
+    const batch=buildCoffer(game);
+    coffer??=upload(batch);
+    gl.bindVertexArray(coffer.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[0]);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.vertices);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,batch.indices);
+    coffer.n=batch.indices.length;
     const {data,count,overhead}=updateFish(game);
     gl.bindBuffer(gl.ARRAY_BUFFER,biases);gl.bufferSubData(gl.ARRAY_BUFFER,0,overhead,0,count);
     gl.bindBuffer(gl.ARRAY_BUFFER,instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,count*8);
@@ -218,6 +232,7 @@ export function pelagiaProjection(gl,room,program,layout){
       const u=use(cam?'shaded':'depth',cam?.vp);
       gl.uniform1i(u.depthOnly,cam?0:1);
       if(cam){
+        gl.uniform1f(u.buried,batch.pose.fish.buried);
         gl.uniform1i(u.floorView,cam.frame.panel===4?1:0);
         gl.uniform1i(u.visitors,currents.length);gl.uniform4fv(u.eddy,eddies);
         if(pass)gl.uniform4f(u.dance,...pass.focus,game.tide.pearl,Math.min(1,(game.time-pass.time)*.63,(pass.time+pass.duration-game.time)*.46));
@@ -231,6 +246,7 @@ export function pelagiaProjection(gl,room,program,layout){
       }
       gl.bindVertexArray(fish.vao);gl.drawElementsInstanced(gl.TRIANGLES,fish.n,gl.UNSIGNED_INT,0,count);
       for(const p of cam?cam.reefs:colonies)draw(p.mesh);
+      draw(coffer);
       if(!cam||world||cam.frame.panel===4)draw(shell);
       if(cam)draw(floor);
     }

@@ -32,7 +32,8 @@ export function pelagiaProjection(gl,room,program,layout){
   const programs={};
   for(const [name,vs,fs] of [
     ['light',S.fluxVS,S.fluxFS],['sky',S.plane,S.sky],['shaded',S.creatures,S.material],['depth',S.creatures,S.shadow],
-    ['dust',S.motes,S.dust],['fog',S.plane,S.scatter],['reduce',S.plane,S.reduce],['display',S.screen,S.develop]
+    ['dust',S.motes,S.dust],['fog',S.plane,S.scatter],['reduce',S.plane,S.reduce],['display',S.screen,S.develop],
+    ['worldDisplay',S.plane,S.develop]
   ]){
     const p=program(gl,vs,fs);
     const u={};
@@ -42,11 +43,11 @@ export function pelagiaProjection(gl,room,program,layout){
     }
     programs[name]={p,u};
   }
-  let frameTime=0;
+  let frameTime=0,renderEye=eye;
   function use(name,matrix){
     const {p,u}=programs[name];gl.useProgram(p);
     if(u.t)gl.uniform1f(u.t,frameTime);
-    if(u.eye)gl.uniform3fv(u.eye,eye);
+    if(u.eye)gl.uniform3fv(u.eye,renderEye);
     if(u.center)gl.uniform2fv(u.center,room.center);
     if(matrix&&u.vp)gl.uniformMatrix4fv(u.vp,false,matrix);
     return u;
@@ -77,6 +78,9 @@ export function pelagiaProjection(gl,room,program,layout){
   for(let i=4;i<=5;i++){
     gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,16*(i-4));gl.vertexAttribDivisor(i,1);
   }
+  const biases=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,biases);gl.bufferData(gl.ARRAY_BUFFER,3200*4,gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(6);gl.vertexAttribPointer(6,1,gl.FLOAT,false,4,0);gl.vertexAttribDivisor(6,1);
   const T=gl.TEXTURE_2D,F=gl.FRAMEBUFFER;
   const colorFormat=hdr?gl.RGBA16F:gl.RGBA8;
   // Choose the highest common sample count up to 4, including HDR and depth.
@@ -192,11 +196,14 @@ export function pelagiaProjection(gl,room,program,layout){
   }
   let previousScale;
   return function project(game,players,settings,view,drawPeople){
-    const {flat,w,h,eye:observer,vp}=view;
+    const {flat,w,h,eye:observer,vp,world}=view;
+    renderEye=world?.eye??eye;
     frameTime=game.time;
     const scale=flat?(settings.pelagiaNative===0?.5:1):.62;
-    if(previousScale!==scale){release();previousScale=scale;}
-    const {data,count}=updateFish(game);
+    const size=world?w+'x'+h:scale;
+    if(previousScale!==size){release();previousScale=size;}
+    const {data,count,overhead}=updateFish(game);
+    gl.bindBuffer(gl.ARRAY_BUFFER,biases);gl.bufferSubData(gl.ARRAY_BUFFER,0,overhead,0,count);
     gl.bindBuffer(gl.ARRAY_BUFFER,instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,count*8);
     gl.disable(gl.CULL_FACE);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.DEPTH_TEST);
     gl.clearColor(0,0,0,1);
@@ -211,6 +218,7 @@ export function pelagiaProjection(gl,room,program,layout){
       const u=use(cam?'shaded':'depth',cam?.vp);
       gl.uniform1i(u.depthOnly,cam?0:1);
       if(cam){
+        gl.uniform1i(u.floorView,cam.frame.panel===4?1:0);
         gl.uniform1i(u.visitors,currents.length);gl.uniform4fv(u.eddy,eddies);
         if(pass)gl.uniform4f(u.dance,...pass.focus,game.tide.pearl,Math.min(1,(game.time-pass.time)*.63,(pass.time+pass.duration-game.time)*.46));
         else gl.uniform4f(u.dance,0,0,game.tide.pearl,0);
@@ -223,7 +231,7 @@ export function pelagiaProjection(gl,room,program,layout){
       }
       gl.bindVertexArray(fish.vao);gl.drawElementsInstanced(gl.TRIANGLES,fish.n,gl.UNSIGNED_INT,0,count);
       for(const p of cam?cam.reefs:colonies)draw(p.mesh);
-      if(!cam||cam.frame.panel===4)draw(shell);
+      if(!cam||world||cam.frame.panel===4)draw(shell);
       if(cam)draw(floor);
     }
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);select(sun);gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -231,12 +239,14 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.bindFramebuffer(F,null);gl.viewport(0,0,w,h);
     if(!flat)gl.clearColor(.023,.048,.068,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    for(const cam of cameras){
+    const views=world?[{frame:world,vp,reefs:colonies.filter(p=>visible(p,vp))}]:cameras;
+    for(const cam of views){
       const s=cam.frame;
-      if(!flat&&s.panel!==4&&dot(diff(observer,s.origin),s.normal)<0)continue;
+      if(!world&&!flat&&s.panel!==4&&dot(diff(observer,s.origin),s.normal)<0)continue;
       const rect=flat?.find(v=>v.panel===s.panel);
-      const {w:rw,h:rh}=referenceLayout.surfaces.find(v=>v.panel===s.panel);
-      const width=Math.round((rect?.viewport[2]??rw)*scale),height=Math.round((rect?.viewport[3]??rh)*scale);
+      const ref=world?null:referenceLayout.surfaces.find(v=>v.panel===s.panel);
+      const width=world?w:Math.round((rect?.viewport[2]??ref.w)*scale);
+      const height=world?h:Math.round((rect?.viewport[3]??ref.h)*scale);
       const {scene,lit,bloom}=buffers(width,height);
       select(scene);gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);
@@ -246,7 +256,10 @@ export function pelagiaProjection(gl,room,program,layout){
       use('dust',cam.vp);gl.bindVertexArray(null);gl.drawArrays(gl.POINTS,0,12500);
       gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);
       resolve(scene);
-      select(lit);u=use('fog');axes(u,s);sample(u.flux,flux.rgb,3);
+      select(lit);u=use('fog');
+      // Thin the water for wide overviews so the reef remains visible.
+      gl.uniform1f(u.waterScale,world?Math.min(1,6/world.radius):1);
+      axes(u,s);sample(u.flux,flux.rgb,3);
       sample(u.source,scene.rgb,0);sample(u.depth,scene.depth,1);gl.uniform3fv(u.forward,s.normal.map(k=>-k));fullscreen();
       let prev=lit;
       for(const b of bloom){
@@ -255,14 +268,18 @@ export function pelagiaProjection(gl,room,program,layout){
       }
       gl.bindFramebuffer(F,null);
       if(rect)gl.viewport(...rect.viewport);
-      else{gl.enable(gl.DEPTH_TEST);gl.viewport(0,0,w,h);}
-      u=use('display',rect?.vp??vp);
-      gl.uniform3fv(u.origin,s.origin);
-      gl.uniform3fv(u.uAxis,s.right.map(a=>a/s.w));gl.uniform3fv(u.vAxis,s.up.map(a=>a/s.h));
+      else gl.viewport(0,0,w,h);
+      if(world)u=use('worldDisplay');
+      else{
+        if(!rect)gl.enable(gl.DEPTH_TEST);
+        u=use('display',rect?.vp??vp);
+        gl.uniform3fv(u.origin,s.origin);
+        gl.uniform3fv(u.uAxis,s.right.map(a=>a/s.w));gl.uniform3fv(u.vAxis,s.up.map(a=>a/s.h));
+      }
       sample(u.source,lit.rgb,0);sample(u.halo,bloom[1].rgb,1);sample(u.haze,bloom[3].rgb,2);
-      draw(cam.mesh);
+      if(world)fullscreen();else draw(cam.mesh);
     }
-    if(!flat&&!game.tide.hidePeople)drawPeople(players,vp);
+    if(!world&&!flat&&!game.tide.hidePeople)drawPeople(players,vp);
     gl.activeTexture(gl.TEXTURE0);
   };
 }

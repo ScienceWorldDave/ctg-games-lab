@@ -91,7 +91,9 @@ layout(location=2) in vec3 tint;
 layout(location=3) in float material;
 layout(location=4) in vec4 instance;
 layout(location=5) in vec4 swim;
-uniform int depthOnly;
+layout(location=6) in float floorBias;
+uniform int depthOnly,floorView;
+flat out float overhead;
 uniform vec4 animal,pose;
 out vec3 P,N,C,L;
 flat out int kind;
@@ -113,7 +115,7 @@ vec3 flap(vec3 p){
   return p;
 }
 void main(){
-  kind=int(material+.5);P=pos;N=normal;C=tint;L=pos;species=0.;
+  kind=int(material+.5);P=pos;N=normal;C=tint;L=pos;species=0.;overhead=0.;
   if(kind>=3&&kind<=6){
     mat3 m=orientation(pose.x,pose.y,pose.z);
     vec3 deformed=flap(pos);
@@ -138,15 +140,21 @@ void main(){
     P=instance.xyz+instance.w*(m*v);
     N=m*normalize(vec3(normal.xy,normal.z-normal.x*slope));
     species=swim.z;
+    if(floorView==1)overhead=floorBias;
   }
-  gl_Position=depthOnly==1?vec4(solar(P),1.):vp*vec4(P,1.);
+  // Remove the sideways parallax caused by local body height. At full
+  // strength the fish is seen from above at its original projected scale.
+  // Keep true world positions for the shadow, lighting and depth.
+  vec3 projected=P;
+  if(overhead>0.)projected.xz-=overhead*(P.xz-eye.xz)*((P.y-instance.y)/(eye.y-instance.y));
+  gl_Position=depthOnly==1?vec4(solar(P),1.):vp*vec4(projected,1.);
 }`;
 export const shadow=header+`void main(){}`;
 
 export const material=header+`
 in vec3 P,N,C,L;
 flat in int kind;
-flat in float species;
+flat in float species,overhead;
 uniform sampler2D rock,sand,skin,flux;
 uniform sampler2DShadow shade;
 uniform vec4 eddy[20];
@@ -183,7 +191,7 @@ float filteredCaustic(vec2 st){
   return textureLod(flux,st,level).r;
 }
 void main(){
-  vec3 v=normalize(eye-P),n=normalize(N),l=normalize(sun);
+  vec3 v=normalize((eye-P)*vec3(1.-overhead,1.,1.-overhead)),n=normalize(N),l=normalize(sun);
   if(dot(n,v)<0.)n=-n;
   vec3 base=C,emission=vec3(0.);
   float gloss=18.,spec=.064,ao=1.;
@@ -194,7 +202,7 @@ void main(){
     base=pow(a,vec3(2.2))*(.62+.32*b)*vec3(.28,.53,.56);
     n=bump(n,a.r,.055);
     ao=.41+.54*noise(P.xz*.74);
-    vec2 ground=eye.xz+(P.xz-eye.xz)*(eye.y/(eye.y-P.y));
+    vec2 ground=center+(P.xz-center)*(1.54/(1.54-P.y));
     // Only a diffuse shadow falls beneath visitors. No spinning field.
     for(int i=0;i<20;i++){
       if(i==visitors)break;
@@ -344,6 +352,7 @@ export const scatter=header+ray+`
 in vec2 uv;
 uniform sampler2D source,depth;
 uniform vec3 forward;
+uniform float waterScale;
 out vec4 color;
 void main(){
   vec3 d=direction(uv);
@@ -352,7 +361,7 @@ void main(){
   float toward=sat(dot(d,normalize(sun)));
   float phase=.103+pow(toward,4.)*1.72;
   vec3 base=texture(source,uv).rgb;
-  vec3 transmission=exp(-vec3(.124,.088,.067)*max(0.,dist-3.15));
+  vec3 transmission=exp(-vec3(.124,.088,.067)*max(0.,dist*waterScale-3.15));
   vec3 fog=mix(vec3(.001,.019,.067),vec3(.006,.18,.31),smoothstep(-.32,.65,d.y));
   fog+=vec3(.009,.056,.069)*phase;
   if(z>.999999)transmission=vec3(.18,.39,.47);
@@ -380,7 +389,7 @@ void main(){
     sum+=max(0.,v-.113)*(.57+.43*sat((eye.y+d.y*float(i)*end/24.)*.5));
     s+=stepUV;
   }
-  col+=vec3(.44,.89,.91)*sum*(end/24.)*phase*.79;
+  col+=vec3(.44,.89,.91)*sum*(end/24.)*phase*.79*waterScale;
   color=vec4(col,1.);
 }`;
 

@@ -1,3 +1,4 @@
+import {offAxis,perspective} from './spatial.js';
 import {pelagiaProjection} from './pelagia-render.js';
 import {createRoomProjection} from './heartwood-projection.js';
 import {rootPaths,trigger,hold} from './heartwood-room.js';
@@ -61,23 +62,96 @@ export function fitCanvas(canvas, maxRatio=2){
 }
 const DATA_WIDTH=2048;
 const PLAYER_START=0, SHOT_START=300, TARGET_START=84;
+// A separate pivot keeps orbiting the reef independent of the gallery view.
+function worldCamera(canvas,room){
+  const pointers=new Map(),fov=.94;
+  let active=false,yaw,pitch,radius,target;
+  function reset(){
+    target=[room.center[0],.35,room.center[1]];
+    yaw=1.04;pitch=.82;radius=17;
+  }
+  reset();
+  function limit(){
+    radius=clamp(radius,.35,65);
+    target[1]=clamp(target[1],-1.42,18);
+    // Keep the eye clear of the rippled seabed, even at close range.
+    pitch=clamp(pitch,Math.asin(clamp((-1.21-target[1])/radius,-.999,.999)),1.565);
+  }
+  function camera(w,h){
+    const d=radius*Math.cos(pitch);
+    const eye=[target[0]+d*Math.sin(yaw),target[1]+radius*Math.sin(pitch),target[2]+d*Math.cos(yaw)];
+    const world=perspective(eye,target,w/h,fov);
+    world.vp=offAxis(world,eye,.08,120);
+    world.radius=radius;
+    return {eye,vp:world.vp,w,h,world};
+  }
+  function drag(dx,dy,pan){
+    if(pan){
+      const {right,up,normal,h}=camera(1,1).world,scale=radius*h/Math.max(1,canvas.clientHeight);
+      // Pan across the reef at steep angles, and vertically when level.
+      // The displacement stays one screen pixel per pointer pixel at the pivot.
+      const ground=clamp((pitch-.22)/.4);
+      const along=ground*Math.cos(pitch)/Math.max(.1,Math.sin(pitch));
+      target=target.map((x,i)=>x+scale*(dy*(up[i]-along*normal[i])-dx*right[i]));
+    }else{yaw-=dx*.007;pitch+=dy*.007;}
+    limit();
+  }
+  function zoom(factor){radius*=factor;limit();}
+  canvas.addEventListener('contextmenu',e=>{if(active)e.preventDefault();});
+  canvas.addEventListener('pointerdown',e=>{
+    if(!active||e.button>2||pointers.size>=2)return;
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,pan:e.button!==0||e.shiftKey});
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove',e=>{
+    const p=pointers.get(e.pointerId);
+    if(!p)return;
+    const dx=e.clientX-p.x,dy=e.clientY-p.y;
+    if(pointers.size===2){
+      const [a,b]=pointers.values(),q=a===p?b:a;
+      const span=(x,y)=>Math.max(5,Math.hypot(x-q.x,y-q.y));
+      drag(dx/2,dy/2,true);zoom(span(p.x,p.y)/span(e.clientX,e.clientY));
+    }else drag(dx,dy,p.pan||e.shiftKey);
+    p.x=e.clientX;p.y=e.clientY;
+  });
+  for(const name of ['lostpointercapture','pointerup','pointercancel'])canvas.addEventListener(name,e=>pointers.delete(e.pointerId));
+  function key(e){
+    switch(e.key){
+      case 'ArrowLeft':drag(-18,0,e.shiftKey);break;
+      case 'ArrowRight':drag(18,0,e.shiftKey);break;
+      case 'ArrowUp':drag(0,18,e.shiftKey);break;
+      case 'ArrowDown':drag(0,-18,e.shiftKey);break;
+      case '+':case '=':zoom(.9);break;
+      case '-':zoom(1.1);break;
+      default:return;
+    }
+    e.preventDefault();
+  }
+  return {camera,reset,key,zoom,get active(){return active;},get azimuth(){return yaw;},
+    set(on){if(active!==on)pointers.clear();active=on;}};
+}
+
 export function orbitCamera(canvas,room,maxRatio=2){
+  const world=worldCamera(canvas,room);
   let insideRoom=false,tilt=-.12;
   let az,el,zoom;
-  function reset(){az=insideRoom?0:.40;el=.77;zoom=1;tilt=-.12;}
+  function reset(){if(world.active)return world.reset();az=insideRoom?0:.40;el=.77;zoom=1;tilt=-.12;}
   reset();
   let active=null;
-  canvas.addEventListener('pointerdown',e=>{if(e.button!==0)return;active={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);});
+  canvas.addEventListener('pointerdown',e=>{if(world.active||e.button!==0)return;active={id:e.pointerId,x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);});
   canvas.addEventListener('pointermove',e=>{
-    if(active?.id!==e.pointerId)return;
+    if(world.active||active?.id!==e.pointerId)return;
     az-=(e.clientX-active.x)*.008;
     if(insideRoom)tilt=clamp(tilt+(e.clientY-active.y)*.005,-1.44,.54);
     else el=clamp(el+(e.clientY-active.y)*.007,.13,1.52);
     active.x=e.clientX;active.y=e.clientY;
   });
   for(const name of ['lostpointercapture','pointerup','pointercancel'])canvas.addEventListener(name,e=>{if(active?.id===e.pointerId)active=null;});
-  canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(e.deltaY*.001),.48,2.6);},{passive:false});
+  canvas.addEventListener('wheel',e=>{e.preventDefault();
+    if(world.active)return world.zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.04:e.deltaMode===2?.4:.0012),-.75,.75)));
+    zoom=clamp(zoom*Math.exp(e.deltaY*.001),.48,2.6);},{passive:false});
   canvas.addEventListener('keydown',e=>{
+    if(world.active)return world.key(e);
     switch(e.key){
       case 'ArrowLeft':az+=.13;break;
       case 'ArrowRight':az-=.13;break;
@@ -90,6 +164,11 @@ export function orbitCamera(canvas,room,maxRatio=2){
     e.preventDefault();
   });
   function camera(tree=false){
+    if(world.active){
+      const cap=maxRatio===1?1100:2560;
+      const {w,h}=fitCanvas(canvas,Math.min(maxRatio,cap/Math.max(canvas.clientWidth,canvas.clientHeight,1)));
+      return world.camera(w,h);
+    }
     const {w,h}=fitCanvas(canvas,maxRatio), aspect=w/h;
     const target=[room.center[0],1.08,room.center[1]];
     const radius=23;
@@ -115,8 +194,8 @@ export function orbitCamera(canvas,room,maxRatio=2){
     }
     return {eye,vp,w,h};
   }
-  return {camera,reset,toggle(){insideRoom=!insideRoom;reset();return insideRoom;},
-    get inside(){return insideRoom;},get azimuth(){return az;}};
+  return {world,camera,reset,toggle(){insideRoom=!insideRoom;reset();return insideRoom;},
+    get inside(){return insideRoom;},get azimuth(){return world.active?world.azimuth:az;}};
 }
 
 export function createOrbit(canvas,room,fragment,layout=null){
@@ -225,11 +304,11 @@ export function createOrbit(canvas,room,fragment,layout=null){
     gl.drawArrays(gl.TRIANGLES,0,used/6);
   }
   function draw(game,players,settings){
-    const {eye,vp,w,h}=flat?{w:canvas.width,h:canvas.height,vp:flat[0].vp}:controls.camera(!!game.tree);
+    const {eye,vp,w,h,world}=flat?{w:canvas.width,h:canvas.height,vp:flat[0].vp}:controls.camera(!!game.tree);
     view=vp;
     if(game.tide){
       ocean??=pelagiaProjection(gl,room,program,layout);
-      ocean(game,players,settings,{eye,vp,w,h,flat},drawPeople);
+      ocean(game,players,settings,{eye,vp,w,h,flat,world},drawPeople);
       for(let unit=1;unit<=4;unit++){
         gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,textures.get(unit));
       }
@@ -362,7 +441,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
-  return {draw,project,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;}};
+  return {draw,project,world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;}};
 }
 
 function appendAvatar(result,offset,p,index){

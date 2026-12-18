@@ -182,7 +182,7 @@ async function main(){
     if(viewport.getContext('2d')){
       const controls=orbitCamera(viewport,room,1);
       let reef,tree;
-      orbit={preview:true,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;},
+      orbit={preview:true,world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;},
         draw(game,players,settings){
           if(game.tide){
             reef??=reefPreview(viewport,room,controls);
@@ -202,9 +202,25 @@ async function main(){
       p.goal=null;p.restUntil=0;p.seekTree=p.id%2===0;p.lastPulse=-10;p.vector=null;p.lastMove=null;p.aimAnchor=null;
     });
   }
+  const roomLabel=viewport.getAttribute('aria-label');
+  function setWorld(on){
+    orbit?.world.set(on);
+    $('world').setAttribute('aria-pressed',String(on));
+    $('world').textContent=on?'Gallery view':'World view';
+    $('inside').hidden=on;
+    $('figures').hidden=on||(!game.tree&&!game.tide);
+    const inside=$('inside').getAttribute('aria-pressed')==='true';
+    $('camera-hint').textContent=on?(matchMedia('(pointer: coarse)').matches
+      ?'Drag to orbit · Two fingers to pan or pinch to zoom'
+      :'Drag to orbit · Shift-drag to pan · Scroll to zoom')
+      :inside?'Drag to look around':'Drag to orbit · Scroll to zoom';
+    viewport.setAttribute('aria-label',on?'Pelagia world. Drag or use arrows to orbit. Hold Shift to pan. Scroll or use plus and minus to zoom.':roomLabel);
+  }
+  $('world').onclick=()=>setWorld(!orbit.world.active);
   function showGame(id){
     document.body.dataset.game=id;
-    $('figures').hidden=!game.tree&&!game.tide;
+    $('world').hidden=!game.tide||!orbit;
+    setWorld(!!game.tide&&!!orbit?.world.active);
     if(game.tree||game.tide)(game.tree??game.tide).hidePeople=$('figures').getAttribute('aria-pressed')==='true';
     const unavailable=!orbit||(orbit.preview&&!game.tree&&!game.tide);
     $('orbit-error').hidden=!unavailable;
@@ -244,6 +260,7 @@ async function main(){
     showGame(gameId);
     live.start(initial.get('game'));
   }else choose(gameId);
+  if(game.tide&&orbit&&initial.get('view')==='world')setWorld(true);
   for(const b of document.querySelectorAll('button[data-game]'))b.addEventListener('click',()=>{
     if(gameId!==b.dataset.game){choose(b.dataset.game);persist();}
   });
@@ -329,6 +346,7 @@ async function main(){
   $('copy').addEventListener('click',async()=>{
     const link=new URL(location.href),state=new URLSearchParams();
     for(const [key] of params)state.set(key,String(settings[key]));
+    if(orbit?.world.active)state.set('view','world');
     state.set('era',game.era+1);state.set('game',gameId);state.set('mode',mode==='live'?'mouse':mode);state.set('count',String(count));
     if(mode!=='simulate'&&mode!=='live'){
       state.set('positions',currentPlayers().map(p=>p.point.map(v=>v.toFixed(3)).join(',')).join(';'));
@@ -418,7 +436,7 @@ async function main(){
     $('jump').disabled=$('fire').disabled||(game.garden&&!settings.forestJumps);
     orbit?.draw(game,active,settings);
     if(!document.body.classList.contains('presenting'))plan.draw(game,active,-1,settings,orbit?.azimuth);
-    live.display(orbit?.preview?null:orbit,now);
+    live.display(orbit?.preview||orbit?.world.active?null:orbit,now);
   }
   function frame(now){
     // Pelagia substeps its swimmers. Let a slow CPU preview advance

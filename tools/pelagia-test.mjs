@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {parseGallery,createPlayer,spawn,rayHit} from '../dist/game.js';
 import {pelagia,swimDemo} from '../dist/pelagia.js';
-import {schools} from '../dist/pelagia-school.js';
+import {orbitCamera} from '../dist/render.js';
+import {schools,floorOrientation,nearCount} from '../dist/pelagia-school.js';
 import {waterAudio} from '../dist/pelagia-audio.js';
 import {manta,pilchard,scallop} from '../dist/pelagia-mesh.js';
 const room=parseGallery(fs.readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
@@ -178,3 +179,53 @@ for(const hz of [4,15,30,60,120]){
   assert(!c.shy&&sim.time-c.quietSince>=5&&sim.time-c.quietSince<=5+dt+.001);
 }
 console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
+
+{
+  const bias=floorOrientation(room),[cx,cz]=room.center;
+  const X=cx+3,Y=-.77,Z=cz,foot=[cx+2,cz];
+  const guest={p:foot,fade:1},other={p:[cx-1,cz],fade:1};
+  const baseline=bias(X,Y,Z,[]),close=bias(X,Y,Z,[guest]);
+  assert(baseline>0&&baseline<.5&&close>.95&&close<=1);
+  assert.equal(bias(X,Y,Z,[other]),baseline);
+  assert.equal(bias(X,Y,Z,[guest,other]),close);
+  assert.equal(bias(X,Y,Z,[other,guest,guest]),close);
+  assert.equal(bias(X,Y,Z,[{...guest,fade:0}]),baseline);
+  const halfway=bias(X,Y,Z,[{...guest,fade:.5}]);
+  assert(halfway>baseline&&halfway<close);
+  assert.equal(bias(X,0,Z,[guest]),0);
+  assert.equal(bias(cx,Y,cz-1.5*cz,[guest]),0);
+  const seam=bias(cx,Y,cz+1.5*(.45-cz),[]);
+  assert(seam>0&&seam<baseline);
+  const {overhead,count}=schools(room)(live);
+  assert(overhead.subarray(0,count-nearCount).every(v=>v===0));
+  assert(overhead.subarray(count-nearCount,count).some(v=>v>0));
+  console.log('Projected floor distances, visitor blends, edge transitions and offshore fish passed');
+}
+{
+  globalThis.window={devicePixelRatio:1};
+  const events=new Map(),canvas={clientWidth:960,clientHeight:540,setPointerCapture(){},
+    addEventListener(type,fn){if(!events.has(type))events.set(type,[]);events.get(type).push(fn);}};
+  const send=(type,props)=>events.get(type).forEach(fn=>fn({button:0,pointerId:1,preventDefault(){},...props}));
+  const controls=orbitCamera(canvas,room),gallery=controls.camera();
+  controls.world.set(true);
+  const start=controls.camera();
+  const pointer=(type,clientX,clientY,props)=>send('pointer'+type,{clientX,clientY,...props});
+  pointer('down',70,40);pointer('move',150,100);pointer('up',150,100);
+  const rotated=controls.camera();
+  assert.notDeepEqual(start.world.normal,rotated.world.normal);
+  pointer('down',100,100,{shiftKey:true});pointer('move',140,80);pointer('up',140,80);
+  const moved=controls.camera();
+  assert.notDeepEqual(moved.eye,rotated.eye);
+  assert(moved.world.normal.every((n,i)=>Math.abs(n-rotated.world.normal[i])<1e-6));
+  send('wheel',{deltaY:-200});
+  const zoomed=controls.camera();
+  assert(zoomed.world.radius<moved.world.radius);
+  pointer('down',80,40);pointer('down',160,40,{pointerId:2});
+  pointer('move',230,40,{pointerId:2});
+  assert(controls.camera().world.radius<zoomed.world.radius);
+  pointer('cancel',230,40,{pointerId:2});pointer('up',80,40);
+  controls.reset();assert.deepEqual(controls.camera(),start);
+  controls.world.set(false);assert.deepEqual(controls.camera(),gallery);
+  delete globalThis.window;
+  console.log('Independent gallery and world views, orbit, pan, wheel, pinch and reset passed');
+}

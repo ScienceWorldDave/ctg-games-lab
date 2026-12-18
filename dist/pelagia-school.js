@@ -206,7 +206,31 @@ export function shallows(room,tide){
   };
 }
 
+// Weight the overhead view at the fish's projected footprint. Fade out
+// before any part of the fish can span the floor and a wall.
+export function floorOrientation({floor,center:[cx,cz]}){
+  const edges=floor.map(([x,z],i)=>{
+    const [a,b]=floor[(i+1)%floor.length];
+    const nx=z-b,nz=a-x;
+    const sign=Math.sign(nx*(cx-x)+nz*(cz-z))/hypot(nx,nz);
+    return [x,z,nx*sign,nz*sign];
+  });
+  return (X,Y,Z,visitors)=>{
+    if(Y>=0)return 0;
+    const k=1.54/(1.54-Y),x=cx+(X-cx)*k,z=cz+(Z-cz)*k;
+    let margin=Infinity,near=0;
+    for(const [a,b,nx,nz] of edges)margin=min(margin,nx*(x-a)+nz*(z-b));
+    if(margin<=.24)return 0;
+    for(const {p,fade} of visitors){
+      const distance=hypot(p[0]-x,p[1]-z);
+      near=max(near,fade*(1-smooth((distance-.42)/1.38)));
+    }
+    return smooth((margin-.24)/.48)*smooth(-Y/.09)*(.42+.56*near);
+  };
+}
+
 export function schools(room){
+  const orientation=floorOrientation(room),overhead=new Float32Array(3200);
   const rng=randomStream(91343);
   const samples=Array.from({length:deepCount},()=>[rng(),rng(),rng(),rng(),rng(),rng()]);
   const [cx,cz]=room.center,data=new Float32Array(8*3200);
@@ -232,6 +256,11 @@ export function schools(room){
       data[k+6]=j===4?1:0;data[k+7]=(f*61+t*(7+4*b))%tau;
     }
     data.set(tide.fish,8*deepCount);
-    return {data,count:deepCount+tide.fish.length/8};
+    const count=deepCount+tide.fish.length/8;
+    for(let i=deepCount;i<count;i++){
+      const j=i*8;
+      overhead[i]=orientation(data[j],data[j+1],data[j+2],tide.currents);
+    }
+    return {data,count,overhead};
   };
 }

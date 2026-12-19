@@ -268,18 +268,56 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
   assert.equal(pose(-1).fish.buried,1);
   assert.equal(pose(impact).lid,0);
   assert(pose(impact+.55).lid>1.7);
-  assert(!pose(3.5).fish.visible&&pose(3.5).rise===1&&pose(3.5).reach===0);
-  assert.equal(pose(5.8).reach,1);
-  assert(pose(6.15).reach===1&&pose(6.15).lid<pose(5.8).lid);
+  assert(!pose(2.6).fish.visible&&pose(2.6).reach===0);
+  assert(pose(4).lift>0&&pose(4).grip===0);
+  assert.equal(pose(5.16).grip,1);
+  assert(pose(5.72).grip===1&&pose(5.72).load>0&&pose(5.72).lid<pose(5.16).lid);
+  assert.equal(pose(6.18).grip,0);
+  assert(pose(6.6).retract===1&&pose(6.6).lid>0);
   assert.equal(pose(shut+.35).lid,0);
   assert(pose(returnAt).fish.visible);
   assert.deepEqual(pose(resetAt).fish.p,site.home);
   const build=cofferRig(room),preview=cofferRig(room,true);
   const materials=new Map();
-  assert(pose(3.24).blink>pose(3.59).blink&&pose(3.24).flush<pose(4.4).flush);
+  assert(pose(2.41).aperture<pose(3.9).aperture&&pose(2.1).flush<pose(3.5).flush);
   assert.equal(pose(0).fish.power,0);
   assert.equal(pose(resetAt).fish.power,0);
-  for(const age of [-1,0,1.35,impact,2.4,3.7,5.6,5.75,6.21,6.32,6.45,6.58,shut,12,16]){
+  // Measure the rendered mesh in chest space, then in the moving lid's frame.
+  function checkDen(v,rest,state){
+    const C=Math.cos(site.yaw),S=Math.sin(site.yaw),[ax,ay,az]=site.anchor;
+    const b=Math.cos(state.lid),d=Math.sin(state.lid),extended=new Set();
+    let arm=-1,inner=Infinity,over=Infinity,outer=Infinity;
+    for(let i=0;i<v.length;i+=10){
+      const m=v[i+9];
+      // Each arm starts with its own web. Only count skin and suckers.
+      if(m===22&&v[i-1]!==22)arm++;
+      if(m!==15&&m!==20)continue;
+      const x=C*(v[i]-ax)-S*(v[i+2]-az),z=S*(v[i]-ax)+C*(v[i+2]-az),y=v[i+1]-ay;
+      if(arm<0){
+        const j=i/10*3;
+        assert(Math.abs(x-rest[j])<1e-5&&Math.abs(z-rest[j+2])<1e-5&&Math.abs(y-rest[j+1])<.023,
+          'The mantle must stay at full size in the den, allowing only ventilation');
+      }
+      if(y>1.8)extended.add(arm);
+      if(y>1.15&&(arm<0||state.reach===0||state.age>=6.4))
+        assert(Math.hypot((y-1.15)/.72,z/.78)<1,'Folded animal must fit under the closed lid');
+      const Y=(y-1.15)*b-(z+.76)*d,Z=(y-1.15)*d+(z+.76)*b;
+      const gap=Math.max(Math.abs(Y-.039)-.056,Math.abs(Z-1.554)-.0355);
+      assert(gap>=(m===20?-.004:0),'Only soft sucker rims can compress against the rail');
+      if(m===20){
+        inner=Math.min(inner,Math.max(Math.abs(Y+.017),Math.abs(Z-1.554)-.0355));
+        over=Math.min(over,Math.max(Math.abs(Z-1.5895),Math.abs(Y-.039)-.056));
+        outer=Math.min(outer,Math.max(Math.abs(Y-.095),Math.abs(Z-1.554)-.0355));
+      }
+    }
+    assert.equal(arm+1,8);
+    assert(extended.size<=1,'Only one arm should lift out of the chest');
+    if(state.grip===1){
+      assert.equal(extended.size,1);
+      assert(Math.max(inner,over,outer)<.02,'Suckers must wrap all three faces of the moving lip');
+    }
+  }
+  for(const age of [-1,0,1.35,impact,impact+.01,2.08,2.4,3.7,4.32,4.82,5.14,5.6,5.75,5.95,6.07,6.21,6.32,6.45,6.58,shut-.01,shut,12,16]){
     const snapshot={time:age+18,tide:{treasure:{age}}};
     const {vertices,indices,capacity,rest,opaque,pose:state}=build(snapshot);
     assert.equal(rest.length,vertices.length*.3);
@@ -303,13 +341,8 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
       if(materials.has(m))assert.deepEqual(points,materials.get(m));
       else materials.set(m,points);
     }
-    if(state.reach===1){
-      const [x,y,z]=site.local(.983,1.15+1.656*Math.sin(state.lid),-.76+1.656*Math.cos(state.lid));
-      let gap=Infinity;
-      for(let i=0;i<vertices.length;i+=10)if(vertices[i+9]===15)
-        gap=Math.min(gap,Math.hypot(vertices[i]-x,vertices[i+1]-y,vertices[i+2]-z));
-      assert(gap<.055,'arm should wrap the moving brass lip');
-    }
+    assert.equal(seen.has(15),state.lid>0);
+    if(state.lid>0)checkDen(vertices,rest,state);
     assert(vertices.every(Number.isFinite)&&indices.every(i=>i<vertices.length/10));
     assert(vertices.byteLength<=capacity[0]&&indices.byteLength<=capacity[1]);
     // Wood, trim and octopus must remain inside Wall 2 throughout.

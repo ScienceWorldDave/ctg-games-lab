@@ -1,6 +1,6 @@
 // All models share the reef vertex layout. Build topology once and articulate
 // it in metres, once per frame for all five cameras and the shadow pass.
-import {arm,mantle,flounder,webbing} from './pelagia-wildlife.js';
+import {arm,armSteps as steps,mantle,flounder,webbing} from './pelagia-wildlife.js';
 import {Mesh,randomStream} from './pelagia-mesh.js';
 import {treasureSite,treasurePose,impact} from './pelagia-treasure.js';
 import {clamp} from './game.js';
@@ -53,11 +53,11 @@ function chest(){
   box(g,[0,.692,.908],[.079,.124,.023],14,black);
   for(const x of [-.18,.18])for(const y of [.52,.99])g.oval([x,y,.89],[.027,.027,.02],13,ivory,8);
   // A dark lining and a scatter of coins along the lip.
-  box(g,[0,.748,0],[2.61,.055,1.31],14,[.095,.037,.073]);
+  box(g,[0,.422,0],[2.61,.055,1.31],14,[.095,.037,.073]);
   const rng=randomStream(41);
   for(let j=0;j<38;j++){
     const x=(rng()-.5)*2.33;
-    g.oval([x,.794+.19*rng(),.33+.24*rng()],[.108,.043,.097],13,j%2?gold:bronze,8);
+    g.oval([x,.51+.096*rng(),.33+.24*rng()],[.108,.043,.097],13,j%2?gold:bronze,8);
   }
   return g.finish();
 }
@@ -99,99 +99,165 @@ function lid(){
 function bead(m,c){
   const g=new Mesh();g.oval([0,0,0],[1,1,1],m,c,m===18?12:8);return g.finish();
 }
-// A smooth spine per arm, with different lengths, reach and curl planes.
-// The leading tip tracks the actual brass rail through the closing arc.
-const steps=54;
-function limbs(index,pose){
-  const {time,rise,reach,lid}=pose,side=index%2?1:-1,layer=index>>1;
-  const stretch=index===5?reach:0,wave=time*1.91+index*4.73;
-  // Pass wide of the eye before hooking the distal end over the lip.
-  const rail=(x,y,z)=>[x,1.15+z*sin(lid)+y*cos(lid),-.76+z*cos(lid)-y*sin(lid)];
-  const open=clamp((lid-.3)/1.24);
-  const grip=stretch&&[
-    [.354,.809+.72*rise,.036],
-    [.614,.914+.535*rise,.109],
-    [mix(.741,.826,open),.972+.552*rise,.211],
-    [mix(.814,.995,open),1.072+.634*rise,mix(.316,.194,open)],
-    [mix(.931,1.09,open),1.156+.852*rise,mix(.403,-.031,open)],
-    rail(mix(.968,1.101,open),mix(-.31,-.54,open),mix(1.354,1.142,open)),
-    rail(mix(.982,1.091,open),mix(-.216,-.371,open),1.431),rail(1.021,-.167,1.578),
-    rail(.983,-.022,1.656),rail(.947,.092,1.63),rail(.934,.119,1.542)
-  ];
-  const root=[side*[.152,.326,.354,.251][layer],1.535,.088+[.263,.186,-.052,-.24][layer]];
-  const w=.048*sin(wave),x=side*([.382,.877,1.43,1.38][layer]+w);
-  const z=[.956,.927,.452,-.201][layer]+.028*cos(wave);
-  const drop=[.47,.57,.19,.31,.324,.15,.31,.27][index];
-  const a=[side*(.24+.175*layer),1.43+w,.6-layer*.227];
-  const b=[x*.93,1.304+.048*cos(wave),z*.824];
-  const c=[x,1.194+.076*sin(wave),z];
-  const d=[x+side*.079,1.15-drop*.61,z+.105];
-  if(layer>=2){
-    // Round the bend over the side rail instead of hinging at the edge.
-    b[0]=x*.788;b[1]=1.362+.038*cos(wave);b[2]=z*.736;
-    c[0]=x+side*.012;c[1]=1.242+.031*sin(wave);
-    d[0]=x+side*.179;d[2]=z+.073;
-  }
-  const curl=.156+.042*sin(wave*.68);
-  const knots=[root,a,b,c,d];
-  for(let i=1;i<=6;i++){
-    const t=i/6,angle=t*(5.94+.49*cos(wave)),r=curl*(1-t*.69);
-    const bend=(curl-r*cos(angle))*(index===3||index===6?-1:1);
-    const drift=layer===2?.74:-.31;
-    knots.push([d[0]+side*(layer<2?bend:.085*t+drift*bend),d[1]-r*sin(angle)-drop*.44*t,
-      d[2]+(layer<2?.046*sin(angle)+.097*t:bend*(1-abs(drift)*.44))]);
-  }
-  const unfurl=clamp((rise-.45)/.55),tuck=1-unfurl;
-  for(let i=0;i<knots.length;i++){
-    const p=knots[i],v=i/10;
-    p[0]*=1-.44*tuck;
-    p[1]=.784+rise*(p[1]-.784)+.39*sin(PI*unfurl)*v;
-    // The lid releases the outside of the hook first. Retract towards
-    // the palm instead of swinging back through the closing rail.
-    if(stretch&&pose.age>6.32){
-      p[0]=.36+.46*v;p[1]=.822+.077*sin(PI*v);p[2]=.058+.24*v;
-    }
-    p[2]*=1-.68*tuck;
-    if(stretch){
-      const sweep=pose.age>6.32?0:sin(PI*stretch)*v*rise;
-      for(let k=0;k<3;k++)p[k]=mix(p[k],grip[i][k],stretch);
-      p[0]+=.235*sweep;p[1]+=.715*sweep;p[2]+=.366*sweep;
-    }
-  }
-  // Space rings by distance, not control-point index. This keeps the
-  // sucker spacing and taper even as the tip unfurls.
-  const points=[],lengths=[0];
-  for(let i=1;i<knots.length;i++){
-    const p=knots[i],q=knots[i-1];
-    lengths.push(lengths[i-1]+Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]));
-  }
+// Positions are in the same frame as the box, even while it is closed.
+// The seven supporting arms are folded at different depths in the lining.
+// Only the right lateral arm ever leaves the chest.
+const folded=[
+  [[-.218,.91,.182],[-.302,.997,.334],[-.524,1.083,.44],[-.746,1.142,.467],
+    [-.94,1.236,.443],[-1.067,1.349,.383],[-.988,1.437,.319],[-.833,1.417,.351],
+    [-.796,1.319,.393],[-.885,1.282,.404],[-.924,1.342,.38]],
+  [[.009,.926,.185],[.033,.969,.374],[.206,1.038,.469],[.459,1.138,.463],
+    [.673,1.18,.43],[.821,1.111,.476],[.972,1.044,.485],[1.121,1.129,.479],
+    [1.163,1.263,.388],[1.089,1.299,.336],[1.053,1.22,.377]],
+  [[-.393,.923,.115],[-.617,.941,.232],[-.821,.887,.354],[-1.079,1.003,.397],
+    [-1.185,1.152,.264],[-1.153,1.296,.203],[-1.047,1.324,.211],[-.992,1.196,.236],
+    [-1.05,1.136,.254],[-1.1,1.188,.237]],
+  [[.144,.856,.067],[.354,.838,.249],[.626,.877,.331],[.901,.846,.322],
+    [1.131,.923,.259],[1.151,1.061,.124],[1.109,1.099,-.091],[1.038,1.031,-.216],
+    [.933,.922,-.218],[.896,.978,-.126],[.962,1.013,-.105]],
+  [[-.427,.887,-.032],[-.575,.774,-.213],[-.762,.761,-.37],[-.979,.709,-.36],
+    [-1.133,.764,-.267],[-1.154,.816,-.078],[-1.093,.778,.114],[-.934,.68,.145],
+    [-.871,.662,.036],[-.953,.718,-.041]],
+  [[.19,.947,.035],[.417,.99,.077],[.682,1.022,.139],[.944,1.084,.168],
+    [1.07,1.25,.119],[1.021,1.423,.052],[.844,1.496,-.027],[.673,1.454,-.042],
+    [.574,1.309,.012],[.653,1.198,.096],[.816,1.193,.121],[.913,1.298,.128],
+    [.863,1.372,.12],[.799,1.345,.122]],
+  [[-.255,.907,-.166],[-.322,.838,-.345],[-.135,.856,-.486],[.184,.89,-.461],
+    [.363,1.019,-.436],[.601,1.025,-.406],[.794,.999,-.458],[.95,1.069,-.48],
+    [1.016,1.244,-.451],[.909,1.303,-.405],[.836,1.212,-.39]],
+  [[.036,.908,-.155],[.243,.944,-.241],[.42,1.102,-.291],[.604,1.164,-.274],
+    [.824,1.174,-.287],[1.023,1.225,-.258],[1.105,1.372,-.17],[1.013,1.478,-.179],
+    [.888,1.483,-.236],[.788,1.387,-.291],[.854,1.32,-.294]]
+];
+const lifting=[
+  [.19,.947,.035],[.447,1.035,.055],[.701,1.223,.087],[.919,1.395,.082],
+  [1.047,1.642,.027],[1.06,1.903,-.152],[.944,2.113,-.274],[.759,2.151,-.32],
+  [.625,2.042,-.28],[.601,1.877,-.209],[.699,1.754,-.131],[.818,1.721,-.106]
+];
+const distance=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
+const ease=t=>{const f=clamp(t);return f*f*(3-2*f);};
+
+// Sample a cubic spine by distance. Use the same material stations for
+// the skin and both rows of suckers through the entire movement.
+function spine(knots,n=steps,end=1){
+  const lengths=[0],last=knots.length-1;
+  for(let i=1;i<=last;i++)lengths.push(lengths[i-1]+distance(knots[i],knots[i-1]));
+  const points=[];
   let i=0;
-  for(let j=0;j<=steps;j++){
-    const dist=lengths[10]*j/steps;
-    while(i<9&&dist>lengths[i+1])i++;
-    const f=(dist-lengths[i])/Math.max(.00001,lengths[i+1]-lengths[i]);
+  for(let j=0;j<=n;j++){
+    const d=lengths[last]*end*j/n;
+    while(i<last-1&&d>lengths[i+1])i++;
+    const f=(d-lengths[i])/(lengths[i+1]-lengths[i]);
     points.push(knots[i].map((m,k)=>{
-      const h=knots[Math.max(0,i-1)][k],n=knots[i+1][k],o=knots[Math.min(10,i+2)][k];
-      return m+.5*f*((n-h)+f*((2*h-5*m+4*n-o)+f*(3*(m-n)+o-h)));
+      const h=knots[Math.max(0,i-1)][k],q=knots[i+1][k],o=knots[Math.min(last,i+2)][k];
+      return m+.5*f*((q-h)+f*((2*h-5*m+4*q-o)+f*(3*(m-q)+o-h)));
     }));
   }
-  // Parallel transport, then roll the paired rows towards the inside
-  // of each curl. Never use world up at a vertical tangent.
-  const frames=[];
-  let nx=layer===0?1:0,ny=0,nz=layer===0?0:-side;
-  for(let i=0;i<=steps;i++){
-    const p=points[Math.max(0,i-1)],q=points[Math.min(steps,i+1)];
-    let x=q[0]-p[0],y=q[1]-p[1],z=q[2]-p[2];
-    const k=1/(Math.hypot(x,y,z)||1);x*=k;y*=k;z*=k;
-    const dot=nx*x+ny*y+nz*z;
-    nx-=x*dot;ny-=y*dot;nz-=z*dot;
-    const scale=1/(Math.hypot(nx,ny,nz)||1);nx*=scale;ny*=scale;nz*=scale;
-    const a=ny*z-nz*y,b=nz*x-nx*z,c=nx*y-ny*x;
-    const turn=side*(.22+.23*sin(wave+i*.048)+([2.53,-.72,1.95,2.51][layer]-stretch*2.63)*clamp((i/steps-.13)*2.52));
-    const r=cos(turn),s=sin(turn);
-    frames.push([nx*r-a*s,ny*r-b*s,nz*r-c*s,x,y,z,a*r+nx*s,b*r+ny*s,c*r+nz*s,...points[i]]);
+  return points;
+}
+const coils=folded.map(knots=>spine(knots)),raised=spine(lifting);
+const active=5;
+// Express the hook in the rotating lid's coordinates. Feed the tip
+// along the underside, around both corners of the rail, onto the wood.
+// The contacting section remains pinned to the lid during the pull.
+const hook=[
+  [.951,-.334,1.119],[.847,-.199,1.275],[.734,-.126,1.395],
+  [.674,-.107,1.497],[.644,-.102,1.575],[.621,-.054,1.656],
+  [.597,.031,1.677],[.57,.117,1.657],[.532,.169,1.59],
+  [.502,.217,1.554],[.464,.308,1.501],[.413,.396,1.441],
+  [.379,.457,1.395]
+];
+// Rotate each tangent before integrating the spine from the anchored
+// base. Interpolating positions would collapse a loop as it uncurls.
+// Unwrap the heading along the arm so a bend can pass through 180°.
+function sweep(from,to,progress,lag){
+  if(progress<=0)return from;
+  if(progress>=1)return to;
+  const out=[from[0]],prev=[0,0];
+  for(let i=1;i<=steps;i++){
+    const t=ease(progress*(1+lag)-lag*i/steps);
+    let az=0,incline=0,len=0;
+    for(let k=0;k<2;k++){
+      const path=k?to:from,w=k?t:1-t;
+      const p=path[i-1],q=path[i],x=q[0]-p[0],y=q[1]-p[1],z=q[2]-p[2];
+      let a=Math.atan2(y,x);
+      a+=tau*Math.round((prev[k]-a)/tau);
+      prev[k]=a;az+=a*w;
+      incline+=w*Math.atan2(z,Math.hypot(x,y));
+      len+=w*Math.hypot(x,y,z);
+    }
+    const p=out[i-1],r=len*cos(incline);
+    out.push([p[0]+r*cos(az),p[1]+r*sin(az),p[2]+len*sin(incline)]);
   }
-  return frames;
+  return out;
+}
+const tucked=spine([
+  [.19,.947,.035],[.476,.975,.054],[.768,1.052,.18],[1.018,1.124,.162],
+  [1.095,1.273,.04],[.985,1.407,-.059],[.79,1.415,-.08],
+  [.664,1.338,-.079],[.659,1.189,-.068],[.79,1.104,-.014],[.924,1.153,.042]
+]);
+function reachingArm({lid,lift,extend,retract,grip,load}){
+  const rest=coils[active];
+  if(retract===1)return tucked;
+  const rising=sweep(rest,raised,lift,.6);
+  if(!extend)return rising;
+  // After release the guide stops following the hinge. The free tip
+  // bends back under the rim before the remaining gap closes.
+  const guide=lid<.84?.698+.142*clamp((lid-.556)/.284)**2:lid;
+  const c=cos(guide),s=sin(guide),open=ease((guide-.42)/1.38);
+  const distal=spine(hook,steps/2,.459+.541*grip).map(([x,y,z],i)=>{
+    const u=2*i/steps;
+    y-=(1-ease(grip/.398))*(.052+.255*(1-open))*u*u;
+    return [x,1.15+z*s+y*c,-.76+z*c-y*s];
+  });
+  // A single tension curve joins the moving contact patch tangentially.
+  // It straightens under load without introducing a joint at the wrist.
+  const base=distal[0],d=1.81+1.187*open-.42*load;
+  const a=[.935+.207*open-.126*load,1.026,.174+.073*open];
+  const b=[base[0]+.104*d,base[1]-(.135*c+.156*s)*d,base[2]-(.156*c-.135*s)*d];
+  const arc=Array.from({length:17},(_,i)=>{
+    const t=i/16,r=1-t;
+    return base.map((m,k)=>rest[0][k]*r**3+3*r*t*(r*a[k]+t*b[k])+m*t**3);
+  });
+  const lead=spine(arc,steps/2);
+  const extended=lead.concat(distal.slice(1));
+  if(retract)return sweep(extended,tucked,retract,.19);
+  return sweep(rising,extended,extend,.32);
+}
+// Parallel transport the cross-sections from the contact region in
+// both directions. Roll the oral side towards the centre of the curl.
+// The proximal arm thins during extension and fills out on shortening.
+function frames(points,index,reach=0){
+  const result=[],moving=index===active,anchor=moving?Math.round(.71*steps):0;
+  const turn=moving?PI*.5*reach:0;
+  const roll=[-.78,.44,-1.8,2.7,1.9,0,-.4,1.2][index];
+  let length=0;
+  if(moving)for(let i=1;i<=steps/2;i++)length+=distance(points[i],points[i-1]);
+  const girth=moving?Math.sqrt(1.087/length):.89;
+  for(const dir of [1,-1]){
+    if(dir<0&&!anchor)break;
+    let nx=moving?-sin(turn):0,ny=0,nz=moving?cos(turn):index%2?1:-1;
+    for(let i=anchor;i>=0&&i<=steps;i+=dir){
+      const p=points[Math.max(0,i-1)],q=points[Math.min(steps,i+1)];
+      let x=q[0]-p[0],y=q[1]-p[1],z=q[2]-p[2];
+      const k=1/(Math.hypot(x,y,z)||1);x*=k;y*=k;z*=k;
+      const dot=nx*x+ny*y+nz*z;
+      nx-=x*dot;ny-=y*dot;nz-=z*dot;
+      const scale=1/(Math.hypot(nx,ny,nz)||1);nx*=scale;ny*=scale;nz*=scale;
+      const a=ny*z-nz*y,b=nz*x-nx*z,c=nx*y-ny*x;
+      const v=i/steps,w=moving?mix(girth,1,ease((v-.43)/.198)):girth;
+      const r=cos(roll*v),s=sin(roll*v);
+      result[i]=[nx*r-a*s,ny*r-b*s,nz*r-c*s,x,y,z,a*r+nx*s,b*r+ny*s,c*r+nz*s,...points[i],w];
+    }
+  }
+  return result;
+}
+const resting=coils.map((p,i)=>frames(p,i));
+function foldedArms(pose){
+  if(!pose.lift)return resting;
+  const arms=resting.slice();
+  arms[active]=frames(reachingArm(pose),active,pose.reach);
+  return arms;
 }
 
 export function cofferRig(room,preview=false){
@@ -217,15 +283,14 @@ export function cofferRig(room,preview=false){
       const local=cursor/10*3;
       rest[local]=x;rest[local+1]=y;rest[local+2]=z;
       if(octo){
-        // Mantle ventilation and a contracting orbit. Move the surrounding
-        // folds with the lens, leaving the central head and crown intact.
-        const breath=octo.breath*clamp((y-.22)*2.3);
-        const orbit=clamp((z-.339)*7)*clamp((abs(x)-.096)*8);
-        const squeeze=1-orbit*(1-octo.blink);
-        x*=1+breath;z*=1+breath;
-        y=.094+(y-.094)*squeeze;ny/=squeeze;
-        const X=octo.c*x+octo.s*z,N=octo.c*nx+octo.s*nz;
-        z=octo.c*z-octo.s*x;x=X;nz=octo.c*nz-octo.s*nx;nx=N;
+        // Only the wall of the sac moves with respiration. Eye bases and
+        // arm roots stay seated while the pupil aperture subtly responds.
+        const ventilation=clamp((-.28-x)*2)*clamp((.331-z)*6)*clamp((y-.96)*3.7);
+        y+=ventilation*octo.breath;
+        if(v[i+9]===16){
+          const cy=x<0?1.316:1.409;
+          y=cy+(y-cy)*octo.aperture;ny/=octo.aperture;
+        }
       }
       if(membrane){
         // Bridge neighbours with a scalloped sheet. The inner edge sinks
@@ -247,13 +312,15 @@ export function cofferRig(room,preview=false){
         const a=limb[j],b=limb[j+1];
         const rx=mix(a[0],b[0],u),ry=mix(a[1],b[1],u),rz=mix(a[2],b[2],u);
         const ux=mix(a[6],b[6],u),uy=mix(a[7],b[7],u),uz=mix(a[8],b[8],u);
+        const width=mix(a[12],b[12],u);
+        x*=width;z*=width;
         const X=mix(a[9],b[9],u)+rx*x+ux*z;
         y=mix(a[10],b[10],u)+ry*x+uy*z;
         z=mix(a[11],b[11],u)+rz*x+uz*z;x=X;
         const N=rx*nx+a[3]*ny+ux*nz;
         ny=ry*nx+a[4]*ny+uy*nz;
         nz=rz*nx+a[5]*v[i+4]+uz*nz;nx=N;
-        rest[local+1]=t*.033+options.seed;
+        rest[local+1]=t*(1.782/steps)+options.seed;
       }
       if(fish){
         const q=clamp((z+.51)/1.27),wave=fish.time*22-6.8*q;
@@ -288,13 +355,13 @@ export function cofferRig(room,preview=false){
   return function build({time,tide}){
     cursor=baseCursor;count=baseCount;
     const pose=treasurePose(site,tide.treasure?.age??-1,time);
-    const {lid,rise,reach,blink,age,fish}=pose;
+    const {lid,age,fish}=pose;
     add(top,[0,1.15,-.76],-lid);
-    if(rise>0||reach>0){
-      const {turn,nod,breath}=pose;
-      const h=.69+rise*(1.013+.024*sin(time*3.1)-.063*reach),size=.46+.54*rise;
-      add(head,[.048*sin(turn*5),h,.102],nod,size,{octo:{blink,breath,c:cos(turn),s:sin(turn)}});
-      const arms=Array.from({length:8},(_,i)=>limbs(i,pose));
+    // Occlusion cull only while the lid is completely shut. The very
+    // first sliver of light reveals the same folded animal at full size.
+    if(lid>0){
+      add(head,[0,0,0],0,1,{octo:pose});
+      const arms=foldedArms(pose);
       for(const [a,b] of [[0,1],[1,3],[3,5],[5,7],[7,6],[6,4],[4,2],[2,0]]){
         add(web,[0,0,0],0,1,{membrane:[arms[a],arms[b]]});
         add(leg,[0,0,0],0,1,{limb:arms[a],seed:a*3.07});

@@ -321,7 +321,9 @@ export function reefs([cx,cz],reduced=false){
     [3.48,12,2.5,1.93],[3.95,11.44,1.82,3.38],[4.3,9.65,1.32,.21]
   ])patch(...row,true);
   for(let i=0;i<15;i++){
-    const a=tau*(i+R(-.31,.31))/15;
+    // Leave a sightline from the projection eye to the low, folded
+    // octopus. Move just the foreground fan colony to the left.
+    const a=tau*(i+R(-.31,.31))/15-(i===0?.112:0);
     patch(a,R(6.4,8.4),R(.53,1.22),R(-1.32,-.64),i%3!==1);
   }
   return patches;

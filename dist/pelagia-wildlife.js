@@ -36,7 +36,7 @@ function orbit(g,point,s){
     const a=u*tau,[w,h,d]=section(folds,v);
     const tuft=bell((cos(a)-.23)/.19)*max(0,sin(a))**4*bell((v-.29)/.21);
     const ripple=(.007*sin(8*a+7*v)+.004*sin(19*a))*(1-v);
-    return point((w+ripple)*cos(a),h*sin(a)+.017*cos(a)+.086*tuft+ripple,d);
+    return point((w+ripple)*cos(a),h*sin(a)+.017*cos(a)+.061*tuft+ripple,d);
   });
   // Nearly black limbal ring, bronze iris, then the slit in the centre.
   g.grid(48,12,16,(u,v)=>{
@@ -54,48 +54,58 @@ function orbit(g,point,s){
   g.oval(point(-s*.041,.029,.145),[.009,.006,.005],16,[.83,.94,1],8);
 }
 
+// The animal lives in the coffer in its resting shape. The mantle lies
+// across the back and folds against the left end, behind the eye ridge.
+// Sections are in chest coordinates, with the viewer on the positive Z side.
 export function mantle(){
   const g=new Mesh();
-  // y, width, depth, backward lean, lateral drift. The mantle narrows
-  // into the collar just behind the eyes then flows into the arm crown.
-  const profile=[
-    [-.59,.19,.18,.01,0],[-.46,.54,.445,.031,0],[-.31,.627,.488,.062,0],
-    [-.174,.547,.472,.062,0],[-.021,.519,.446,.041,0],
-    [.108,.511,.416,.009,0],[.21,.448,.416,-.053,-.018],
-    [.31,.447,.445,-.13,-.041],[.48,.49,.456,-.186,-.075],
-    [.65,.46,.402,-.239,-.115],[.799,.355,.32,-.28,-.142],
-    [.893,.217,.202,-.301,-.172],[.94,0,0,-.304,-.178]
-  ];
-  g.grid(96,74,15,copper,(u,v)=>{
-    const [y,w,h,back,drift]=section(profile,v),a=u*tau,x=w*cos(a),z=h*sin(a);
-    const m=pigment(x,y,z);
-    const tuft=clamp((m-.59)*2.89);
-    const papilla=.078*tuft**2+.011*sin(a*23+23*v)*sin(v*51);
-    const flutes=.052*cos(8*a+.5*sin(y*11))*bell((y+.34)/.17);
-    const fold=.027*sin(y*63+sin(a*3))*bell((y-.247)/.11);
-    const r=1+papilla+flutes+fold;
-    return [drift+r*x,y+.042*sin(a)*sin(PI*v),back+r*z];
-  },-1);
-  for(const s of [-1,1]){
-    orbit(g,(x,y,z)=>[s*(.335+.879*x+.477*z),.086+y+.085*z,.348+.88*z-.477*x],s);
-    // Low creases radiate into the skirt from the bases of the eye turrets.
-    for(let j=0;j<3;j++){
-      const points=Array.from({length:14},(_,i)=>{
-        const t=i/13,a=1.22-.22*j-.21*t+.04*sin(t*PI);
-        return [s*(.509+.066*t)*cos(a),-.046-.29*t+.043*j,.055+(.429+.054*t)*sin(a)];
-      });
-      g.tube(points,v=>.023*sin(PI*v),15,copper,7);
-    }
+  function relief(x,y,z,a,v){
+    const tuft=clamp((pigment(x,y,z)-.59)*2.89);
+    return 1+.067*tuft**2+.01*sin(a*23+23*v)*sin(v*51);
   }
-  // Siphon with rolled mouth tucked beneath the right eye.
+  // Section centre X/Y/Z, vertical and transverse radii.
+  const sac=[
+    [.375,1.095,-.186,0,0],[.224,1.124,-.174,.242,.199],
+    [.057,1.176,-.163,.312,.286],[-.153,1.228,-.176,.328,.347],
+    [-.324,1.254,-.175,.344,.359],[-.494,1.276,-.159,.414,.421],
+    [-.713,1.254,-.148,.459,.443],[-.929,1.217,-.122,.421,.423],
+    [-1.095,1.181,-.084,.364,.371],[-1.196,1.156,-.043,.282,.288],
+    [-1.239,1.124,-.014,.17,.194],[-1.254,1.098,.013,0,0]
+  ];
+  g.grid(80,68,15,copper,(u,v)=>{
+    const [x,y,z,h,w]=section(sac,v),a=u*tau,dy=h*cos(a),dz=w*sin(a);
+    const r=relief(x,y+dy,z+dz,a,v)+.041*sin(x*54+.96*sin(3*a))*bell((x+.34)/.17);
+    return [x+.045*sin(a)*sin(PI*v),y+dy*r-.056*dz,z+dz*r+.067*dy];
+  });
+  // A low, asymmetric hood and broad web over the folded arm bases.
+  const hood=[
+    [-.444,-.142,1.074,.082,.16],[-.274,-.116,1.111,.391,.331],
+    [-.111,-.107,1.13,.499,.393],[.027,-.104,1.14,.541,.396],
+    [.161,-.102,1.154,.55,.383],[.274,-.096,1.161,.518,.345],
+    [.382,-.088,1.156,.419,.276],[.463,-.068,1.124,.248,.174],
+    [.497,-.048,1.105,0,0]
+  ];
+  g.grid(76,48,15,copper,(u,v)=>{
+    const [z,x,y,w,h]=section(hood,v),a=tau*u,dx=w*cos(a),dy=h*sin(a);
+    const folds=.062*cos(9*a+2*v)*clamp(-4*dy);
+    const r=relief(x+dx,y+dy,z,a,v)+folds;
+    return [x+dx*r,y+dy*r+.118*dx,z];
+  });
+  for(const s of [-1,1]){
+    // Keep the apertures nearly level even though one orbit sits higher.
+    const cx=-.092+.339*s,cy=1.338+.046*s,cz=.341+.037*s;
+    orbit(g,(x,y,z)=>[cx+s*(.903*x+.431*z),cy+.88*y+.212*z,
+      cz+.88*z-.424*x-.221*y],s);
+  }
   g.grid(22,14,15,(u,v,p)=>shade(copper(u,v,p),.97-.77*v**6),(u,v)=>{
     const a=u*tau,[r,d]=section([[.103,0],[.092,.09],[.065,.21],[.062,.248],[.047,.249],[.038,.208]],v);
-    return [.423+d*.57+r*cos(a),-.094-d*.49+r*sin(a),.159+d*.73-.6*r*cos(a)+.43*r*sin(a)];
+    return [.295+d*.57+r*cos(a),1.233-d*.49+r*sin(a),.237+d*.73-.6*r*cos(a)+.43*r*sin(a)];
   });
   return g.finish();
 }
 
-const radius=v=>.006+.179*(1-v)**1.23;
+export const armSteps=72;
+const radius=v=>.009+.166*(1-v)**1.11+.025*bell((v-.756)/.165);
 export function webbing(){
   const g=new Mesh();
   g.grid(14,12,22,(u,v,p)=>shade(copper(u,v,p),.93-.12*sin(PI*u)),(u,v)=>{
@@ -109,7 +119,7 @@ export function arm(){
   const g=new Mesh();
   // The third coordinate faces the oral surface. The rig transports this
   // cross section with the arm, including the two staggered sucker rows.
-  g.grid(18,54,15,(u,v,[x,y,z])=>{
+  g.grid(18,armSteps,15,(u,v,[x,y,z])=>{
     const skin=copper(u,v,[x,y*1.7,z]);
     return blend(skin,[.97,.663,.434],clamp((sin(tau*u)-.48)*2.04)*.83);
   },(u,v)=>{

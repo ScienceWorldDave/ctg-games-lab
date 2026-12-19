@@ -92,6 +92,7 @@ layout(location=3) in float material;
 layout(location=4) in vec4 instance;
 layout(location=5) in vec4 swim;
 layout(location=6) in float floorBias;
+layout(location=7) in vec3 rest;
 uniform int depthOnly,floorView;
 flat out float overhead;
 uniform vec4 animal,pose;
@@ -115,7 +116,7 @@ vec3 flap(vec3 p){
   return p;
 }
 void main(){
-  kind=int(material+.5);P=pos;N=normal;C=tint;L=pos;species=0.;overhead=0.;
+  kind=int(material+.5);P=pos;N=normal;C=tint;L=kind>=15?rest:pos;species=0.;overhead=0.;
   if(kind>=3&&kind<=6){
     mat3 m=orientation(pose.x,pose.y,pose.z);
     vec3 deformed=flap(pos);
@@ -159,7 +160,7 @@ uniform sampler2D rock,sand,skin,flux;
 uniform sampler2DShadow shade;
 uniform vec4 eddy[20];
 uniform int visitors;
-uniform float buried;
+uniform float buried,flush;
 uniform vec4 dance;
 out vec4 color;
 float visibility(vec3 p,vec3 n){
@@ -299,24 +300,63 @@ void main(){
       base=mix(base,vec3(.05,.23,.19),smoothstep(.78,.98,patina)*.61);
       emission=base*.34;spec=.54;gloss=53.;
     }else{gloss=37.;spec=.089;}
-  }else if(kind==15||kind==20){
-    float grain=noise((P.xy+P.z*.7)*53.);
-    vec3 freckle=vec3(.92,.41,.18)*spot((P.xy+.34*P.z)*8.);
-    base=C*C*(.87+.28*grain)+freckle*.23;
-    emission=base*(.26+.21*sq(1.-sat(dot(n,v))));
-    n=bump(n,grain,.016);spec=.23;gloss=49.;
+  }else if(kind==15||kind==22){
+    // Chromatophore islands over finer papillae. Two oblique projections
+    // keep the relief continuous on the steep sides of the mantle.
+    vec2 a=L.xy+L.z*vec2(.61,-.77),b=L.zy+L.x*vec2(-.81,-.56);
+    float w=noise(7.7*b+noise(a*15.));
+    float grain=noise(a*51.+w*3.)*.55+noise(b*69.)*.45;
+    float fine=1.-smoothstep(.003,.015,length(fwidth(L)));
+    float pores=(noise(a*156.)+noise(b*183.)-1.)*fine;
+    float m=.21*noise(8.6*a+w*2.)+.39*w+.4*grain+.118*pores;
+    float lace=smoothstep(.6,.79,m);
+    float flecks=smoothstep(.7,.88,grain+.22*pores);
+    vec3 skinTone=mix(C,vec3(.932,.773,.582),lace*.87+flecks*.13);
+    skinTone*=mix(vec3(1.07,1.11,1.15),vec3(.98,.78,.69),flush);
+    base=skinTone*skinTone*(.45+.88*smoothstep(.25,.69,m)+.24*pores);
+    n=bump(n,.48*m+.4*grain+.029*pores+.22*lace,.0045);
+    emission=base*vec3(.247,.19,.136)*(.48+.56*sat(n.y+.63));
+    spec=kind==22?.031:.152;gloss=71.;
+  }else if(kind==20){
+    base=C*C;emission=.114*base;spec=.13;gloss=43.;
   }else if(kind==16){
-    base=C*C;emission=base*.64;spec=.39;gloss=81.;
-  }else if(kind==17){
-    float mottling=noise(P.xz*24.)*.59+noise(P.xz*54.)*.41;
+    base=C*C;emission=base*.3;spec=.56;gloss=126.;
+  }else if(kind==17||kind==21){
+    vec2 xy=L.xz;
+    float warp=noise(22.*xy);
+    float islands=noise(xy*12.+warp*1.64);
+    float fine=1.-smoothstep(.003,.016,length(fwidth(xy)));
+    float grit=(noise(129.*xy)+.57*noise(233.*xy)-.785)*fine;
+    float m=.54*islands+.29*noise(xy*48.+warp)+.17*warp+.21*grit;
+    vec3 dapple=mix(vec3(.184,.152,.073),vec3(.81,.714,.466),smoothstep(.26,.78,m));
+    vec3 scales=mix(C,dapple,kind==17?.52:.22);
+    // Inlaid, uneven dark centres and blue-green rims on the eyed side.
+    vec2 cell=xy*vec2(7.1,6.2)+vec2(.27,.22);
+    vec2 id=floor(cell),jitter=vec2(hash(id),hash(id+15.))-.5;
+    float r=length(fract(cell)-.5+.47*jitter)+.071*(warp-.5);
+    float mask=smoothstep(.31,.65,hash(id+39.))*smoothstep(-.412,-.275,L.z)
+               *(1.-smoothstep(.24,.45,L.z))*smoothstep(.002,.036,L.y);
+    float aa=clamp(fwidth(r),.029,.18);
+    float radius=.079+.108*hash(id+5.);
+    scales=mix(scales,vec3(.571,.778,.694),mask*(1.-smoothstep(aa*.33,aa+.038,abs(r-radius))));
+    scales=mix(scales,vec3(.143,.169,.108),mask*(1.-smoothstep(radius-aa,radius+aa,r)));
+    float freckle=smoothstep(.64,.84,noise(xy*69.)+.31*grit);
+    scales=mix(scales,vec3(.97,.878,.641),freckle*.51);
+    scales*=.845+.23*warp+.394*grit;
     vec2 uv=P.xz*.29+vec2(.074*sin(P.z*1.34),.083*cos(P.x*1.37));
-    vec3 grain=pow(texture(sand,uv).rgb,vec3(2.2))*vec3(.21,.39,.41);
-    base=mix(C*C*(.52+.96*mottling),grain,buried*.79);
-    emission=C*(1.-buried)*.22;spec=.062;
+    vec3 grain=pow(texture(sand,uv).rgb,vec3(2.2))*vec3(.213,.40,.417);
+    float cover=buried*mix(.91,.19,smoothstep(.02,.146,L.y+.093*(warp-.5)));
+    base=mix(scales*scales,grain,cover);
+    n=bump(n,.38*m+.072*grit+.1*freckle,.0049);
+    emission=base*(1.-cover)*.128;spec=.122-.092*cover;gloss=47.;
   }else if(kind==18){
-    float edge=pow(1.-sat(dot(n,v)),2.);
-    base=vec3(.018,.066,.082);spec=.83;gloss=90.;
-    emission=C*(.065+edge*1.59+.56*pow(sat(dot(n,normalize(sun))),13.));
+    if(dot(v,N)<0.)discard;
+    float rim=1.-sat(dot(n,v));
+    float glint=pow(sat(dot(n,normalize(v+l))),58.);
+    float arc=smoothstep(.43,.91,rim);
+    float foot=smoothstep(.39,.91,-n.y);
+    color=vec4(C*(.061+.61*arc+.43*foot+2.8*glint),sat(.066+.87*arc+.34*foot+glint));
+    return;
   }else if(kind==19){
     base=C*C;emission=base*.094;spec=0.;
   }else if(kind==7){
@@ -343,8 +383,10 @@ void main(){
   float patchiness=noise(st*2.3+sin(t*.185)*.2);
   float shaft=smoothstep(.22,.81,.35*noise(st*5.8)+.65*patchiness);
   vec3 incident=vec3(1.55,1.47,1.16)*(.33+.98*light)*occ*(.12+1.34*shaft);
-  if(kind==0||kind==17)incident*=.58;
-  if(kind>=12&&kind<=16)incident+=vec3(.59,.49,.35)*sat(dot(n,normalize(vec3(-.36,.71,.83))));
+  if(kind==0)incident*=.58;
+  if(kind==17||kind==21||kind==16)incident=min(incident*.47,vec3(1.21));
+  if(kind==15||kind==20||kind==22)incident=min(incident,vec3(kind==22?.98:2.84));
+  if(kind>=12&&kind<=14)incident+=vec3(.59,.49,.35)*sat(dot(n,normalize(vec3(-.36,.71,.83))));
   if(kind==2)incident+=vec3(.73,.42,.19)*(.51+light*.46);
   if(kind==3)incident*=.76;
   float h=pow(sat(dot(n,normalize(v+l))),gloss);
@@ -360,6 +402,13 @@ void main(){
       float pulse=.5+.5*cos(3.4*t-4.*abs(L.x)-L.z*1.8);
       emission+=edge*vec3(.046,.72,1.)*spot(L.xz*7.1)*(.29+pulse);
     }
+  }
+  if(kind==15||kind==20||kind==16){
+    float soft=sat(.5+.5*dot(n,normalize(vec3(-.57,.63,.78))));
+    radiance+=base*vec3(.395,.322,.264)*soft*soft;
+    vec3 rim=normalize(vec3(-.52,.77,-.23));
+    radiance+=vec3(.22,.48,.52)*pow(sat(dot(n,normalize(rim+v))),kind==16?111.:37.)*(.59+.29*light);
+    radiance+=vec3(.021,.068,.083)*fres;
   }
   if(kind==7)radiance+=vec3(.76,.99,1.)*spec*pow(sat(dot(reflect(-v,n),normalize(vec3(-.17,.25,-.7)))),8.);
   vec3 result=radiance+emission;

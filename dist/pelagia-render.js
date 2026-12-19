@@ -210,12 +210,21 @@ export function pelagiaProjection(gl,room,program,layout){
     const size=world?w+'x'+h:scale;
     if(previousScale!==size){release();previousScale=size;}
     const batch=buildCoffer(game);
-    coffer??=upload(batch);
+    if(!coffer){
+      coffer=upload(batch);
+      const rest=gl.createBuffer();
+      coffer.buffers.push(rest);
+      gl.bindBuffer(gl.ARRAY_BUFFER,rest);
+      gl.bufferData(gl.ARRAY_BUFFER,batch.capacity[2],gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(7);gl.vertexAttribPointer(7,3,gl.FLOAT,false,12,0);
+    }
     gl.bindVertexArray(coffer.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[0]);
     gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.vertices);
     gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,batch.indices);
-    coffer.n=batch.indices.length;
+    gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[2]);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.rest);
+    coffer.n=batch.opaque;
     const {data,count,overhead}=updateFish(game);
     gl.bindBuffer(gl.ARRAY_BUFFER,biases);gl.bufferSubData(gl.ARRAY_BUFFER,0,overhead,0,count);
     gl.bindBuffer(gl.ARRAY_BUFFER,instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,count*8);
@@ -232,6 +241,7 @@ export function pelagiaProjection(gl,room,program,layout){
       const u=use(cam?'shaded':'depth',cam?.vp);
       gl.uniform1i(u.depthOnly,cam?0:1);
       if(cam){
+        gl.uniform1f(u.flush,batch.pose.flush);
         gl.uniform1f(u.buried,batch.pose.fish.buried);
         gl.uniform1i(u.floorView,cam.frame.panel===4?1:0);
         gl.uniform1i(u.visitors,currents.length);gl.uniform4fv(u.eddy,eddies);
@@ -249,6 +259,15 @@ export function pelagiaProjection(gl,room,program,layout){
       draw(coffer);
       if(!cam||world||cam.frame.panel===4)draw(shell);
       if(cam)draw(floor);
+      const air=batch.indices.length-batch.opaque;
+      if(cam&&air){
+        // Only the thin reflecting shell contributes. No solid silhouettes
+        // in the shadow map or the depth used for water absorption.
+        gl.bindVertexArray(coffer.vao);gl.depthMask(false);
+        gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawElements(gl.TRIANGLES,air,gl.UNSIGNED_INT,batch.opaque*4);
+        gl.disable(gl.BLEND);gl.depthMask(true);
+      }
     }
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);select(sun);gl.clear(gl.DEPTH_BUFFER_BIT);
     objects(null);

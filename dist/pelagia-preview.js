@@ -107,20 +107,32 @@ export function reefPreview(canvas,room,controls){
       return {points,indices,screen:new Float32Array(points.length)};
     });
   }
-  const buildCoffer=cofferRig(room);
+  const buildCoffer=cofferRig(room,true);
   let positions,scratch;
   function treasureMesh(game){
-    const {vertices:v,indices,capacity,pose}=buildCoffer(game);
+    const {vertices:v,rest,indices,capacity,pose,opaque}=buildCoffer(game);
     positions??=new Float32Array(capacity[0]/10);
     scratch??=new Float32Array(positions.length);
     for(let i=0,j=0;i<v.length;i+=10,j+=4){
       positions[j]=v[i];positions[j+1]=v[i+1];positions[j+2]=v[i+2];
       const m=v[i+9],lit=max(0,v[i+4]-.33*v[i+3]+.42*v[i+5]);
-      const shade=m===18||m===16?1:m===13?.86+.35*lit:.62+.43*lit;
-      const k=m===17?pose.fish.buried*.76:0;
-      positions[j+3]=rgb(v[i+6]*255*shade*(1-k)+87*k,v[i+7]*255*shade*(1-k)+138*k,v[i+8]*255*shade*(1-k)+133*k)&0xffffff;
+      const fish=m===17||m===21;
+      const k=fish?pose.fish.buried*max(.17,min(.91,1.03-5.43*rest[i/10*3+1])):0;
+      let shade=m===18||m===16?1:m===13?.86+.35*lit:.62+.43*lit;
+      let shine=0,flush=0;
+      if(fish||m===15||m===20||m===22){
+        const n=i/10*3,x=rest[n],y=rest[n+1],z=rest[n+2];
+        const grain=sin(73*x+61*y+99*z+sin(44*z))*sin(51*x-119*y+43*z);
+        shade*=.97+.24*grain;
+        shine=68*max(0,min(1,(v[i+5]*.759+v[i+4]*.572-.306*v[i+3]-.78)*4.55))**3;
+        if(m===15||m===22)flush=.21*pose.flush;
+        if(m===22)shine*=.24;
+      }
+      const q=255*shade*(1-k);
+      positions[j+3]=rgb(v[i+6]*q+87*k+shine*.77,v[i+7]*q*(1-flush)+138*k+shine,
+        v[i+8]*q*(1-flush)+133*k+shine*1.14)&0xffffff;
     }
-    return {points:positions.subarray(0,v.length*.4),indices,screen:scratch};
+    return {points:positions.subarray(0,v.length*.4),indices,screen:scratch,opaque};
   }
   function animal(view,mesh){
     const {m,x,y,width,height}=view;
@@ -152,7 +164,17 @@ export function reefPreview(canvas,room,controls){
         depth[idx]=f;
         if(mesh){
           const col=projected[a+3],fog=min(1,12*f);
-          atlas[idx]=rgb(4+fog*((col&255)-4),62+fog*(((col>>>8)&255)-62),86+fog*((col>>>16)-86));
+          if(mesh.opaque===undefined){
+            atlas[idx]=rgb(4+fog*((col&255)-4),62+fog*(((col>>>8)&255)-62),86+fog*((col>>>16)-86));
+          }else{
+            // Smooth shading for the fine folds and fins. Keep the habitat
+            // on its inexpensive flat-colour path.
+            const d=projected[b+3],e=projected[c+3],prev=atlas[idx];
+            const air=i>=mesh.opaque,alpha=air?.35:fog;
+            atlas[idx]=rgb(alpha*(A*(col&255)+B*(d&255)+C*(e&255))+(1-alpha)*(air?prev&255:4),
+              alpha*(A*((col>>8)&255)+B*((d>>8)&255)+C*((e>>8)&255))+(1-alpha)*(air?(prev>>8)&255:62),
+              alpha*(A*(col>>16)+B*(d>>16)+C*(e>>16))+(1-alpha)*(air?(prev>>16)&255:86));
+          }
           continue;
         }
         const t=A*projected[a+3]+B*projected[b+3]+C*projected[c+3];

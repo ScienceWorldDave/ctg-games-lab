@@ -274,20 +274,54 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
   assert.equal(pose(shut+.35).lid,0);
   assert(pose(returnAt).fish.visible);
   assert.deepEqual(pose(resetAt).fish.p,site.home);
-  const build=cofferRig(room);
-  for(const age of [-1,0,1.35,impact,2.4,3.7,5.6,6.21,6.58,shut,12,16]){
+  const build=cofferRig(room),preview=cofferRig(room,true);
+  const materials=new Map();
+  assert(pose(3.24).blink>pose(3.59).blink&&pose(3.24).flush<pose(4.4).flush);
+  assert.equal(pose(0).fish.power,0);
+  assert.equal(pose(resetAt).fish.power,0);
+  for(const age of [-1,0,1.35,impact,2.4,3.7,5.6,5.75,6.21,6.32,6.45,6.58,shut,12,16]){
     const snapshot={time:age+18,tide:{treasure:{age}}};
-    const {vertices,indices,capacity}=build(snapshot);
+    const {vertices,indices,capacity,rest,opaque,pose:state}=build(snapshot);
+    assert.equal(rest.length,vertices.length*.3);
+    assert(rest.every(Number.isFinite)&&rest.byteLength<=capacity[2]);
+    assert(opaque<=indices.length&&opaque%3===0);
+    for(let i=0;i<indices.length;i++)assert.equal(vertices[10*indices[i]+9]===18,i>=opaque);
+    // Both renderers and all poses must keep the same animal-space
+    // coordinates. Only the articulated world positions should move.
+    const software=preview(snapshot);
+    assert.deepEqual(software.rest,rest);
+    const seen=new Map();
+    for(let i=0;i<vertices.length;i+=10){
+      const m=vertices[i+9];
+      if(![15,17,20,21,22].includes(m))continue;
+      for(let k=0;k<3;k++)assert.equal(software.vertices[i+k],vertices[i+k]);
+      if(!seen.has(m))seen.set(m,[]);
+      const j=i/10*3;
+      seen.get(m).push(rest[j],rest[j+1],rest[j+2]);
+    }
+    for(const [m,points] of seen){
+      if(materials.has(m))assert.deepEqual(points,materials.get(m));
+      else materials.set(m,points);
+    }
+    if(state.reach===1){
+      const [x,y,z]=site.local(.983,1.15+1.656*Math.sin(state.lid),-.76+1.656*Math.cos(state.lid));
+      let gap=Infinity;
+      for(let i=0;i<vertices.length;i+=10)if(vertices[i+9]===15)
+        gap=Math.min(gap,Math.hypot(vertices[i]-x,vertices[i+1]-y,vertices[i+2]-z));
+      assert(gap<.055,'arm should wrap the moving brass lip');
+    }
     assert(vertices.every(Number.isFinite)&&indices.every(i=>i<vertices.length/10));
     assert(vertices.byteLength<=capacity[0]&&indices.byteLength<=capacity[1]);
     // Wood, trim and octopus must remain inside Wall 2 throughout.
     for(let k=0;k<vertices.length;k+=10){
-      if(![12,13,15,20].includes(vertices[k+9]))continue;
+      if(![12,13,15,20,22].includes(vertices[k+9]))continue;
       const [u,v,d]=project(wall,vertices.subarray(k,k+3));
       assert(d>0&&Math.abs(u)<1&&Math.abs(v)<1);
     }
     const saved=vertices.slice();
     assert.deepEqual(build(JSON.parse(JSON.stringify(snapshot))).vertices,saved);
   }
+  assert.deepEqual([...materials.keys()].sort(),[15,17,20,21,22]);
+  console.log('Animal skin coordinates, arm contact, bubbles and software/gallery geometry passed');
   console.log('Floor trigger, chest on Wall 2, complete reveal, reburial, rearming and live poses passed');
 }

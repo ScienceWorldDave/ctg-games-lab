@@ -57,7 +57,13 @@ export function treasurePose(site,age,time){
     +(age>shut&&age<shut+.18 ? .08*sin(PI*(age-shut)/.18):0);
   const rise=beat(2.08,2.98)*(1-beat(5.93,6.53));
   const reach=beat(4.72,5.68)*(1-beat(6.32,6.59));
-  const blink=1-.94*Math.max(1-beat(2.57,2.9),beat(3.47,3.57)*(1-beat(3.65,3.81)),beat(6,6.27));
+  // Startle, hold the stare, then turn towards the arm pulling the lid.
+  const blink=1-.51*(1-beat(2.54,2.96))-.49*beat(3.37,3.57)*(1-beat(3.57,3.94))
+    -.23*beat(3.56,4.27)-.31*beat(5.88,6.38);
+  const turn=-.193+.247*beat(2.83,3.62)+.245*beat(4.21,5.17)-.151*beat(5.32,5.95);
+  const nod=.114-.139*beat(2.67,3.24)+.157*beat(3.41,4.16)-.21*beat(4.31,5.47)+.265*beat(5.7,6.33);
+  const breath=.044*sin(3.89*time)+.073*(1-beat(3.14,3.59));
+  const flush=beat(3.09,3.94)*(1-beat(5.47,6.48));
   const dartEnd=impact+.47,land=15.65;
   const fleeing=age>=0&&age<dartEnd,returning=age>=returnAt;
   const swim=fleeing||returning;
@@ -66,7 +72,9 @@ export function treasurePose(site,age,time){
   // then rolls down inside as the lid gives way.
   function path(t){
     if(returning){
-      const u=clamp((t-returnAt)/(land-returnAt));
+      // Brake into the sand with zero arrival velocity.
+      const f=clamp((t-returnAt)/(land-returnAt)),brake=clamp((f-.79)/.21);
+      const u=f+.21*brake*brake*(1-brake);
       const p=bezier(local(-.78,.81,-2.5),local(-5.38,3.82,3.65),[home[0]-3,-.52,home[2]+1.44],home,u);
       p[1]+=.145*sin(u*PI*4)*sin(u*PI);
       return p;
@@ -74,21 +82,21 @@ export function treasurePose(site,age,time){
     if(t<=impact){
       const u=clamp(t/impact);
       const p=bezier(home,[home[0]+1.08,-.96,home[2]-2.96],local(-3.6,1.25,3.1),local(-.22,1.19,1.21),u);
-      p[0]+=.16*sin(9*PI*u)*sin(PI*u);p[1]+=.31*sin(PI*u)+.85*sin(PI*u)**2*ease(u/.65);
+      p[0]+=.095*sin(5*PI*u)*sin(PI*u);p[1]+=.31*sin(PI*u)+.85*sin(PI*u)**2*ease(u/.65);
       return p;
     }
     return bezier(local(-.22,1.19,1.21),local(.11,1.56,.8),local(.05,1.5,-.07),local(.1,.51,-.06),clamp((t-impact)/.47));
   }
   const p=swim?path(age):home.slice();
   const t=returning?Math.min(land-.01,age):Math.max(.01,age);
-  const a=path(t-.01),b=path(t+.01);
+  const a=path(t-.067),b=path(t+.067);
   const angle=Math.atan2(b[0]-a[0],a[2]-b[2]);
   const rest=Math.atan2(1.08,2.96);
-  const yaw=returning?angle+Math.atan2(sin(rest-angle),cos(rest-angle))*beat(land-.55,land+.38):swim?angle:rest;
+  const yaw=returning?angle+Math.atan2(sin(rest-angle),cos(rest-angle))*beat(land-.55,land+.16):swim?angle:rest;
   const pitch=swim?Math.atan2(b[1]-a[1],hypot(b[0]-a[0],b[2]-a[2]))*(returning?1-beat(land-.55,land):beat(0,.24)):0;
   const kick=beat(land-.1,land+.35)*(1-beat(land+.92,resetAt));
   p[1]+=.079*(1-buried)+kick*.034*sin(age*24);
   const roll=fleeing?-.82*beat(.52,1.37)*(1-beat(impact,2.12)):returning?.56*(1-beat(13.7,15.5)):0;
-  return {lid,rise,reach,blink,age,time,fish:{p,yaw,pitch,roll,buried,kick,visible:age<dartEnd||returning,
-    power:swim?(returning?.46*(1-beat(15.39,land))+kick:.96):0}};
+  return {lid,rise,reach,blink,turn,nod,breath,flush,age,time,fish:{p,yaw,pitch,roll,buried,kick,visible:age<dartEnd||returning,
+    power:swim?(returning?.46*(1-beat(15.39,land))+kick:.96*beat(0,.108)):0}};
 }

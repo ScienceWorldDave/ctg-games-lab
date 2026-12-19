@@ -1,13 +1,13 @@
 // All models share the reef vertex layout. Build topology once and articulate
 // it in metres, once per frame for all five cameras and the shadow pass.
+import {arm,mantle,flounder,webbing} from './pelagia-wildlife.js';
 import {Mesh,randomStream} from './pelagia-mesh.js';
 import {treasureSite,treasurePose,impact} from './pelagia-treasure.js';
 import {clamp} from './game.js';
-const {sin,cos,PI,sqrt,abs}=Math,tau=2*PI;
+const {sin,cos,PI,abs}=Math,tau=2*PI;
 const gold=[.98,.61,.19],bronze=[.62,.32,.11],iron=[.12,.19,.19],black=[.029,.018,.032];
-const oak=[.53,.245,.12],red=[.93,.25,.14],coral=[1,.46,.25],ivory=[1,.86,.55];
+const oak=[.53,.245,.12],ivory=[1,.86,.55];
 const mix=(a,b,k)=>a+(b-a)*k;
-const lerp=(a,b,k)=>a.map((v,i)=>mix(v,b[i],k));
 function box(g,p,dimensions,material,color){
   for(let i=0;i<3;i++)for(const side of [-1,1]){
     const j=(i+1)%3,k=(i+2)%3;
@@ -96,151 +96,175 @@ function lid(){
   return g.finish();
 }
 
-function mantle(){
-  const g=new Mesh();
-  g.grid(44,26,15,(u,v)=>lerp(coral,[.78,.071,.115],v),(u,v)=>{
-    const a=u*tau,b=PI*(v-.5),r=cos(b)*(.94+.11*sin(b))*(1+.012*sin(7*a)*cos(5*b));
-    return [.595*r*cos(a),.24+.669*sin(b),.492*r*sin(a)-.14*sin(b)];
-  },-1);
-  g.oval([0,-.046,.069],[.549,.377,.465],15,red,32);
-  const rng=randomStream(88);
-  for(let j=0;j<33;j++){
-    const a=tau*rng(),b=.18+rng()*1.23,k=.017+rng()*.047;
-    const r=cos(b)*(.94+.11*sin(b));
-    g.oval([.586*r*cos(a),.24+.66*sin(b),.489*r*sin(a)-.14*sin(b)],[k,k*.78,k],15,j%2?coral:red,8);
-  }
-  for(const s of [-1,1]){
-    g.oval([s*.294,.073,.371],[.264,.245,.181],15,red,24);
-    const brow=Array.from({length:13},(_,i)=>[s*(.068+.473*i/12),.115+.145*i/12+.038*sin(i*PI/12),.571-.088*(i/12)**2]);
-    g.tube(brow,v=>.018+.066*sin(PI*v)**.6,15,[.81,.125,.081],10);
-    for(let j=0;j<3;j++)g.oval([s*(.317+j*.056),-.138+.019*j,.464-j*.049],[.023,.017,.014],15,coral,8);
-  }
-  g.tube(Array.from({length:15},(_,i)=>{const x=i/7-1;return [x*.124,-.131-x*x*.048,.532-.018*x*x];}),()=>.013,14,[.24,.033,.028]);
-  return g.finish();
-}
-function eye(){
-  const g=new Mesh();
-  g.oval([0,0,0],[.183,.154,.085],16,ivory,24);
-  g.oval([0,0,.057],[.127,.12,.048],16,[1,.49,.05],20);
-  g.oval([0,0,.101],[.104,.047,.021],14,black,16);
-  g.oval([-.053,.036,.123],[.025,.021,.01],16,[1,1,1],10);
-  return g.finish();
-}
-function arm(){
-  const g=new Mesh();
-  g.grid(10,32,15,(u,v)=>lerp(red,coral,v*.69),(u,v)=>{
-    const r=.016+.134*(1-v)**1.13;
-    return [r*cos(tau*u),v,r*sin(tau*u)];
-  });
-  for(let j=0;j<12;j++){
-    const v=.14+.066*j,r=.016+.134*(1-v)**1.13;
-    g.oval([r*(j%2?.24:-.24),v,r*.91],[.43*r,.018,.29*r],20,[1,.72,.48],8);
-  }
-  return g.finish();
-}
-function flounder(){
-  const g=new Mesh();
-  const span=v=>.38*(sin(PI*v)**.69)*(1.18-.4*v);
-  const tint=(u,v)=>lerp([.36,.32,.21],[.74,.65,.42],.4+.25*sin(23*v+sin(tau*u)*13)+.25*cos(7*tau*u-26*v));
-  g.grid(36,34,17,tint,(u,v)=>[span(v)*cos(tau*u),.113*sin(PI*v)*sin(tau*u),v*1.18-.65]);
-  for(const s of [-1,1]){
-    g.grid(4,80,17,(u,v)=>lerp([.38,.32,.21],[.79,.69,.42],u*(.8+.19*cos(40*PI*v))),(u,v)=>{
-      const t=.071+.86*v;
-      return [s*(span(t)+u*.117*sin(PI*v)*(.93+.07*cos(40*PI*v))),.018*u*sin(v*15),t*1.18-.65+u*.06];
-    });
-    const x=.068*s+.051;
-    g.oval([x,.093,-.429],[.069,.068,.082],17,[.56,.5,.32],14);
-    g.oval([x,.147,-.439],[.051,.04,.05],16,[.95,.73,.15],12);
-    g.oval([x,.18,-.443],[.032,.015,.028],14,black,10);
-    g.oval([x-.012,.196,-.445],[.01,.006,.01],16,[1,1,1],8);
-  }
-  g.grid(28,5,17,(u,v)=>lerp(oak,ivory,.24+.22*sin(31*u)+.28*v),(u,v)=>[(u-.5)*(.133+.28*v),.011*sin(13*u),.39+v*(.31-.18*(u-.5)**2)]);
-  for(const [x,z] of [[-.21,-.19],[.215,-.14],[-.12,.17],[.14,.16],[.02,-.035]]){
-    const v=(z+.65)/1.18;
-    const y=.113*sin(PI*v)*sqrt(1-(x/span(v))**2);
-    g.oval([x,y,z],[.065,.014,.059],17,[.74,.62,.36],12);
-    g.oval([x,y+.01,z],[.043,.012,.038],17,[.225,.20,.139],10);
-  }
-  return g.finish();
-}
-
 function bead(m,c){
-  const g=new Mesh();g.oval([0,0,0],[1,1,1],m,c,8);return g.finish();
+  const g=new Mesh();g.oval([0,0,0],[1,1,1],m,c,m===18?12:8);return g.finish();
 }
+// A smooth spine per arm, with different lengths, reach and curl planes.
+// The leading tip tracks the actual brass rail through the closing arc.
+const steps=54;
 function limbs(index,pose){
   const {time,rise,reach,lid}=pose,side=index%2?1:-1,layer=index>>1;
-  const grip=index===1,stretch=grip?reach:0;
-  const start=[side*(.22+layer*.061),.75+.68*rise,.21-layer*.153];
-  // The end of the leading arm cups the brass rail. While closing, its
-  // target follows the actual hinge, not an independently timed gesture.
-  const lip=[.96,1.15+1.57*sin(lid),-.76+1.57*cos(lid)];
-  const a=lerp([side*(.38+.24*layer),1.13+.27*rise,.45-layer*.33],[.95,1.32+.55*rise,.38],stretch);
-  const b=lerp([side*(.46+.2*layer),1.18+.26*rise,.96-layer*.38],[1.24,lip[1]+.57,lip[2]+.25],stretch);
-  const end=lerp([side*(.43+.206*layer),1.22,.94-layer*.41],lip,stretch);
-  const points=[];
-  for(let j=0;j<=48;j++){
-    const v=j/48,u=1-v;
-    const p=start.map((x,k)=>x*u**3+3*v*u*(u*a[k]+v*b[k])+end[k]*v**3);
-    const arc=clamp((v-.53)/.47),curl=arc*(4.8+.4*sin(time*2+index));
-    const wiggle=.077*sin(v*7-time*2.1+index)*sin(PI*v);
-    p[0]+=side*((1-stretch)*(.195+.035*layer)*(1-cos(curl))+wiggle);
-    p[1]-=(1-stretch)*(.137*sin(curl)+.44*arc-.092*sin(time*2.8+index)*v);
-    p[2]+=.12*arc*(1-stretch);
-    // Clear the rim before draping the tips outside the chest.
-    const unfurl=clamp((rise-.59)/.41);
-    const tuck=(1-stretch)*(1-unfurl);
-    p[2]*=1-.68*tuck;
-    p[1]=mix(p[1],.76+(p[1]-.76)*rise+.34*sin(PI*unfurl)*arc,1-stretch);
-    points.push(p);
+  const stretch=index===5?reach:0,wave=time*1.91+index*4.73;
+  // Pass wide of the eye before hooking the distal end over the lip.
+  const rail=(x,y,z)=>[x,1.15+z*sin(lid)+y*cos(lid),-.76+z*cos(lid)-y*sin(lid)];
+  const open=clamp((lid-.3)/1.24);
+  const grip=stretch&&[
+    [.354,.809+.72*rise,.036],
+    [.614,.914+.535*rise,.109],
+    [mix(.741,.826,open),.972+.552*rise,.211],
+    [mix(.814,.995,open),1.072+.634*rise,mix(.316,.194,open)],
+    [mix(.931,1.09,open),1.156+.852*rise,mix(.403,-.031,open)],
+    rail(mix(.968,1.101,open),mix(-.31,-.54,open),mix(1.354,1.142,open)),
+    rail(mix(.982,1.091,open),mix(-.216,-.371,open),1.431),rail(1.021,-.167,1.578),
+    rail(.983,-.022,1.656),rail(.947,.092,1.63),rail(.934,.119,1.542)
+  ];
+  const root=[side*[.152,.326,.354,.251][layer],1.535,.088+[.263,.186,-.052,-.24][layer]];
+  const w=.048*sin(wave),x=side*([.382,.877,1.43,1.38][layer]+w);
+  const z=[.956,.927,.452,-.201][layer]+.028*cos(wave);
+  const drop=[.47,.57,.19,.31,.324,.15,.31,.27][index];
+  const a=[side*(.24+.175*layer),1.43+w,.6-layer*.227];
+  const b=[x*.93,1.304+.048*cos(wave),z*.824];
+  const c=[x,1.194+.076*sin(wave),z];
+  const d=[x+side*.079,1.15-drop*.61,z+.105];
+  if(layer>=2){
+    // Round the bend over the side rail instead of hinging at the edge.
+    b[0]=x*.788;b[1]=1.362+.038*cos(wave);b[2]=z*.736;
+    c[0]=x+side*.012;c[1]=1.242+.031*sin(wave);
+    d[0]=x+side*.179;d[2]=z+.073;
   }
-  // Parallel transport a frame along the arm, keeping the rows of cups
-  // on its underside through the bend and curl.
+  const curl=.156+.042*sin(wave*.68);
+  const knots=[root,a,b,c,d];
+  for(let i=1;i<=6;i++){
+    const t=i/6,angle=t*(5.94+.49*cos(wave)),r=curl*(1-t*.69);
+    const bend=(curl-r*cos(angle))*(index===3||index===6?-1:1);
+    const drift=layer===2?.74:-.31;
+    knots.push([d[0]+side*(layer<2?bend:.085*t+drift*bend),d[1]-r*sin(angle)-drop*.44*t,
+      d[2]+(layer<2?.046*sin(angle)+.097*t:bend*(1-abs(drift)*.44))]);
+  }
+  const unfurl=clamp((rise-.45)/.55),tuck=1-unfurl;
+  for(let i=0;i<knots.length;i++){
+    const p=knots[i],v=i/10;
+    p[0]*=1-.44*tuck;
+    p[1]=.784+rise*(p[1]-.784)+.39*sin(PI*unfurl)*v;
+    // The lid releases the outside of the hook first. Retract towards
+    // the palm instead of swinging back through the closing rail.
+    if(stretch&&pose.age>6.32){
+      p[0]=.36+.46*v;p[1]=.822+.077*sin(PI*v);p[2]=.058+.24*v;
+    }
+    p[2]*=1-.68*tuck;
+    if(stretch){
+      const sweep=pose.age>6.32?0:sin(PI*stretch)*v*rise;
+      for(let k=0;k<3;k++)p[k]=mix(p[k],grip[i][k],stretch);
+      p[0]+=.235*sweep;p[1]+=.715*sweep;p[2]+=.366*sweep;
+    }
+  }
+  // Space rings by distance, not control-point index. This keeps the
+  // sucker spacing and taper even as the tip unfurls.
+  const points=[],lengths=[0];
+  for(let i=1;i<knots.length;i++){
+    const p=knots[i],q=knots[i-1];
+    lengths.push(lengths[i-1]+Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]));
+  }
+  let i=0;
+  for(let j=0;j<=steps;j++){
+    const dist=lengths[10]*j/steps;
+    while(i<9&&dist>lengths[i+1])i++;
+    const f=(dist-lengths[i])/Math.max(.00001,lengths[i+1]-lengths[i]);
+    points.push(knots[i].map((m,k)=>{
+      const h=knots[Math.max(0,i-1)][k],n=knots[i+1][k],o=knots[Math.min(10,i+2)][k];
+      return m+.5*f*((n-h)+f*((2*h-5*m+4*n-o)+f*(3*(m-n)+o-h)));
+    }));
+  }
+  // Parallel transport, then roll the paired rows towards the inside
+  // of each curl. Never use world up at a vertical tangent.
   const frames=[];
-  let nx=1,ny=0,nz=0;
-  for(let i=0;i<=48;i++){
-    const p=points[Math.max(0,i-1)],q=points[Math.min(48,i+1)];
+  let nx=layer===0?1:0,ny=0,nz=layer===0?0:-side;
+  for(let i=0;i<=steps;i++){
+    const p=points[Math.max(0,i-1)],q=points[Math.min(steps,i+1)];
     let x=q[0]-p[0],y=q[1]-p[1],z=q[2]-p[2];
     const k=1/(Math.hypot(x,y,z)||1);x*=k;y*=k;z*=k;
     const dot=nx*x+ny*y+nz*z;
     nx-=x*dot;ny-=y*dot;nz-=z*dot;
     const scale=1/(Math.hypot(nx,ny,nz)||1);nx*=scale;ny*=scale;nz*=scale;
-    frames.push([nx,ny,nz,x,y,z,ny*z-nz*y,nz*x-nx*z,nx*y-ny*x,...points[i]]);
+    const a=ny*z-nz*y,b=nz*x-nx*z,c=nx*y-ny*x;
+    const turn=side*(.22+.23*sin(wave+i*.048)+([2.53,-.72,1.95,2.51][layer]-stretch*2.63)*clamp((i/steps-.13)*2.52));
+    const r=cos(turn),s=sin(turn);
+    frames.push([nx*r-a*s,ny*r-b*s,nz*r-c*s,x,y,z,a*r+nx*s,b*r+ny*s,c*r+nz*s,...points[i]]);
   }
   return frames;
 }
 
-export function cofferRig(room){
+export function cofferRig(room,preview=false){
   const site=treasureSite(room),rng=randomStream(743);
-  const base=chest(),top=lid(),head=mantle(),iris=eye(),leg=arm(),flat=flounder();
+  const base=chest(),top=lid(),head=mantle(),leg=arm(),web=webbing(),flat=flounder(preview);
   const air=bead(18,[.64,.95,1]),sand=bead(19,[.81,.67,.49]);
   const particles=Array.from({length:50},()=>[rng(),rng(),rng(),rng()]);
-  const parts=[base,top,head,iris,iris,flat,...Array(8).fill(leg),...Array(100).fill(air)];
+  const parts=[base,top,head,flat,...Array(8).fill(web),...Array(8).fill(leg),...Array(100).fill(air)];
   const vertices=new Float32Array(parts.reduce((n,p)=>n+p.vertices.length,0));
+  const rest=new Float32Array(vertices.length/10*3);
   const indices=new Uint32Array(parts.reduce((n,p)=>n+p.indices.length,0));
   const C=cos(site.yaw),S=sin(site.yaw);
   let cursor,count;
   // Append to a single dynamic batch. Avoid uploading hidden models.
   function add(mesh,p,angle=0,size=1,options={}){
-    const {limb,fish,sy=1,sz=1,origin=0,roll=0}=options;
+    const {limb,fish,octo,membrane,roll=0}=options;
     const v=mesh.vertices,ids=mesh.indices,start=cursor/10;
     const c=cos(angle),s=sin(angle),cc=cos(roll),ss=sin(roll);
     const ca=fish?cos(fish.yaw):C,sa=fish?-sin(fish.yaw):S;
     for(let i=0;i<ids.length;i++)indices[count++]=start+ids[i];
     for(let i=0;i<v.length;i+=10){
-      let x=v[i],y=v[i+1]*sy,z=v[i+2]*sz+origin,nx=v[i+3],ny=v[i+4],nz=v[i+5];
+      let x=v[i],y=v[i+1],z=v[i+2],nx=v[i+3],ny=v[i+4],nz=v[i+5];
+      const local=cursor/10*3;
+      rest[local]=x;rest[local+1]=y;rest[local+2]=z;
+      if(octo){
+        // Mantle ventilation and a contracting orbit. Move the surrounding
+        // folds with the lens, leaving the central head and crown intact.
+        const breath=octo.breath*clamp((y-.22)*2.3);
+        const orbit=clamp((z-.339)*7)*clamp((abs(x)-.096)*8);
+        const squeeze=1-orbit*(1-octo.blink);
+        x*=1+breath;z*=1+breath;
+        y=.094+(y-.094)*squeeze;ny/=squeeze;
+        const X=octo.c*x+octo.s*z,N=octo.c*nx+octo.s*nz;
+        z=octo.c*z-octo.s*x;x=X;nz=octo.c*nz-octo.s*nx;nx=N;
+      }
+      if(membrane){
+        // Bridge neighbours with a scalloped sheet. The inner edge sinks
+        // into the crown and the margins disappear inside each arm.
+        const t=y*steps,j=Math.floor(t),u=t-j;
+        const [a,b]=membrane;
+        const along=(row,k)=>mix(row[j][k],row[j+1][k],u);
+        const ax=along(a,9),ay=along(a,10),az=along(a,11);
+        const dx=along(b,9)-ax,dy=along(b,10)-ay,dz=along(b,11)-az;
+        const tx=mix(a[j][3],b[j][3],x),ty=mix(a[j][4],b[j][4],x),tz=mix(a[j][5],b[j][5],x);
+        nx=dy*tz-dz*ty;ny=dz*tx-dx*tz;nz=dx*ty-dy*tx;
+        const norm=(ny<0?-1:1)/(Math.hypot(nx,ny,nz)||1);
+        nx*=norm;ny*=norm;nz*=norm;
+        rest[local]=x*.39;rest[local+1]=y*1.7;
+        z=az+dz*x;y=ay+dy*x+v[i+2];x=ax+dx*x;
+      }
       if(limb){
-        const t=clamp(y)*48,j=Math.min(47,Math.floor(t)),u=t-j;
+        const t=clamp(y)*steps,j=Math.min(steps-1,Math.floor(t)),u=t-j;
         const a=limb[j],b=limb[j+1];
-        const X=mix(a[9],b[9],u)+a[0]*x+a[6]*z;
-        y=mix(a[10],b[10],u)+a[1]*x+a[7]*z;
-        z=mix(a[11],b[11],u)+a[2]*x+a[8]*z;x=X;
-        const N=a[0]*nx+a[3]*ny+a[6]*nz;
-        ny=a[1]*nx+a[4]*ny+a[7]*nz;
-        nz=a[2]*nx+a[5]*v[i+4]+a[8]*nz;nx=N;
+        const rx=mix(a[0],b[0],u),ry=mix(a[1],b[1],u),rz=mix(a[2],b[2],u);
+        const ux=mix(a[6],b[6],u),uy=mix(a[7],b[7],u),uz=mix(a[8],b[8],u);
+        const X=mix(a[9],b[9],u)+rx*x+ux*z;
+        y=mix(a[10],b[10],u)+ry*x+uy*z;
+        z=mix(a[11],b[11],u)+rz*x+uz*z;x=X;
+        const N=rx*nx+a[3]*ny+ux*nz;
+        ny=ry*nx+a[4]*ny+uy*nz;
+        nz=rz*nx+a[5]*v[i+4]+uz*nz;nx=N;
+        rest[local+1]=t*.033+options.seed;
       }
       if(fish){
-        const q=clamp((z+.51)/1.18);
-        y+=fish.power*(.21*q*q*sin(24*fish.time-6*q)+.047*sin(35*fish.time-9*z)*abs(x));
+        const q=clamp((z+.51)/1.27),wave=fish.time*22-6.8*q;
+        const fins=fish.time*26-14*z+2*x,flutter=.009+.109*fish.power;
+        const w=fish.power*.193;
+        // Operculum and fins keep moving slightly under the sand.
+        const gill=clamp(1-abs(z+.311)*9)*clamp(.12-x)*clamp(y*13);
+        y+=w*q*q*sin(wave)+flutter*x*x*sin(fins)-.043*fish.buried+.015*gill*sin(4.5*fish.time);
+        // Transform the normal by the inverse transpose of the swim shear.
+        nx-=ny*flutter*(2*x*sin(fins)+2*x*x*cos(fins));
+        nz-=ny*(w*q*(2*sin(wave)-6.8*q*cos(wave))/1.27-14*flutter*x*x*cos(fins));
         const X=x*cc-y*ss,N=nx*cc-ny*ss;
         y=x*ss+y*cc;x=X;ny=nx*ss+ny*cc;nx=N;
       }
@@ -267,14 +291,14 @@ export function cofferRig(room){
     const {lid,rise,reach,blink,age,fish}=pose;
     add(top,[0,1.15,-.76],-lid);
     if(rise>0||reach>0){
-      const h=.69+rise*(1.018+.029*sin(time*4)),size=.34+.66*rise;
-      const nod=.067*sin(age*4.1)+.12*reach;
-      add(head,[0,h,.079],nod,size,{sy:1+.021*sin(time*4)});
-      for(const side of [-1,1]){
-        const look=clamp((age-4.3)*3);
-        add(iris,[size*(side*.284-.026+.065*look),h+size*(.044-.52*sin(nod)+.049*look),.079+size*.511],nod,size,{sy:blink});
+      const {turn,nod,breath}=pose;
+      const h=.69+rise*(1.013+.024*sin(time*3.1)-.063*reach),size=.46+.54*rise;
+      add(head,[.048*sin(turn*5),h,.102],nod,size,{octo:{blink,breath,c:cos(turn),s:sin(turn)}});
+      const arms=Array.from({length:8},(_,i)=>limbs(i,pose));
+      for(const [a,b] of [[0,1],[1,3],[3,5],[5,7],[7,6],[6,4],[4,2],[2,0]]){
+        add(web,[0,0,0],0,1,{membrane:[arms[a],arms[b]]});
+        add(leg,[0,0,0],0,1,{limb:arms[a],seed:a*3.07});
       }
-      for(let i=0;i<8;i++)add(leg,[0,0,0],0,1,{limb:limbs(i,pose)});
     }
     if(fish.visible){
       fish.time=time;
@@ -282,16 +306,20 @@ export function cofferRig(room){
     }
     for(let i=0;i<particles.length;i++){
       const [a,b,c,d]=particles[i];
-      const splash=age-impact-b*.81;
-      if(splash>0&&splash<2.9){
-        const f=splash/2.9;
-        add(air,[(a-.5)*2.66+.16*sin(7*splash+i),1.2+splash*(1.1+d),.3+c*.74],0,(.019+d*.066)*sin(PI*f)**.55);
-      }
       const dust=age-(age>10?15.36:0)-b*.52;
       if(age>=0&&dust>0&&dust<1.31){
         const f=dust/1.31,r=(.25+f)*(.21+c*.67);
         const [x,y,z]=site.home;
-        mote(sand,[x+r*cos(tau*a),y+.015+.31*d*sin(f*PI),z+r*sin(tau*a)],(.018+.035*c)*sin(f*PI));
+        mote(sand,[x+r*cos(tau*a),y+.015+.31*d*sin(f*PI),z+r*sin(tau*a)],(.006+.016*c)*sin(f*PI));
+      }
+    }
+    const opaque=count;
+    for(let i=0;i<particles.length;i++){
+      const [a,b,c,d]=particles[i];
+      const splash=age-impact-b*.81;
+      if(splash>0&&splash<2.9){
+        const f=splash/2.9;
+        add(air,[(a-.5)*2.66+.16*sin(7*splash+i),1.2+splash*(1.1+d),.3+c*.74],0,(.019+d*.066)*sin(PI*f)**.55);
       }
       const trail=age-.46*a;
       if(i<24&&trail>=0&&trail<impact){
@@ -299,6 +327,6 @@ export function cofferRig(room){
         mote(air,[q[0]+(b-.5)*.41,q[1]+c*.36,q[2]+d*.34],.014+.027*(1-a));
       }
     }
-    return {vertices:vertices.subarray(0,cursor),indices:indices.subarray(0,count),capacity:[vertices.byteLength,indices.byteLength],pose};
+    return {opaque,vertices:vertices.subarray(0,cursor),rest:rest.subarray(0,cursor/10*3),indices:indices.subarray(0,count),capacity:[vertices.byteLength,indices.byteLength,rest.byteLength],pose};
   };
 }

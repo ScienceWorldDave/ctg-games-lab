@@ -54,20 +54,33 @@ export function treasurePose(site,age,time){
   const lidAge=Math.max(0,age-impact);
   // The flounder knocks the lid open. Hold until the distal suckers have
   // wrapped the brass, then let the lid gather speed through release.
-  const fall=clamp((age-5.2)/(shut-5.2));
+  const fall=clamp((age-5.04)/(shut-5.04));
   const lid=1.81*beat(impact,impact+.49)*(1-fall*fall*(1.86-.86*fall))
     +.113*sin(10.4*(lidAge-.49))*Math.exp(-3.73*Math.max(0,lidAge-.49))
       *beat(impact+.35,impact+.51)*(1-beat(2.88,3.5));
   // Overlap the two parts of the reach. The tip is still curled as
   // the proximal bend starts to travel up and over the rim.
-  const lift=clamp((age-3.04)/1.095),extend=clamp((age-3.826)/.802);
-  const retract=clamp((age-6.093)/.477);
+  const lift=clamp((age-3.04)/1.095),extend=clamp((age-3.695)/.874);
+  const retract=clamp((age-5.868)/.692);
   const reach=beat(3.04,4.628)*(1-ease(retract));
-  const grip=beat(4.59,5.131)*(1-beat(5.784,6.132));
+  const grip=beat(4.446,5.021)*(1-beat(5.65,5.998));
   const load=beat(5.04,5.63)*(1-beat(5.97,6.32));
   // Only the mantle wall expands on ventilation. Light reaching the
   // den briefly narrows the eyes and brings up the red pigmentation.
-  const breath=.018*sin(2.82*time)+.004*sin(5.64*time+.6);
+  const phase=3.17*time+.31*sin(time*1.24);
+  const breath=.029*sin(phase)+.007*sin(phase*2+.6);
+  // Ease off the front of the chest, look towards the moving arm and
+  // brace against the pull. Retain a small offset after settling.
+  const shift=beat(2.11,2.96)-.69*beat(4.83,5.92)-.31*beat(6.04,6.54);
+  const look=beat(2.58,3.82)-beat(5.47,6.35);
+  const settle=beat(1.81,2.33)-beat(2.33,2.96);
+  const head={
+    slide:.055*shift+.019*look-.028*load+.009*sin(phase-.8),
+    dip:-.024*settle+.016*look-.022*load+.36*breath,
+    draw:-.035*settle-.033*look+.023*load+.01*sin(phase+.62),
+    roll:-.063*shift+.041*load+.015*sin(phase-.41),
+    yaw:.154*look-.038*settle+.018*sin(phase-.97)
+  };
   const aperture=1-.23*beat(2.04,2.47)*(1-beat(2.66,3.84))-.082*load;
   const flush=.67*beat(2.06,2.84)*(1-beat(4.72,6.29));
   const dartEnd=impact+.47,land=15.65;
@@ -92,7 +105,7 @@ export function treasurePose(site,age,time){
       return p;
     }
     // Turn on edge and slip down the channel between the folded arm and hood.
-    return bezier(local(.068,1.23,1.252),local(.497,1.702,.83),local(.532,1.654,.147),local(.49,.49,-.245),clamp((t-impact)/.47));
+    return bezier(local(.068,1.23,1.252),local(.643,1.814,.747),local(.692,1.683,.019),local(.609,.49,-.248),clamp((t-impact)/.47));
   }
   const p=swim?path(age):home.slice();
   const t=returning?Math.min(land-.01,age):Math.max(.01,age);
@@ -104,6 +117,6 @@ export function treasurePose(site,age,time){
   const kick=beat(land-.1,land+.35)*(1-beat(land+.92,resetAt));
   p[1]+=.079*(1-buried)+kick*.034*sin(age*24);
   const roll=fleeing?-.82*beat(.52,1.37)-.71*beat(1.605,1.921):returning?.56*(1-beat(13.7,15.5)):0;
-  return {lid,lift,extend,retract,reach,grip,load,aperture,breath,flush,age,time,fish:{p,yaw,pitch,roll,buried,kick,visible:age<dartEnd||returning,
+  return {lid,lift,extend,retract,reach,grip,load,head,aperture,breath,flush,age,time,fish:{p,yaw,pitch,roll,buried,kick,visible:age<dartEnd||returning,
     power:swim?(returning?.46*(1-beat(15.39,land))+kick:.96*beat(0,.108)):0}};
 }

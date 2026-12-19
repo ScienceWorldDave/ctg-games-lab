@@ -250,6 +250,7 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
 
 {
   const {treasureSite,treasurePose,impact,shut,returnAt,resetAt}=await import('../dist/pelagia-treasure.js');
+  const {armSteps}=await import('../dist/pelagia-wildlife.js');
   const {cofferRig}=await import('../dist/pelagia-coffer.js');
   const {frames,project,offAxis}=await import('../dist/spatial.js');
   const site=treasureSite(room),eye=[cx,1.54,cz];
@@ -271,7 +272,7 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
   assert(!pose(2.6).fish.visible&&pose(2.6).reach===0);
   assert(pose(4).lift>0&&pose(4).grip===0);
   assert.equal(pose(5.16).grip,1);
-  assert(pose(5.72).grip===1&&pose(5.72).load>0&&pose(5.72).lid<pose(5.16).lid);
+  assert(pose(5.61).grip===1&&pose(5.61).load>0&&pose(5.61).lid<pose(5.16).lid);
   assert.equal(pose(6.18).grip,0);
   assert(pose(6.6).retract===1&&pose(6.6).lid>0);
   assert.equal(pose(shut+.35).lid,0);
@@ -283,7 +284,10 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
   assert.equal(pose(0).fish.power,0);
   assert.equal(pose(resetAt).fish.power,0);
   // Measure the rendered mesh in chest space, then in the moving lid's frame.
+  const lengths=[],motion=new Map();
+  const distance=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
   function checkDen(v,rest,state){
+    const eyes=[[],[]],tips=[],rings=new Map();
     const C=Math.cos(site.yaw),S=Math.sin(site.yaw),[ax,ay,az]=site.anchor;
     const b=Math.cos(state.lid),d=Math.sin(state.lid),extended=new Set();
     let arm=-1,inner=Infinity,over=Infinity,outer=Infinity;
@@ -291,12 +295,21 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
       const m=v[i+9];
       // Each arm starts with its own web. Only count skin and suckers.
       if(m===22&&v[i-1]!==22)arm++;
-      if(m!==15&&m!==20)continue;
+      if(m!==15&&m!==20&&!(arm<0&&m===16))continue;
       const x=C*(v[i]-ax)-S*(v[i+2]-az),z=S*(v[i]-ax)+C*(v[i+2]-az),y=v[i+1]-ay;
       if(arm<0){
         const j=i/10*3;
-        assert(Math.abs(x-rest[j])<1e-5&&Math.abs(z-rest[j+2])<1e-5&&Math.abs(y-rest[j+1])<.023,
-          'The mantle must stay at full size in the den, allowing only ventilation');
+        assert(distance([x,y,z],rest.subarray(j,j+3))<.225,'Keep the head low and seated');
+        if(m===16)eyes[+(rest[j]>-.12)].push([x,y,z]);
+      }else if(m===15){
+        tips[arm]=[x,y,z];
+        // The fourth arm in web order reaches. Its material coordinate
+        // labels each ring of the tube even as its spine unrolls.
+        if(arm===3){
+          const station=rest[i/10*3+1];
+          if(!rings.has(station))rings.set(station,[]);
+          rings.get(station).push([x,y,z]);
+        }
       }
       if(y>1.8)extended.add(arm);
       if(y>1.15&&(arm<0||state.reach===0||state.age>=6.4))
@@ -311,13 +324,30 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
       }
     }
     assert.equal(arm+1,8);
+    const centre=points=>[0,1,2].map(k=>points.reduce((n,p)=>n+p[k],0)/points.length);
+    const [left,right]=eyes.map(centre);
+    assert(right[1]-left[1]>.21&&left[2]>right[2],'Both eyes follow the tilted hood');
+    motion.set(state.age,[left,right,tips[0],tips[1]]);
+    const line=Array.from(rings.values(),row=>centre(row.slice(0,-1)));
+    assert.equal(line.length,armSteps+1);
+    let length=0;
+    for(let i=1;i<line.length;i++){
+      const spacing=distance(line[i-1],line[i]);
+      assert(spacing>.04&&spacing<.057,'Keep the skin evenly spaced through the curl');
+      length+=spacing;
+    }
+    lengths.push(length);
+    if(state.grip===1||!state.reach){
+      const span=distance(line[0],line.at(-1));
+      assert(state.grip===1?span>1.7:span<.9,'Reach by unfurling and tuck the tip back into a coil');
+    }
     assert(extended.size<=1,'Only one arm should lift out of the chest');
     if(state.grip===1){
       assert.equal(extended.size,1);
       assert(Math.max(inner,over,outer)<.02,'Suckers must wrap all three faces of the moving lip');
     }
   }
-  for(const age of [-1,0,1.35,impact,impact+.01,2.08,2.4,3.7,4.32,4.82,5.14,5.6,5.75,5.95,6.07,6.21,6.32,6.45,6.58,shut-.01,shut,12,16]){
+  for(const age of [-1,0,1.35,impact,impact+.01,2.08,2.4,3.35,3.7,4.32,4.51,4.82,5.14,5.6,5.75,5.89,5.95,6.07,6.14,6.21,6.25,6.32,6.45,6.58,shut-.01,shut,12,16]){
     const snapshot={time:age+18,tide:{treasure:{age}}};
     const {vertices,indices,capacity,rest,opaque,pose:state}=build(snapshot);
     assert.equal(rest.length,vertices.length*.3);
@@ -354,6 +384,12 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
     const saved=vertices.slice();
     assert.deepEqual(build(JSON.parse(JSON.stringify(snapshot))).vertices,saved);
   }
+  assert(Math.max(...lengths)/Math.min(...lengths)<1.07,'Roll up the reach without stretching the mesh');
+  for(const [i,point] of motion.get(2.4).entries()){
+    const displacement=distance(point,motion.get(3.7)[i]);
+    assert(displacement>.022&&displacement<.18,'Both eyes and both front arms must adjust subtly');
+  }
+  console.log('Tilted head, settling arms and coiled reach passed');
   assert.deepEqual([...materials.keys()].sort(),[15,17,20,21,22]);
   console.log('Animal skin coordinates, arm contact, bubbles and software/gallery geometry passed');
   console.log('Floor trigger, chest on Wall 2, complete reveal, reburial, rearming and live poses passed');

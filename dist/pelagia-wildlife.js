@@ -77,6 +77,7 @@ export function mantle(){
     const r=relief(x,y+dy,z+dz,a,v)+.041*sin(x*54+.96*sin(3*a))*bell((x+.34)/.17);
     return [x+.045*sin(a)*sin(PI*v),y+dy*r-.056*dz,z+dz*r+.067*dy];
   });
+  const hoodStart=g.verts.length;
   // A low, asymmetric hood and broad web over the folded arm bases.
   const hood=[
     [-.444,-.142,1.074,.082,.16],[-.274,-.116,1.111,.391,.331],
@@ -92,18 +93,35 @@ export function mantle(){
     return [x+dx*r,y+dy*r+.118*dx,z];
   });
   for(const s of [-1,1]){
-    // Keep the apertures nearly level even though one orbit sits higher.
-    const cx=-.092+.339*s,cy=1.338+.046*s,cz=.341+.037*s;
-    orbit(g,(x,y,z)=>[cx+s*(.903*x+.431*z),cy+.88*y+.212*z,
-      cz+.88*z-.424*x-.221*y],s);
+    // Both sockets ride the same oblique eye ridge.
+    const cx=-.092+.339*s,cy=1.352+.032*s,cz=.341+.037*s;
+    const angle=s>0?-.288:-.124;
+    orbit(g,(x,y,z)=>{
+      const a=cos(angle)*x-sin(angle)*y,b=sin(angle)*x+cos(angle)*y;
+      return [cx+s*(.903*a+.431*z),cy+.88*b+.212*z,cz+.88*z-.424*a-.221*b];
+    },s);
   }
   g.grid(22,14,15,(u,v,p)=>shade(copper(u,v,p),.97-.77*v**6),(u,v)=>{
     const a=u*tau,[r,d]=section([[.103,0],[.092,.09],[.065,.21],[.062,.248],[.047,.249],[.038,.208]],v);
     return [.295+d*.57+r*cos(a),1.233-d*.49+r*sin(a),.237+d*.73-.6*r*cos(a)+.43*r*sin(a)];
   });
+  // Lay the whole face, siphon and both eye sockets against the leftward
+  // mantle. Keep the three axes of every eye in the same tilted frame.
+  for(let i=hoodStart;i<g.verts.length;i+=10){
+    const p=faceFrame(g.verts[i],g.verts[i+1],g.verts[i+2]);
+    const n=faceFrame(g.verts[i+3],g.verts[i+4],g.verts[i+5],0);
+    for(let j=0;j<3;j++){g.verts[i+j]=p[j];g.verts[i+j+3]=n[j];}
+  }
   return g.finish();
 }
-
+function faceFrame(x,y,z,offset=1){
+  const a=.414,b=.242;
+  x+=.088*offset;y-=1.16*offset;z-=.184*offset;
+  const u=x*cos(a)-y*sin(a);
+  return [u*cos(b)+z*sin(b)+.012*offset,x*sin(a)+y*cos(a)+1.219*offset,
+    z*cos(b)-u*sin(b)+.165*offset];
+}
+export const eyeCentres=[-1,1].map(s=>faceFrame(-.092+.339*s+.054*s,1.378+.032*s,.451+.037*s));
 export const armSteps=72;
 const radius=v=>.009+.166*(1-v)**1.11+.025*bell((v-.756)/.165);
 export function webbing(){

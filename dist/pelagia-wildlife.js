@@ -234,19 +234,23 @@ export function flounder(preview=false){
   // Staggered orbits embedded in the asymmetric head ridge. Each cornea
   // is a single shallow cap with a coloured iris and dark pupil. The
   // highlight is provided by water lighting, never a painted white bead.
-  for(const [x,z,r,dir] of [[-.069,-.499,.027,-1],[.029,-.443,.030,1]]){
-    const h=back(x,z),tilt=dir*.29,fore=-.22;
+  for(const [x,z,r,dir] of [[-.069,-.499,.0215,-1],[.029,-.443,.024,1]]){
+    const h=back(x,z),tilt=dir*.49,fore=-.52;
     const point=(u,v,d)=>{
-      const a=u*tau,dx=r*v*cos(a),dz=r*1.08*v*sin(a);
-      return [x+dx+tilt*d,h+.021+d-tilt*dx-fore*dz,z+dz+fore*d];
+      const a=u*tau,edge=clamp(v)**3;
+      // A pair of uneven skin folds shade the outer iris. The aperture
+      // narrows behind the eye, and each lens looks forward and outward.
+      const outline=1+edge*(.10*cos(2*a+.58*dir)+.07*sin(3*a-.8*dir)-.08*sin(a));
+      const dx=r*v*outline*cos(a),dz=r*.83*v*outline*sin(a);
+      return [x+dx+tilt*d,h+.024+d-tilt*dx-fore*dz,z+dz+fore*d];
     };
     // Irregular, scaled skin slopes from the body into the orbital rim.
     // At the inner edge it meets the cornea exactly.
     g.grid(48,16,17,(u,v,p)=>shade(sandfish(u,v,p),.98-.32*v**6),(u,v)=>{
-      const [radius,lift]=section([[2.35,-.009],[1.83,.002],[1.42,.021],[1.17,.026],[1,.021]],v);
+      const [radius,lift]=section([[2.68,-.009],[2.05,.002],[1.55,.023],[1.19,.03],[1,.024]],v);
       const a=tau*u,rr=radius+.15*sin(3*a+dir)*sin(PI*v);
       const q=point(u,rr,0),blend=v*v*(3-2*v);
-      q[1]=(back(q[0],q[2])+lift)*(1-blend)+point(u,rr,lift-.021)[1]*blend;
+      q[1]=(back(q[0],q[2])+lift)*(1-blend)+point(u,rr,lift-.024)[1]*blend;
       return q;
     },-1);
     // Fine radial iris fibres fade into a darker, narrow limbal ring.
@@ -259,7 +263,7 @@ export function flounder(preview=false){
       const pupil=.53+.018*sin(3*a+dir);
       const ring=clamp((v-pupil)*45)*clamp((1-v)*14);
       return blend([.055,.057,.043],iris,ring);
-    },(u,v)=>point(u,v,.013*(1-v*v)**.78),1);
+    },(u,v)=>point(u,v,.010*(1-v*v)**.78),1);
   }
   return g.finish();
 }

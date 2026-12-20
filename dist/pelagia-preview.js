@@ -1,3 +1,4 @@
+import {rayLift} from './pelagia-navigation.js';
 import {cofferRig} from './pelagia-coffer.js';
 // Interactive CPU path for the operator/simulator only. The static habitat
 // comes from the five rendered cameras. Rasterize the moving animals into
@@ -68,13 +69,15 @@ export function reefPreview(canvas,room,controls){
   };
   source.src=new URL('maps/pelagia-reef.webp',import.meta.url);
   function pose({p,size,yaw,pitch,bank,phase}){
-    const a=sin(yaw),b=cos(yaw),c=sin(pitch),d=cos(pitch),e=sin(bank),f=cos(bank);
+    const a=sin(yaw),b=cos(yaw),c=sin(pitch),d=cos(pitch),e=sin(bank),f=cos(bank),lift=rayLift(p,room.center);
     for(let i=0,j=0;i<verts.length;i+=10,j+=4){
       let x=verts[i],y=verts[i+1],z=verts[i+2];
       const span=abs(x)/2.86,beat=phase-1.62*span-.68*z;
-      y+=min(1,.43+.57*max(0,(p[1]+.62)/1.32))*span*span*(1.47*sin(beat)+.19)+.041*sin(phase-z*1.6);
-      x*=1-.136*span*span*sin(beat)**2;
+      y+=lift*span*span*(1.47*sin(beat)+.19)+.041*sin(phase-z*1.6);
+      x*=1-.136*span*span*sin(beat)**2*lift;
       x+=.097*max(0,z-1.2)*sin(phase*.86-z*1.46);
+      const tail=max(0,z-1.2),t=min(1,tail/.8);
+      y+=.055*tail*sin(phase*.78-z*1.23)+tail*Math.tan(pitch)*.85*t*t*(3-2*t);
       const r=x*f-y*e,u=x*e+y*f,q=z*d+u*c;
       world[j]=p[0]+size*(r*b-a*q);
       world[j+1]=p[1]+size*(u*d-z*c);

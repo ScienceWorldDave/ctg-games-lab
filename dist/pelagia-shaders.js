@@ -107,12 +107,17 @@ mat3 orientation(float yaw,float pitch,float bank){
 }
 vec3 flap(vec3 p){
   float span=abs(p.x)/2.86,beat=pose.w-span*1.62-p.z*.68;
-  float lift=.43+.57*smoothstep(-.62,.7,animal.y);
+  float arch=(1.-smoothstep(1.7,5.1,abs(animal.x-center.x+13.4)))*(1.-smoothstep(1.3,4.3,abs(animal.z-center.y)));
+  float shelf=(1.-smoothstep(1.9,5.,abs(animal.x-center.x-8.7)))*(1.-smoothstep(1.5,5.,abs(animal.z-center.y)));
+  float lift=(.43+.57*smoothstep(-.62,.7,animal.y))*(1.-.57*arch)*(1.-.38*shelf)*(.82+.18*smoothstep(-.58,.82,animal.y));
   p.y+=lift*span*span*(1.47*sin(beat)+.19)+.041*sin(pose.w-p.z*1.6);
   p.x*=1.-.136*span*span*sq(sin(beat))*lift;
   float tail=max(p.z-1.2,0.);
   p.x+=.097*tail*sin(pose.w*.86-p.z*1.46);
   p.y+=.055*tail*sin(pose.w*.78-p.z*1.23);
+  // A flexible trailing tail follows the water instead of rigidly
+  // spearing the sand as the disc pitches upward during ascent.
+  p.y+=tail*tan(pose.y)*.85*smoothstep(0.,.8,tail);
   return p;
 }
 void main(){

@@ -6,11 +6,32 @@ import {orbitCamera} from '../dist/render.js';
 import {schools,floorOrientation,nearCount} from '../dist/pelagia-school.js';
 import {waterAudio} from '../dist/pelagia-audio.js';
 import {manta,pilchard,scallop} from '../dist/pelagia-mesh.js';
+import {body,fishGap,rayGap,traffic} from '../dist/pelagia-avoidance.js';
 const room=parseGallery(fs.readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
 const a=createPlayer([4.2,3.7],0),b=createPlayer([5.5,4.1],1);
 function advance(game,duration,players){
   const n=Math.ceil(duration*60);
   for(let i=0;i<n;i++)game.tick(duration/n,players);
+}
+// A same-depth crossing is unsafe even before the capsules overlap.
+// Parallel fish can remain close, and two vertically separated paths do
+// not trigger a false solid-sphere collision.
+{
+  const animal=(x,y,z,yaw,vx,vz)=>({wx:x,wy:y,wz:z,yaw,pitch:0,size:.3,vx,vy:0,vz,
+    avoidX:0,avoidY:0,avoidZ:0});
+  const distant={pose:()=>({p:[100,100,100],yaw:0,pitch:0,bank:0,phase:0,lift:1,size:1})};
+  const a=animal(-.48,0,0,Math.PI/2,1,0),b=animal(0,0,-.48,Math.PI,0,1);
+  const avoid=traffic([a,b],distant);
+  avoid.prepare(0,1/30);
+  assert(fishGap(a,b)>.25);
+  assert(Math.hypot(a.avoidX,a.avoidY,a.avoidZ)>.015);
+  b.wy=.8; a.avoidX=a.avoidY=a.avoidZ=0;b.avoidX=b.avoidY=b.avoidZ=0;
+  avoid.prepare(1/15,1/30);
+  assert.equal(Math.hypot(a.avoidX,a.avoidY,a.avoidZ),0);
+  // Physically overlapped capsules separate without changing headings.
+  b.wy=0;b.wx=-.42;b.wz=0;b.yaw=a.yaw;body(a);body(b);
+  const before=fishGap(a,b);avoid.separate(0,1/60,5);
+  assert(fishGap(a,b)>before&&a.yaw===b.yaw);
 }
 const sounds=[];
 const g=pelagia(room,(...cue)=>sounds.push(cue));
@@ -21,9 +42,9 @@ advance(g,1,[a,b]);
 assert.equal(g.tide.pass.group,2);
 assert(g.tide.currents.every(c=>c.link===1));
 const p=g.tide.pass;
-advance(g,p.time+p.duration/2-g.time,[a,b]);
+advance(g,p.arrival-g.time,[a,b]);
 const [x,y,z]=g.tide.rays[0].p;
-assert(y<-.6);
+assert(y<-.55);
 const foot=[x,z].map((v,i)=>room.center[i]+(v-room.center[i])*1.54/(1.54-y));
 assert(Math.hypot(...foot.map((v,i)=>v-p.focus[i]))<.001);
 assert.equal(sounds.filter(([k])=>k==='call').length,1);
@@ -40,6 +61,25 @@ assert(solo.jump(a));assert(!solo.jump(a));
 assert.equal(solo.tide.runs.length,1);
 const crowd=Array.from({length:20},(_,i)=>createPlayer(spawn(room,i),i));
 const live=pelagia(room),sim=schools(room),mirror=schools(room);
+let bodyContacts=0,rayContacts=0,observations=0;
+function checkTraffic(data,count,rays){
+  const grid=new Map(),key=(x,y,z)=>x+256*y+65536*z;
+  for(let i=0;i<count;i++){
+    const k=i*8,a={wx:data[k],wy:data[k+1],wz:data[k+2],size:data[k+3],yaw:data[k+4],pitch:data[k+5]};
+    body(a);
+    const x=Math.floor(a.wx*2),y=Math.floor(a.wy*2),z=Math.floor(a.wz*2);
+    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){
+      const bucket=grid.get(key(x+dx,y+dy,z+dz));if(!bucket)continue;
+      for(const b of bucket){
+        if(Math.hypot(a.wx-b.wx,a.wy-b.wy,a.wz-b.wz)>a.half+a.radius+b.half+b.radius)continue;
+        if(fishGap(a,b)<-.015)bodyContacts++;
+      }
+    }
+    const cell=key(x,y,z);if(!grid.has(cell))grid.set(cell,[]);grid.get(cell).push(a);
+    for(const r of rays)if(rayGap(a,r)<-.025)rayContacts++;
+    observations++;
+  }
+}
 for(let i=0;i<960;i++){
   if(i===60)for(const visitor of crowd)live.jump(visitor);
   live.tick(1/60,crowd);
@@ -49,8 +89,12 @@ for(let i=0;i<960;i++){
   assert(data.subarray(0,count*8).every(Number.isFinite));
   const snapshot=JSON.parse(JSON.stringify({time:live.time,tide:live.tide}));
   assert.deepEqual(mirror(snapshot).data,data);
+  checkTraffic(data,count,live.tide.rays);
   for(const r of live.tide.runs)assert(rayHit(r.p,r.dir,room).wall>=0);
 }
+assert(bodyContacts<observations*.002,'Keep conservative fish-envelope contacts rare in dense schools');
+assert(rayContacts<observations*.0003,'Keep conservative ray-envelope contacts rare under crowd interaction');
+console.log('Predictive traffic and sampled collision clearances:',{observations,bodyContacts,rayContacts});
 const step=pelagia(room),walker=createPlayer([4,5],0);
 advance(step,.45,[walker]);
 for(let i=0;i<40;i++){walker.point[1]-=.037;step.tick(1/60,[walker]);}
@@ -103,7 +147,7 @@ const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const chimes=[];
 const reef=pelagia(room,k=>chimes.push(k)),guest=createPlayer([cx-1.45,cz],9);
 const original=reef.tide.fish.slice(),total=schools(room)(reef).count;
-let before=original,first=Infinity;
+let before=original,first=Infinity,fastCorrections=0,watched=0;
 function watch(speed,frames,quiet=false){
   for(let i=0;i<frames;i++){
     guest.point[0]+=speed/60;
@@ -114,7 +158,11 @@ function watch(speed,frames,quiet=false){
     if(quiet)assert(c.shy&&!c.visiting&&!c.calm);
     for(let k=0;k<after.length;k+=8){
       assert.equal(original[k+3],after[k+3]);
-      assert(distance(footOf(before,k),footOf(after,k))<.055);
+      const displacement=distance(footOf(before,k),footOf(after,k));
+      // A rare collision guard may add millimetres to a normal swimming
+      // step. Bound the maximum and the frequency; do not permit a snap.
+      assert(displacement<.075);
+      watched++;if(displacement>=.055)fastCorrections++;
       assert(Math.abs(before[k+4]-after[k+4])<.20);
       assert.notEqual(before[k+7],after[k+7]);
       if(quiet&&c.quietSince&&reef.time-c.quietSince>1&&after[k+1]<0)
@@ -144,6 +192,7 @@ watch(0,172,true);
 watch(-1.42,39,true);
 watch(0,300,true);
 watch(0,70);
+assert(fastCorrections<watched*.0005);
 assert(reef.tide.currents[0].visiting>0);
 assert.equal(schools(room)(reef).count,total);
 const duet=pelagia(room),scout=createPlayer([3,4],2),other=createPlayer([7.9,4],3);
@@ -230,23 +279,40 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
   console.log('Independent gallery and world views, orbit, pan, wheel, pinch and reset passed');
 }
 
-// Test a dive near each edge, including the joins back onto the patrol.
-for(const point of [room.center,[.85,1],[8.87,1.7],[1.7,6.71],[8.93,5.7]]){
-  const game=pelagia(room),visitor=createPlayer(point,0),dt=1/20;
-  for(let frame=0;frame<400;frame++){
-    const rays=game.tide.rays;
-    game.tick(dt,[visitor]);
-    for(const [j,r] of game.tide.rays.entries()){
-      const old=rays[j];
-      assert(Math.abs(old.yaw-r.yaw)<=.721*dt);
-      assert(Math.abs(old.pitch-r.pitch)<=.421*dt);
-      assert(Math.abs(old.bank-r.bank)<=.511*dt);
-      const delta=Math.atan2(r.p[0]-old.p[0],old.p[2]-r.p[2])-r.yaw;
-      assert(Math.cos(delta)>.94,'The ray should swim in its facing direction');
+// Test every route phase, from distant water through the arch to the
+// sand basin. A visitor target is locked ahead of the gate; no teleports,
+// backtracking or stalls are allowed even for a peripheral invitation.
+{
+  const {mantaNavigation,circuit}=await import('../dist/pelagia-navigation.js');
+  const round=a=>Math.atan2(Math.sin(a),Math.cos(a));
+  for(const point of [room.center,[.85,1],[8.87,1.7],[1.7,6.71],[8.93,5.7]]){
+    const tide={},nav=mantaNavigation(room,tide);
+    tide.pass=nav.invite(1.7,point,1);
+    const p=tide.pass,under=nav.point(p.arrival,0);
+    assert(Math.hypot(under[0]-p.x,under[1]+.57,under[2]-p.z)<.001);
+    let old=nav.poses(0,[]),arch=[false,false],far=[false,false],near=[false,false];
+    for(let t=.04;t<circuit;t+=.04){
+      const rays=nav.poses(t,old);
+      assert(Math.hypot(...rays[0].p.map((v,k)=>v-rays[1].p[k]))>7,'Never share a crossing');
+      for(const [j,r] of rays.entries()){
+        const b=old[j],d=r.p.map((x,k)=>x-b.p[k]),v=Math.hypot(...d)/.04;
+        assert(v>1.65&&v<2.65,'Continuous forward swimming speed');
+        assert(Math.abs(round(r.yaw-b.yaw))<.74*.04,'Bounded yaw rate');
+        assert(Math.abs(r.pitch-b.pitch)<.85*.04,'Bounded pitch rate');
+        assert(Math.abs(r.bank-b.bank)<1.2*.04,'Smooth banking');
+        const heading=Math.atan2(d[0],-d[2]);
+        assert(Math.cos(heading-r.yaw)>.995,'Heading follows actual displacement');
+        const x=r.p[0]-cx,z=r.p[2]-cz;
+        if(Math.abs(x+13.4)<.2&&Math.abs(z)<.2&&r.p[1]>.3&&r.p[1]<2.6)arch[j]=true;
+        if(Math.hypot(x,z)>18)far[j]=true;
+        if(Math.hypot(x,z)<2&&r.p[1]<0)near[j]=true;
+      }
+      old=rays;
     }
+    assert(arch.every(Boolean)&&far.every(Boolean)&&near.every(Boolean));
   }
+  console.log('Full reef circuits, arch traversal, safe visitor passes and continuous ray velocity passed');
 }
-console.log('Ray heading, pitch, banking and visitor dive transitions passed');
 
 {
   const {treasureSite,treasurePose,impact,shut,returnAt,resetAt}=await import('../dist/pelagia-treasure.js');
@@ -261,16 +327,19 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
     assert.deepEqual(fish.vertices.subarray(i,i+10),previewFish.vertices.subarray(i,i+10));
     assert(z<-.40&&y>0&&Math.abs(x)<.07+.031);
     assert(Math.max(r,g,b)<.8&&ny>0&&Math.abs(Math.hypot(nx,ny,nz)-1)<.001);
-    eyes[+(x>-.02)].push([x,y,z,r,g,b]);
+    eyes[+(x>-.02)].push([x,y,z,r,g,b,nx,ny,nz]);
   }
   for(const eye of eyes){
     assert(eye.length>500,'Two distinct eyes with radial iris detail');
     for(const axis of [0,2]){
       const p=eye.map(v=>v[axis]),width=Math.max(...p)-Math.min(...p);
-      assert(width>.044&&width<.072,'Keep the corneas small relative to the fish');
+      assert(width>.030&&width<.056,'Keep the corneas small relative to the fish');
     }
+    const mean=i=>eye.reduce((v,p)=>v+p[i],0)/eye.length;
+    assert(mean(8)<-.14,'Each cornea faces forward');
+    assert(Math.sign(mean(6))===(eye===eyes[0]?-1:1),'The eyes face outwards');
     const heights=eye.map(v=>v[1]);
-    assert(Math.max(...heights)-Math.min(...heights)<.031,'Keep the cornea shallow');
+    assert(Math.max(...heights)-Math.min(...heights)<.037,'Keep the cornea shallow');
     assert(eye.some(v=>v[3]<.07)&&eye.some(v=>v[3]>.38),'Iris surrounds a dark pupil');
   }
   assert(!fish.vertices.some((x,i)=>i%10===9&&x===16));

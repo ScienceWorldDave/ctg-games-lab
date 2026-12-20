@@ -266,7 +266,12 @@ export function shallows(room,tide,navigation){
       f.interest+=(close-f.interest)*(1-exp(-(guest?2.6:1.32)*dt));
       f.link+=((guest?.link||0)-f.link)*(1-exp(-1.6*dt));
       const offshore=smooth((hypot(f.x-cx,f.z-cz)-4.2)/3);
-      const depth=f.depth+.41*f.interest+.055*wave+1.84*offshore;
+      // A visitor is a floor target even at the edge of the reef.
+      // Don't let the offshore climbing envelope fight the approach to
+      // their feet. Blend by continuous interest, not guest acquisition.
+      const roaming=f.depth+1.84*offshore;
+      const visiting=min(-.27,f.depth+.41);
+      const depth=roaming+(visiting-roaming)*smooth(f.interest)+.055*wave;
       const y=f.y;
       let vertical=(depth-y)*(1-exp(-2.1*dt))+f.avoidY*dt*1.65;
       if(f.rayWeight>.005)vertical+=(f.safeY*dt-vertical)*f.rayWeight;
@@ -322,8 +327,10 @@ export function shallows(room,tide,navigation){
   };
 }
 
-// Weight the overhead view at the fish's projected footprint. Fade out
-// before any part of the fish can span the floor and a wall.
+// A single projection correction per swimmer, shared by every gallery
+// surface. Floor-going fish keep an almost overhead silhouette independently
+// of visitor state. The taper begins *outside* the gallery footprint, so an
+// animal straddling a seam never toggles between two different geometries.
 export function floorOrientation({floor,center:[cx,cz]}){
   const edges=floor.map(([x,z],i)=>{
     const [a,b]=floor[(i+1)%floor.length];
@@ -331,17 +338,16 @@ export function floorOrientation({floor,center:[cx,cz]}){
     const sign=Math.sign(nx*(cx-x)+nz*(cz-z))/hypot(nx,nz);
     return [x,z,nx*sign,nz*sign];
   });
-  return (X,Y,Z,visitors)=>{
-    if(Y>=0)return 0;
+  return (X,Y,Z)=>{
+    // Leave plenty of clearance from the projection eye: the shear
+    // denominator is always >= .64 m whenever the correction is active.
+    if(Y>=.90)return 0;
     const k=1.54/(1.54-Y),x=cx+(X-cx)*k,z=cz+(Z-cz)*k;
-    let margin=Infinity,near=0;
+    let margin=Infinity;
     for(const [a,b,nx,nz] of edges)margin=min(margin,nx*(x-a)+nz*(z-b));
-    if(margin<=.24)return 0;
-    for(const {p,fade} of visitors){
-      const distance=hypot(p[0]-x,p[1]-z);
-      near=max(near,fade*(1-smooth((distance-.42)/1.38)));
-    }
-    return smooth((margin-.24)/.48)*smooth(-Y/.09)*(.42+.56*near);
+    // Full strength on the floor and just across its edge, then a broad
+    // smooth taper into genuine wall swimmers and higher water.
+    return .96*smooth((margin+1.65)/1.20)*(1-smooth((Y-.12)/.78));
   };
 }
 
@@ -360,7 +366,7 @@ export function schools(room){
     const count=deepCount+tide.fish.length/8;
     for(let i=deepCount;i<count;i++){
       const j=i*8;
-      overhead[i]=orientation(data[j],data[j+1],data[j+2],tide.currents);
+      overhead[i]=orientation(data[j],data[j+1],data[j+2]);
     }
     return {data,count,overhead};
   };

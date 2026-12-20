@@ -193,7 +193,15 @@ export function reefPreview(canvas,room,controls){
       if(f<=0)continue;
       const u=(m[0]*X+m[4]*Y+m[8]*Z+m[12])*f,v=(m[1]*X+m[5]*Y+m[9]*Z+m[13])*f;
       if(abs(u)>1.06||abs(v)>1.06)continue;
-      const phase=data[n+7],h=data[n+4]+.041*sin(phase),p=data[n+5],a=sin(h)*cos(p),b=sin(p)*(view.s?.panel===4?1-overhead[n/8]:1),c=-cos(h)*cos(p);
+      const phase=data[n+7],h=data[n+4]+.041*sin(phase),p=data[n+5],b=sin(p);
+      let a=sin(h)*cos(p),c=-cos(h)*cos(p);
+      // Match the derivative of the gallery vertex shader's projection
+      // shear on every atlas panel. An orbit in world view is unmodified.
+      const bias=view.s?overhead[n/8]:0;
+      if(bias>0){
+        const shear=bias*b/(eye[1]-Y);
+        a-=(X-eye[0])*shear;c-=(Z-eye[2])*shear;
+      }
       const w=m[3]*a+m[7]*b+m[11]*c,scale=data[n+3]*f*.25;
       const dx=width*scale*(m[0]*a+m[4]*b+m[8]*c-w*u);
       const dy=-height*scale*(m[1]*a+m[5]*b+m[9]*c-w*v);

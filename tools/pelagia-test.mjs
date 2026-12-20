@@ -232,23 +232,63 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
 {
   const bias=floorOrientation(room),[cx,cz]=room.center;
   const X=cx+3,Y=-.77,Z=cz,foot=[cx+2,cz];
-  const guest={p:foot,fade:1},other={p:[cx-1,cz],fade:1};
-  const baseline=bias(X,Y,Z,[]),close=bias(X,Y,Z,[guest]);
-  assert(baseline>0&&baseline<.5&&close>.95&&close<=1);
-  assert.equal(bias(X,Y,Z,[other]),baseline);
-  assert.equal(bias(X,Y,Z,[guest,other]),close);
-  assert.equal(bias(X,Y,Z,[other,guest,guest]),close);
+  const guest={p:foot,fade:1},baseline=bias(X,Y,Z);
+  assert(baseline>.95&&baseline<=1);
+  // A visitor's selection and tracking fade must not change projection.
+  assert.equal(bias(X,Y,Z,[guest]),baseline);
   assert.equal(bias(X,Y,Z,[{...guest,fade:0}]),baseline);
-  const halfway=bias(X,Y,Z,[{...guest,fade:.5}]);
-  assert(halfway>baseline&&halfway<close);
-  assert.equal(bias(X,0,Z,[guest]),0);
-  assert.equal(bias(cx,Y,cz-1.5*cz,[guest]),0);
-  const seam=bias(cx,Y,cz+1.5*(.45-cz),[]);
-  assert(seam>0&&seam<baseline);
+  assert.equal(bias(X,Y,Z,[{...guest,fade:.5}]),baseline);
+  assert.equal(bias(cx,0,cz),baseline);
+  assert.equal(bias(cx,.9,cz),0);
+  assert.equal(bias(cx,1.54,cz),0);
+  // Traverse the actual Wall 1 seam, not an axis-aligned bounding box.
+  const [a,b]=room.playableWalls[3],mid=a.map((v,i)=>(v+b[i])/2);
+  const edge=b.map((v,i)=>v-a[i]),len=Math.hypot(...edge);
+  const normal=[-edge[1]/len,edge[0]/len];
+  if(normal[0]*(cx-mid[0])+normal[1]*(cz-mid[1])<0)normal.forEach((v,i)=>normal[i]=-v);
+  function at(margin,y){
+    const x=mid[0]+normal[0]*margin,z=mid[1]+normal[1]*margin,k=(1.54-y)/1.54;
+    return bias(cx+(x-cx)*k,y,cz+(z-cz)*k);
+  }
+  for(const y of [-1.2,-.4,-.1,0,.1]){
+    for(const m of [-.4,0,.1,1.0])assert(Math.abs(at(m,y)-baseline)<1e-8);
+    assert.equal(at(-2,y),0);
+  }
+  let last=at(.4,.12);
+  for(let y=.14;y<.92;y+=.02){
+    const next=at(.4,y);
+    assert(next<=last+1e-9&&last-next<.04,'Height correction tapers rather than switching at floor level');
+    last=next;
+  }
+  last=at(-1.8,-.5);
+  for(let m=-1.78;m<.20;m+=.02){
+    const next=at(m,-.5);
+    assert(next>=last-1e-9&&next-last<.04,'Wall seam correction has a broad continuous taper');
+    last=next;
+  }
   const {overhead,count}=schools(room)(live);
   assert(overhead.subarray(0,count-nearCount).every(v=>v===0));
   assert(overhead.subarray(count-nearCount,count).some(v=>v>0));
-  console.log('Projected floor distances, visitor blends, edge transitions and offshore fish passed');
+
+  // Reproduce the single visitor near Wall 1. Measure the appearance
+  // coefficient frame by frame across several curious-fish approaches.
+  const wallGuest=createPlayer(mid.map((v,i)=>v+(room.center[i]-v)*.12),0);
+  const edgeGame=pelagia(room),shoals=schools(room);
+  const previous=new Float32Array(3200);
+  let samples=0,weak=0,jump=0;
+  for(let i=0;i<600;i++){
+    edgeGame.tick(1/60,[wallGuest]);
+    const {data,count,overhead}=shoals(edgeGame);
+    for(let j=count-nearCount;j<count;j++){
+      if(data[8*j+6]<=1.5)continue;
+      samples++;if(overhead[j]<.3)weak++;
+      if(i>0)jump=Math.max(jump,Math.abs(previous[j]-overhead[j]));
+    }
+    previous.set(overhead);
+  }
+  assert(samples>1000&&weak/samples<.025,'Curious fish normally retain their overhead look near Wall 1');
+  assert(jump<.06,'No rapid frame-to-frame perspective change for curious fish');
+  console.log('Wall 1 floor orientation, continuous seam and height taper passed',{samples,weak,jump});
 }
 {
   globalThis.window={devicePixelRatio:1};

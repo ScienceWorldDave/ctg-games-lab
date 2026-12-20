@@ -243,7 +243,7 @@ export function pelagiaProjection(gl,room,program,layout){
       if(cam){
         gl.uniform1f(u.flush,batch.pose.flush);
         gl.uniform1f(u.buried,batch.pose.fish.buried);
-        gl.uniform1i(u.floorView,cam.frame.panel===4?1:0);
+        gl.uniform1i(u.galleryView,world?0:1);
         gl.uniform1i(u.visitors,currents.length);gl.uniform4fv(u.eddy,eddies);
         if(pass)gl.uniform4f(u.dance,...pass.focus,game.tide.pearl,Math.min(1,(game.time-pass.time)*.63,(pass.time+pass.duration-game.time)*.46));
         else gl.uniform4f(u.dance,0,0,game.tide.pearl,0);

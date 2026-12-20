@@ -93,7 +93,7 @@ layout(location=4) in vec4 instance;
 layout(location=5) in vec4 swim;
 layout(location=6) in float floorBias;
 layout(location=7) in vec3 rest;
-uniform int depthOnly,floorView;
+uniform int depthOnly,galleryView;
 flat out float overhead;
 uniform vec4 animal,pose;
 out vec3 P,N,C,L;
@@ -109,7 +109,7 @@ vec3 flap(vec3 p){
   float span=abs(p.x)/2.86,beat=pose.w-span*1.62-p.z*.68;
   float arch=(1.-smoothstep(1.7,5.1,abs(animal.x-center.x+13.4)))*(1.-smoothstep(1.3,4.3,abs(animal.z-center.y)));
   float shelf=(1.-smoothstep(1.9,5.,abs(animal.x-center.x-8.7)))*(1.-smoothstep(1.5,5.,abs(animal.z-center.y)));
-  float lift=(.43+.57*smoothstep(-.62,.7,animal.y))*(1.-.57*arch)*(1.-.38*shelf)*(.82+.18*smoothstep(-.58,.82,animal.y));
+  float lift=(.43+.57*smoothstep(-.62,.7,animal.y))*(1.-.76*arch)*(1.-.38*shelf)*(.82+.18*smoothstep(-.58,.82,animal.y));
   p.y+=lift*span*span*(1.47*sin(beat)+.19)+.041*sin(pose.w-p.z*1.6);
   p.x*=1.-.136*span*span*sq(sin(beat))*lift;
   float tail=max(p.z-1.2,0.);
@@ -146,11 +146,13 @@ void main(){
     P=instance.xyz+instance.w*(m*v);
     N=m*normalize(vec3(normal.xy,normal.z-normal.x*slope));
     species=swim.z;
-    if(floorView==1)overhead=floorBias;
+    if(galleryView==1&&depthOnly==0)overhead=floorBias;
   }
   // Remove the sideways parallax caused by local body height. At full
   // strength the fish is seen from above at its original projected scale.
-  // Keep true world positions for the shadow, lighting and depth.
+  // All five gallery cameras see the same corrected geometry, including
+  // seam-crossing fish. True world positions remain for shading/shadows;
+  // world view uses the unmodified mesh.
   vec3 projected=P;
   if(overhead>0.)projected.xz-=overhead*(P.xz-eye.xz)*((P.y-instance.y)/(eye.y-instance.y));
   gl_Position=depthOnly==1?vec4(solar(P),1.):vp*vec4(projected,1.);

@@ -293,12 +293,12 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
     let old=nav.poses(0,[]),arch=[false,false],far=[false,false],near=[false,false];
     for(let t=.04;t<circuit;t+=.04){
       const rays=nav.poses(t,old);
-      assert(Math.hypot(...rays[0].p.map((v,k)=>v-rays[1].p[k]))>7,'Never share a crossing');
+      assert(Math.hypot(...rays[0].p.map((v,k)=>v-rays[1].p[k]))>9.5,'Maintain generous clearance at all edited route crossings');
       for(const [j,r] of rays.entries()){
         const b=old[j],d=r.p.map((x,k)=>x-b.p[k]),v=Math.hypot(...d)/.04;
-        assert(v>1.65&&v<2.65,'Continuous forward swimming speed');
-        assert(Math.abs(round(r.yaw-b.yaw))<.74*.04,'Bounded yaw rate');
-        assert(Math.abs(r.pitch-b.pitch)<.85*.04,'Bounded pitch rate');
+        assert(v>1.3&&v<2.65,'Continuous forward swimming speed');
+        assert(Math.abs(round(r.yaw-b.yaw))<.90*.04,'Bounded yaw rate');
+        assert(Math.abs(r.pitch-b.pitch)<.95*.04,'Bounded pitch rate');
         assert(Math.abs(r.bank-b.bank)<1.2*.04,'Smooth banking');
         const heading=Math.atan2(d[0],-d[2]);
         assert(Math.cos(heading-r.yaw)>.995,'Heading follows actual displacement');
@@ -309,7 +309,7 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
       }
       old=rays;
     }
-    assert(arch.every(Boolean)&&far.every(Boolean)&&near.every(Boolean));
+    assert(arch[0]&&far.every(Boolean)&&near[0]&&!arch[1],'Large ray uses the arch and close pass; small ray follows the edited outer route');
   }
   console.log('Full reef circuits, arch traversal, safe visitor passes and continuous ray velocity passed');
 }

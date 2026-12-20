@@ -8,17 +8,22 @@ const tau=2*PI;
 const angle=a=>atan2(sin(a),cos(a));
 const smooth=x=>clamp(x)**2*(3-2*clamp(x));
 const deepCount=1728,pods=10,perPod=30,deepPods=18,deepPer=96;
+// Seeded continuous samples within an ellipsoid, not a jittered lattice.
+// Different volumes and eccentricities give each shoal its own silhouette.
+function scatter(rng,along,across,high){
+  const r=Math.cbrt(rng()),a=tau*rng(),h=2*rng()-1,q=r*Math.sqrt(1-h*h);
+  return [along*q*cos(a),across*q*sin(a),high*r*h];
+}
 // Stable background fish identities. Pose coordinates are compressed into
 // millimetres/milliradians in the authoritative tide snapshot, so even a
 // live operator joining mid-encounter sees precisely the same traffic.
 function deepPopulation(){
   const rng=randomStream(91343);
   return Array.from({length:deepCount},(_,i)=>{
-    const j=Math.floor(i/deepPer),n=i%deepPer;
+    const j=Math.floor(i/deepPer);
+    const [along,across,high]=scatter(rng,2.9+.7*cos(j*2.4),1.5+.4*sin(j*2.4),.68+.29*cos(j*1.7));
     return {pod:j,size:.135+.226*rng(),home:j%5===4?1:0,temper:rng(),phase:tau*rng(),
-      along:((n%8)-3.5)*.55+(rng()-.5)*.08,
-      across:((Math.floor(n/8)%4)-1.5)*.39+(rng()-.5)*.15,
-      high:((Math.floor(n/32))-1)*.38+(rng()-.5)*.13};
+      along,across,high};
   });
 }
 export const nearCount=pods*perPod;
@@ -43,9 +48,9 @@ export function shallows(room,tide,navigation){
   });
   const fish=Array.from({length:nearCount},(_,i)=>{
     const leader=leaders[Math.floor(i/perPod)];
-    const j=i%perPod,along=(j%5-2)*.45+(rng()-.5)*.12,cross=(Math.floor(j/5)%3-1)*.38+(rng()-.5)*.12;
+    const [along,cross,high]=scatter(rng,1.35,.87,.30);
     const yaw=atan2(leader.vx,-leader.vz),ox=along*sin(yaw)+cross*cos(yaw),oz=-along*cos(yaw)+cross*sin(yaw);
-    const depth=-.53-.32*Math.floor(j/15)+(rng()-.5)*.105;
+    const depth=-.69+high;
     return {leader,ox,oz,x:leader.x+ox,z:leader.z+oz,y:depth,pitch:0,
       size:.235+.167*rng(),depth,yaw,
       bearing:atan2(leader.vx,-leader.vz),speed:hypot(leader.vx,leader.vz),phase:tau*rng(),temper:rng(),seed:tau*rng(),
@@ -53,23 +58,23 @@ export function shallows(room,tide,navigation){
       side:0,watch:0,interest:0,link:0,home:leader===leaders[4]||leader===leaders[7]?1:0};
   });
   const deep=deepPopulation(),deepPoses=tide.deep=new Array(deepCount*6);
-  const leadersDeep=Array.from({length:deepPods},(_,j)=>({j,r:9.6+2.55*(j%4),rate:(j%2?1:-1)*(.066+.009*(j%3))}));
+  const leadersDeep=Array.from({length:deepPods},(_,j)=>({j,r:5.6+1.20*(j%4),rate:(j%2?1:-1)*(.085+.013*(j%3)),phase:.42*sin(j*2.39)}));
   function deepCourse(t){
     for(const p of leadersDeep){
-      const a=p.j*tau/deepPods+p.rate*t,r=p.r+.65*sin(3*a+p.j);
+      const a=p.j*tau/deepPods+p.phase+p.rate*t,r=p.r+.55*sin(3*a+p.j);
       p.c=cos(a);p.s=sin(a);p.dir=Math.sign(p.rate);
       p.x=cx+r*p.s;p.z=cz-r*p.c;
-      const dr=1.95*cos(3*a+p.j)*p.rate;
+      const dr=1.65*cos(3*a+p.j)*p.rate;
       p.vx=dr*p.s+r*p.c*p.rate;p.vz=-dr*p.c+r*p.s*p.rate;
-      p.y=2.0+(p.j%3)*1.07+.59*sin(2*a+.42*p.j);
-      p.vy=1.18*cos(2*a+.42*p.j)*p.rate;
+      p.y=.90+(p.j%3)*.95+.49*sin(2*a+.42*p.j);
+      p.vy=.98*cos(2*a+.42*p.j)*p.rate;
     }
   }
   function homeDeep(f,t){
     const p=leadersDeep[f.pod],s=p.dir;
-    const along=f.along+.055*sin(t*.75+f.seed),across=f.across+.035*cos(t*.63+f.seed);
+    const along=f.along*(1+.12*sin(t*.27+p.j))+.29*sin(t*.38+f.seed),across=f.across*(1+.15*cos(t*.22+p.j))+.19*cos(t*.47+f.seed);
     f.tx=p.x+p.c*along*s+p.s*across;f.tz=p.z+p.s*along*s-p.c*across;
-    f.ty=p.y+f.high+.04*sin(t*1.3+f.seed);
+    f.ty=p.y+f.high+.16*sin(t*.63+f.seed);
   }
   const all=fish.concat(deep);
   function toWorld(f){

@@ -192,8 +192,19 @@ float filteredCaustic(vec2 st){
   float level=log2(max(1.5,footprint/texel));
   return textureLod(flux,st,level).r;
 }
+// Approximate the angular variance across one pixel. Widen the lobe and
+// reduce its peak together so small highlights do not concentrate into
+// bright dots as the animals move. The pre-bump normal avoids derivatives
+// of derivatives; its variance is independent of the two-sided normal flip.
+float filteredHighlight(float ndh,float exponent,float variance){
+  float power=exponent/(1.+exponent*variance);
+  return pow(sat(ndh),power)*(power+2.)/(exponent+2.);
+}
 void main(){
   vec3 v=normalize((eye-P)*vec3(1.-overhead,1.,1.-overhead)),n=normalize(N),l=normalize(sun);
+  vec3 dxN=dFdx(n),dyN=dFdy(n);
+  float variance=clamp(.24*(dot(dxN,dxN)+dot(dyN,dyN)),0.,1.);
+  bool swimmer=(kind>=3&&kind<=7);
   if(dot(n,v)<0.)n=-n;
   vec3 base=C,emission=vec3(0.);
   float gloss=18.,spec=.064,ao=1.;
@@ -281,10 +292,11 @@ void main(){
       base*=.68+.19*cos(5.*x)+.067*line*smoothstep(.62,1.6,x);
       base*=1.-.42*smoothstep(.75,.94,sin(z*10.-x*2.1))*smoothstep(.4,.78,x);
     }
-    n=bump(n,grain,.018);
-    spec=.145;gloss=55.;
+    // Dampen high-frequency relief as the fin spans fewer screen pixels.
+    n=bump(n,grain,.018*(1.-smoothstep(.006,.064,length(fwidth(st)))));
+    spec=.116;gloss=35.;
   }else if(kind==5||kind==6){
-    base=C*C;spec=kind==6?.92:.14;gloss=kind==6?104.:29.;
+    base=C*C;spec=kind==6?.34:.105;gloss=kind==6?48.:24.;
   }else if(kind==12){
     // Water-darkened grain and worn seams in the curved timber.
     vec2 board=vec2(P.x+.36*P.z,P.y+.45*P.z);
@@ -321,6 +333,10 @@ void main(){
     base=C*C;emission=.114*base;spec=.13;gloss=43.;
   }else if(kind==16){
     base=C*C;emission=base*.3;spec=.56;gloss=126.;
+  }else if(kind==23){
+    // Flounder cornea: muted iris pigment, a dark pupil and one soft
+    // water-lit specular lobe. Keep the octopus eye material separate.
+    base=C*C;emission=base*.085;spec=.17;gloss=42.;
   }else if(kind==17||kind==21){
     vec2 xy=L.xz;
     float warp=noise(22.*xy);
@@ -368,11 +384,13 @@ void main(){
     base=mix(silver,gold,smoothstep(0.,1.,species));
     if(C.z<.5)base=vec3(1.,.56,.04);
     base=mix(base,base*vec3(.095,.17,.32),curious);
-    float stripe=1.-smoothstep(.013,.027,abs(L.y-.039+.096*L.z*L.z));
+    float band=abs(L.y-.039+.096*L.z*L.z);
+    float aa=clamp(fwidth(band),.002,.06);
+    float stripe=(1.-smoothstep(max(0.,.013-aa),.027+aa,band))*.027/(.027+aa);
     emission=curious*bright*(.045+1.36*smoothstep(.23,.84,C.y)+.92*(1.-C.z)+.51*stripe);
     if(abs(L.z+.07)<.039)emission*=.15;
     if(length((L.zy-vec2(-.339,.021))*vec2(.91,1.))<.039){base=vec3(.006);emission*=.06;}
-    spec=.74;gloss=55.;
+    spec=.27;gloss=29.;
   }
   vec2 st=solar(P).xy*2.36;
   float light=filteredCaustic(st)*6.3+filteredCaustic(st.yx*1.41+.2)*2.1;
@@ -384,23 +402,33 @@ void main(){
   float shaft=smoothstep(.22,.81,.35*noise(st*5.8)+.65*patchiness);
   vec3 incident=vec3(1.55,1.47,1.16)*(.33+.98*light)*occ*(.12+1.34*shaft);
   if(kind==0)incident*=.58;
-  if(kind==17||kind==21||kind==16)incident=min(incident*.47,vec3(1.21));
+  if(kind==17||kind==21||kind==16||kind==23)incident=min(incident*.47,vec3(1.21));
   if(kind==15||kind==20||kind==22)incident=min(incident,vec3(kind==22?.98:2.84));
   if(kind>=12&&kind<=14)incident+=vec3(.59,.49,.35)*sat(dot(n,normalize(vec3(-.36,.71,.83))));
   if(kind==2)incident+=vec3(.73,.42,.19)*(.51+light*.46);
   if(kind==3)incident*=.76;
-  float h=pow(sat(dot(n,normalize(v+l))),gloss);
-  vec3 radiance=base*(skylight*ao+direct*incident)+spec*(incident*h+vec3(.18,.71,.81)*fres*(.68+n.y*.45));
+  float ndh=sat(dot(n,normalize(v+l)));
+  float h=swimmer||kind==23?filteredHighlight(ndh,gloss,variance):pow(ndh,gloss);
+  // Limit only the reflected component of concentrated caustic light.
+  // Diffuse illumination retains the same underwater pattern and colour.
+  vec3 specLight=swimmer?min(incident,vec3(2.3,2.2,1.9)):incident;
+  vec3 rimLight=vec3(.18,.71,.81)*fres*(.68+n.y*.45);
+  if(swimmer){
+    float grazing=1.-smoothstep(.04,.85,sat(dot(v,n)));
+    rimLight=mix(vec3(.045,.135,.19),base*.28,.48)*grazing/(1.+4.*variance);
+  }else if(kind==23)rimLight*=.1;
+  vec3 radiance=base*(skylight*ao+direct*incident)+spec*(specLight*h+rimLight);
   if(kind>=3&&kind<=5){
     vec3 bounce=vec3(.26,.65,.67)*max(0.,dot(n,normalize(vec3(-.82,-.52,.21))));
-    radiance+=vec3(.061,.29,.38)*fres+base*(vec3(.081,.21,.28)+bounce*(.44+.32*light));
+    radiance+=mix(vec3(.022,.08,.105),base*.15,.35)*fres/(1.+3.*variance)+base*(vec3(.081,.21,.28)+bounce*(.44+.32*light));
     if(kind==3)radiance+=vec3(.007,.033,.067)*max(0.,n.y)*(.61+light*.35);
     vec3 rim=normalize(vec3(-.25,1.,-.4));
-    radiance+=vec3(.18,.52,.61)*pow(sat(dot(normalize(v+rim),n)),26.)*(.24+.27*light);
+    radiance+=vec3(.12,.29,.35)*filteredHighlight(dot(normalize(v+rim),n),19.,variance)*(.24+.14*min(light,2.));
     if(kind==3){
       float edge=pow(sat(abs(L.x)/2.86),1.3);
       float pulse=.5+.5*cos(3.4*t-4.*abs(L.x)-L.z*1.8);
-      emission+=edge*vec3(.046,.72,1.)*spot(L.xz*7.1)*(.29+pulse);
+      float detail=1.-smoothstep(.03,.16,length(fwidth(L.xz*7.1)));
+      emission+=edge*vec3(.046,.48,.69)*spot(L.xz*7.1)*(.29+pulse)*detail;
     }
   }
   if(kind==15||kind==20||kind==16){
@@ -410,7 +438,9 @@ void main(){
     radiance+=vec3(.22,.48,.52)*pow(sat(dot(n,normalize(rim+v))),kind==16?111.:37.)*(.59+.29*light);
     radiance+=vec3(.021,.068,.083)*fres;
   }
-  if(kind==7)radiance+=vec3(.76,.99,1.)*spec*pow(sat(dot(reflect(-v,n),normalize(vec3(-.17,.25,-.7)))),8.);
+  // Broad blue-silver reflection on the flanks. Derivative filtering
+  // suppresses highlights on tiny fins without removing the body sheen.
+  if(kind==7)radiance+=vec3(.49,.75,.84)*spec*filteredHighlight(dot(reflect(-v,n),normalize(vec3(-.17,.25,-.7))),5.,variance*4.);
   vec3 result=radiance+emission;
   color=vec4(any(isnan(result))?vec3(.02,.09,.12):clamp(result,0.,12.),1.);
 }`;

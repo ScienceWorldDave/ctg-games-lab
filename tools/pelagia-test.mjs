@@ -250,7 +250,31 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
 
 {
   const {treasureSite,treasurePose,impact,shut,returnAt,resetAt}=await import('../dist/pelagia-treasure.js');
-  const {armSteps}=await import('../dist/pelagia-wildlife.js');
+  const {armSteps,flounder}=await import('../dist/pelagia-wildlife.js');
+  // The eyes use their own material, each a single matching cornea/iris
+  // surface. Never paint a bright fixed highlight or share octopus eyes.
+  const fish=flounder(),previewFish=flounder(true),eyes=[[],[]];
+  assert.deepEqual(fish.indices,previewFish.indices);
+  for(let i=0;i<fish.vertices.length;i+=10){
+    const [x,y,z,nx,ny,nz,r,g,b,m]=fish.vertices.subarray(i,i+10);
+    if(m!==23)continue;
+    assert.deepEqual(fish.vertices.subarray(i,i+10),previewFish.vertices.subarray(i,i+10));
+    assert(z<-.40&&y>0&&Math.abs(x)<.07+.031);
+    assert(Math.max(r,g,b)<.8&&ny>0&&Math.abs(Math.hypot(nx,ny,nz)-1)<.001);
+    eyes[+(x>-.02)].push([x,y,z,r,g,b]);
+  }
+  for(const eye of eyes){
+    assert(eye.length>500,'Two distinct eyes with radial iris detail');
+    for(const axis of [0,2]){
+      const p=eye.map(v=>v[axis]),width=Math.max(...p)-Math.min(...p);
+      assert(width>.044&&width<.072,'Keep the corneas small relative to the fish');
+    }
+    const heights=eye.map(v=>v[1]);
+    assert(Math.max(...heights)-Math.min(...heights)<.031,'Keep the cornea shallow');
+    assert(eye.some(v=>v[3]<.07)&&eye.some(v=>v[3]>.38),'Iris surrounds a dark pupil');
+  }
+  assert(!fish.vertices.some((x,i)=>i%10===9&&x===16));
+  console.log('Flounder proportions, iris pigment and matching renderer geometry passed');
   const {cofferRig}=await import('../dist/pelagia-coffer.js');
   const {frames,project,offAxis}=await import('../dist/spatial.js');
   const site=treasureSite(room),eye=[cx,1.54,cz];
@@ -361,7 +385,7 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
     const seen=new Map();
     for(let i=0;i<vertices.length;i+=10){
       const m=vertices[i+9];
-      if(![15,17,20,21,22].includes(m))continue;
+      if(![15,17,20,21,22,23].includes(m))continue;
       for(let k=0;k<3;k++)assert.equal(software.vertices[i+k],vertices[i+k]);
       if(!seen.has(m))seen.set(m,[]);
       const j=i/10*3;
@@ -390,7 +414,7 @@ console.log('Ray heading, pitch, banking and visitor dive transitions passed');
     assert(displacement>.022&&displacement<.18,'Both eyes and both front arms must adjust subtly');
   }
   console.log('Tilted head, settling arms and coiled reach passed');
-  assert.deepEqual([...materials.keys()].sort(),[15,17,20,21,22]);
+  assert.deepEqual([...materials.keys()].sort(),[15,17,20,21,22,23]);
   console.log('Animal skin coordinates, arm contact, bubbles and software/gallery geometry passed');
   console.log('Floor trigger, chest on Wall 2, complete reveal, reburial, rearming and live poses passed');
 }

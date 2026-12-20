@@ -231,18 +231,35 @@ export function flounder(preview=false){
       return [c-l+offset+.028*(1-t)**2,z];
     },.006,color);
   }
-  // Both eyes face up, staggered along a single bony ridge. Flesh flows
-  // from the body into each socket, with only the lens above the rim.
-  for(const [x,z,dir] of [[-.065,-.493,-1],[.021,-.452,1]]){
-    const h=back(x,z);
-    g.grid(28,12,17,(u,v,p)=>shade(sandfish(u,v,p),.83+.19*sin(v*14)),(u,v)=>{
-      const [r,d]=section([[.084,-.024],[.065,.003],[.045,.032],[.039,.042],[.032,.04]],v);
-      const a=u*tau,dx=r*cos(a),dz=1.16*r*sin(a);
-      return [x+dx,back(x+dx,z+dz)*(1-v)+h*v+d+.009*v*cos(a)*dir,z+dz];
+  // Staggered orbits embedded in the asymmetric head ridge. Each cornea
+  // is a single shallow cap with a coloured iris and dark pupil. The
+  // highlight is provided by water lighting, never a painted white bead.
+  for(const [x,z,r,dir] of [[-.069,-.499,.027,-1],[.029,-.443,.030,1]]){
+    const h=back(x,z),tilt=dir*.29,fore=-.22;
+    const point=(u,v,d)=>{
+      const a=u*tau,dx=r*v*cos(a),dz=r*1.08*v*sin(a);
+      return [x+dx+tilt*d,h+.021+d-tilt*dx-fore*dz,z+dz+fore*d];
+    };
+    // Irregular, scaled skin slopes from the body into the orbital rim.
+    // At the inner edge it meets the cornea exactly.
+    g.grid(48,16,17,(u,v,p)=>shade(sandfish(u,v,p),.98-.32*v**6),(u,v)=>{
+      const [radius,lift]=section([[2.35,-.009],[1.83,.002],[1.42,.021],[1.17,.026],[1,.021]],v);
+      const a=tau*u,rr=radius+.15*sin(3*a+dir)*sin(PI*v);
+      const q=point(u,rr,0),blend=v*v*(3-2*v);
+      q[1]=(back(q[0],q[2])+lift)*(1-blend)+point(u,rr,lift-.021)[1]*blend;
+      return q;
     },-1);
-    g.oval([x,h+.036,z],[.035,.023,.039],16,(u,v)=>blend(ink,[.687,.529,.242],clamp((v-.49)*6)*(.84+.16*cos(tau*u*11))),24);
-    g.oval([x+.004*dir,h+.056,z-.003],[.021,.008,.025],16,ink,16);
-    g.oval([x-.006,h+.063,z-.009],[.004,.002,.004],16,[.91,.98,1],8);
+    // Fine radial iris fibres fade into a darker, narrow limbal ring.
+    // The round black pupil and outer ring share the smooth convex surface.
+    g.grid(64,24,23,(u,v)=>{
+      const a=u*tau;
+      const grain=.81+.13*sin(23*a+v*8+1.8*sin(7*a))+.08*cos(37*a-v*11);
+      const cloud=.5+.5*sin(5*a+v*7+sin(11*a));
+      const iris=shade(blend([.32,.29,.155],[.61,.50,.285],cloud),grain);
+      const pupil=.53+.018*sin(3*a+dir);
+      const ring=clamp((v-pupil)*45)*clamp((1-v)*14);
+      return blend([.055,.057,.043],iris,ring);
+    },(u,v)=>point(u,v,.013*(1-v*v)**.78),1);
   }
   return g.finish();
 }

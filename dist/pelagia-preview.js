@@ -118,7 +118,7 @@ export function reefPreview(canvas,room,controls){
       const m=v[i+9],lit=max(0,v[i+4]-.33*v[i+3]+.42*v[i+5]);
       const fish=m===17||m===21;
       const k=fish?pose.fish.buried*max(.17,min(.91,1.03-5.43*rest[i/10*3+1])):0;
-      let shade=m===18||m===16?1:m===13?.86+.35*lit:.62+.43*lit;
+      let shade=m===18||m===16?1:m===23?.84+.16*lit:m===13?.86+.35*lit:.62+.43*lit;
       let shine=0,flush=0;
       if(fish||m===15||m===20||m===22){
         const n=i/10*3,x=rest[n],y=rest[n+1],z=rest[n+2];

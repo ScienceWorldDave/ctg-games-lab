@@ -420,7 +420,7 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
   const lengths=[],motion=new Map();
   const distance=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]));
   function checkDen(v,rest,state){
-    const eyes=[[],[]],tips=[],rings=new Map();
+    const eyes=[[],[]],tips=[],rings=new Map(),cups=[];
     const C=Math.cos(site.yaw),S=Math.sin(site.yaw),[ax,ay,az]=site.anchor;
     const b=Math.cos(state.lid),d=Math.sin(state.lid),extended=new Set();
     let arm=-1,inner=Infinity,over=Infinity,outer=Infinity;
@@ -444,6 +444,7 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
           rings.get(station).push([x,y,z]);
         }
       }
+      if(arm===3&&m===20)cups.push([rest[i/10*3+1],z]);
       if(y>1.8)extended.add(arm);
       if(y>1.15&&(arm<0||state.reach===0||state.age>=6.4))
         assert(Math.hypot((y-1.15)/.72,z/.78)<1,'Folded animal must fit under the closed lid');
@@ -463,6 +464,19 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
     motion.set(state.age,[left,right,tips[0],tips[1]]);
     const line=Array.from(rings.values(),row=>centre(row.slice(0,-1)));
     assert.equal(line.length,armSteps+1);
+    if(state.age>=3.3&&state.age<5.65){
+      // Local +Z faces the gallery. Measure real sucker vertices against
+      // the interpolated spine, independent of the camera or mesh roll.
+      const stations=[...rings.keys()];
+      let facing=0,samples=0;
+      for(const [station,z] of cups){
+        const u=(station-stations[0])/(stations.at(-1)-stations[0]);
+        if(u<.32||u>.5)continue;
+        const t=u*armSteps,j=Math.floor(t),depth=line[j][2]+(line[j+1][2]-line[j][2])*(t-j);
+        facing+=z-depth;samples++;
+      }
+      assert(facing/samples>.056,'Present the broad sucker rows to the room through the pull');
+    }
     let length=0;
     for(let i=1;i<line.length;i++){
       const spacing=distance(line[i-1],line[i]);
@@ -479,6 +493,7 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
       assert.equal(extended.size,1);
       assert(Math.max(inner,over,outer)<.02,'Suckers must wrap all three faces of the moving lip');
     }
+    return line;
   }
   for(const age of [-1,0,1.35,impact,impact+.01,2.08,2.4,3.35,3.7,4.32,4.51,4.82,5.14,5.6,5.75,5.89,5.95,6.07,6.14,6.21,6.25,6.32,6.45,6.58,shut-.01,shut,12,16]){
     const snapshot={time:age+18,tide:{treasure:{age}}};
@@ -517,6 +532,27 @@ console.log('Recovery clock passed at 4, 15, 30, 60 and 120 Hz');
     const saved=vertices.slice();
     assert.deepEqual(build(JSON.parse(JSON.stringify(snapshot))).vertices,saved);
   }
+  // Sample between the key poses. A stopped curl followed by a whip
+  // can still have plausible endpoints and exactly the right arm length.
+  let previous,tipVelocity;
+  const verticalTravel=[0,0,0,0];
+  for(let i=0;i<=88;i++){
+    const age=2.2+i/20;
+    const batch=build({time:age+18,tide:{treasure:{age}}});
+    const line=checkDen(batch.vertices,batch.rest,batch.pose);
+    const top=Math.max(...line.map(p=>p[1])),tip=line.at(-1),resting=motion.get(age);
+    if(previous){
+      if(age>=3.4&&age<=4.4)assert(top-previous.top>.015,'The leading bend should keep rising');
+      if(age>=3.3&&age<=4.95){
+        const velocity=tip.map((x,k)=>(x-previous.tip[k])*20);
+        if(tipVelocity)assert(distance(velocity,tipVelocity)<1.2,'Unfurl without snapping the tip');
+        tipVelocity=velocity;
+      }
+      resting.forEach((p,j)=>verticalTravel[j]+=Math.abs(p[1]-previous.resting[j][1]));
+    }
+    previous={top,tip,resting};
+  }
+  assert(verticalTravel.every(d=>d<.055),'Head and resting arms should slide without bobbing');
   assert(Math.max(...lengths)/Math.min(...lengths)<1.07,'Roll up the reach without stretching the mesh');
   for(const [i,point] of motion.get(2.4).entries()){
     const displacement=distance(point,motion.get(3.7)[i]);

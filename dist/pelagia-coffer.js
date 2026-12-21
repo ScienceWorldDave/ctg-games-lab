@@ -129,12 +129,6 @@ const folded=[
     [.824,1.174,-.287],[1.023,1.225,-.258],[1.105,1.372,-.17],[1.013,1.478,-.179],
     [.888,1.483,-.236],[.788,1.387,-.291],[.854,1.32,-.294]]
 ];
-const lifting=[
-  [.19,.947,.035],[.447,1.035,.055],[.701,1.223,.087],[.919,1.395,.082],
-  [1.047,1.642,.027],[1.06,1.903,-.152],[.944,2.113,-.274],[.759,2.151,-.32],
-  [.569,2.01,-.297],[.533,1.791,-.197],[.641,1.632,-.073],[.839,1.611,-.02],
-  [.956,1.755,-.063],[.908,1.923,-.136],[.813,1.951,-.186]
-];
 const distance=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);
 const ease=t=>{const f=clamp(t);return f*f*(3-2*f);};
 
@@ -172,7 +166,7 @@ function spine(knots,n=steps){
   result.push(curve[end]);
   return result;
 }
-const coils=folded.map(knots=>spine(knots)),raised=spine(lifting);
+const coils=folded.map(knots=>spine(knots));
 const active=5;
 // Express the hook in the rotating lid's coordinates. Feed the tip
 // along the underside, around both corners of the rail, onto the wood.
@@ -219,7 +213,7 @@ const tucked=coils[active].map(([x,y,z],i)=>{
   const u=ease(i/steps);
   return [x+.052*u,y-.059*u,z+.089*u];
 });
-function reachingArm({lid,lift,extend,retract,grip,age}){
+function reachingArm({lid,lift,retract,grip,age}){
   const rest=coils[active];
   // The flounder pushes the outside of the coil back into the den.
   // Let that loop roll forward again, just before it starts unwinding.
@@ -231,25 +225,29 @@ function reachingArm({lid,lift,extend,retract,grip,age}){
     });
   }
   if(retract===1)return tucked;
-  const rising=sweep(rest,raised,lift,.39);
-  if(!extend)return rising;
+  if(!lift)return rest;
   const guide=lid<1.09?.95+.14*clamp((lid-.81)/.28)**2:lid;
   const c=cos(guide),s=sin(guide);
   const distal=fingertip.map(([x,y,z],i)=>{
     const u=i/(steps-gripStart);
-    const a=(1-grip)*1.66*ease((u-.336)/.239);
-    const across=-(x-.644)*.738+(z-1.575)*.675,h=y+.102;
+    const a=(1-grip)*1.52*ease((u-.283)/.448);
+    const across=-(x-.644)*.663+(z-1.575)*.74865,h=y+.102;
     const shift=across*(cos(a)-1)+h*sin(a);
-    x-=.738*shift;
+    x-=.663*shift;
     y+=h*(cos(a)-1)-across*sin(a);
-    z+=.675*shift;
+    z+=.74865*shift;
     y-=(1-grip)*.123*ease(u/.52);
     z+=(1-grip)*.021*ease(u/.52);
     return [x,1.15+z*s+y*c,-.76+z*c-y*s];
   });
-  const base=distal[0],slack=Math.sqrt(clamp((1.81-guide)*1.13)),d=2.43;
-  const a=[1.03,.999-.59*slack,.182-.94*slack];
+  const base=distal[0],fold=clamp((1.81-guide)*1.13);
+  const slack=fold/Math.sqrt(.033+.967*fold),d=2.43;
+  // Keep feeding the shoulder towards the lid while the tip rolls
+  // over the edge. Leave the contact coordinates fixed to the wood.
+  const bow=1-ease((age-3.73)/1.41);
+  const a=[1.03+.076*bow,.999-.59*slack,.182-.94*slack+.155*bow];
   const b=[base[0]+.104*d,base[1]-(.135*c+.156*s)*d,base[2]-(.156*c-.135*s)*d];
+  b[2]+=.10*bow;
   const arc=Array.from({length:17},(_,i)=>{
     const t=i/16,r=1-t;
     return base.map((m,k)=>rest[0][k]*r**3+3*r*t*(r*a[k]+t*b[k])+m*t**3);
@@ -267,31 +265,31 @@ function reachingArm({lid,lift,extend,retract,grip,age}){
         rest[0][2]+z*cos(yaw)-x*sin(yaw)];
     });
   }
-  return sweep(rising,extended,extend,.148,-.46);
+  // A single travelling bend. Each ring starts straightening a little
+  // later than its neighbour, leaving the last coil free to find the lip.
+  return sweep(rest,extended,lift,.49,-.46);
 }
-// Parallel transport the cross-sections from the contact region in
-// both directions. Roll the oral side towards the centre of the curl.
-// The proximal arm thins during extension and fills out on shortening.
+// Carry the cross sections along the spine. On the reaching arm the
+// broad part of the curl presents the two sucker rows towards the room.
+// Only the last third rolls over to take purchase on the moving rim.
 function frames(points,index,pose){
-  const result=[],moving=index===active,anchor=moving?Math.round(.775*steps):0;
-  // The plane of the curl changes as the tip comes off the lip.
-  // Lead the twist into the bend so the reference vector stays clear
-  // of the tangent on the outward pass and the tighter return path.
-  const returning=moving&&pose.age>5.4;
-  const turn=moving?PI*.5*(returning?ease((6.45-pose.age)/.81):ease((pose.age-3.75)/1.084)):0;
-  const bank=sin(2*turn);
+  const result=[],moving=index===active,anchor=moving?Math.round(.36*steps):0;
   const roll=[-.78,.44,-1.8,2.7,1.9,0,-.4,1.2][index];
   let length=0;
   if(moving)for(let i=1;i<=steps/2;i++)length+=distance(points[i],points[i-1]);
   const girth=moving?Math.sqrt(1.327/length):.89;
   for(const dir of [1,-1]){
     if(dir<0&&!anchor)break;
-    let nx=-sin(turn)+(returning?-.5:.75)*bank,ny=(returning?1:.25)*bank;
-    let nz=moving?cos(turn):index%2?1:-1;
+    let nx=0,ny=0,nz=index%2?1:-1;
     for(let i=anchor;i>=0&&i<=steps;i+=dir){
       const p=points[Math.max(0,i-1)],q=points[Math.min(steps,i+1)];
       let x=q[0]-p[0],y=q[1]-p[1],z=q[2]-p[2];
       const k=1/(Math.hypot(x,y,z)||1);x*=k;y*=k;z*=k;
+      if(moving&&i===anchor){
+        // Tangent crossed with a fixed direction in chest space. No
+        // camera tracking or change of orientation between projections.
+        nx=y-.16*z;ny=-.10*z-x;nz=.16*x+.10*y;
+      }
       const dot=nx*x+ny*y+nz*z;
       nx-=x*dot;ny-=y*dot;nz-=z*dot;
       const scale=1/(Math.hypot(nx,ny,nz)||1);nx*=scale;ny*=scale;nz*=scale;
@@ -301,31 +299,50 @@ function frames(points,index,pose){
       result[i]=[nx*r-a*s,ny*r-b*s,nz*r-c*s,x,y,z,a*r+nx*s,b*r+ny*s,c*r+nz*s,...points[i],w];
     }
   }
+  if(moving){
+    // Match the material orientation to the rail at the contact ring.
+    // Stay on the same winding as the hinge turns past a half twist.
+    const seat=result[Math.round(.775*steps)];
+    const contact=Math.atan2(seat[6],-seat[0]);
+    const aligned=contact<0?contact+tau:contact;
+    const {age,lift,retract}=pose;
+    const wrap=ease((age-4.21)/.42)*(1-ease((age-5.9)/.49));
+    const turn=mix(2.73*ease((lift-.32)/.68)*(1-ease(retract)),aligned,wrap);
+    for(let i=0;i<=steps;i++){
+      const row=result[i],u=i/steps;
+      const angle=turn*ease((u-.5)/.248)-.35*(1-ease(u/.39));
+      const r=cos(angle),s=sin(angle);
+      for(let j=0;j<3;j++){
+        const n=row[j],oral=row[j+6];
+        row[j]=n*r-oral*s;row[j+6]=oral*r+n*s;
+      }
+    }
+  }
   return result;
 }
-// Each resting arm presses, slides and then settles at a different time.
-// Displace its spine before constructing the shared webbing and sucker rows.
+// The folded arms take up slack against the lining at different times.
+// Lead with the web and let the motion pass along each resting curl.
 function adjust(points,index,pose){
   const {age,head}=pose;
-  const side=index%2?1:-1,delay=[2.01,2.54,2.15,3.83,3.24,2.3,3.51,4.21][index];
-  const amount=[1,.92,.52,.58,.35,.61,.32,.74][index];
+  const side=index%2?1:-1,delay=[1.78,2.09,2.42,3.08,2.72,0,3.69,3.28][index];
+  const amount=[1,.92,.56,.58,.35,0,.32,.71][index];
   return points.map(([x,y,z],j)=>{
-    const u=j/steps,clock=age-delay-.41*u;
-    const slide=ease(clock/.68)-.68*ease((clock-1.27)/.92);
-    const brace=ease((age-4.79-.57*u)/.87)-ease((age-5.79-.26*u)/.55);
-    const wave=pose.time*2.73+index*1.93-3.74*u;
-    const root=1-ease(u/.37);
-    const k=amount*ease(u/.65),tip=sin(u*5.45-.7);
-    // The two arms on the lip roll in opposite directions, then relax.
+    const u=j/steps,clock=age-delay-(.58+.13*index)*u;
+    const slide=ease(clock/(1.96+.16*index));
+    const brace=ease((age-4.18-.72*u-.09*index)/1.61);
+    const root=1-ease(u/.37),k=amount*ease(u/.65);
+    const curl=sin(u*5.45-.7);
+    // Roll the tips along the lip in opposite directions while the
+    // middle of each arm slides underneath, then lean into the pull.
     if(index<2&&u>.46){
-      const turn=side*ease((u-.46)/.44)*(.37*slide-.24*brace+.084*sin(wave));
+      const turn=side*ease((u-.46)/.44)*(.34*slide-.15*brace);
       const cx=index?1.042:-.873,cy=index?1.16:1.317;
       const a=x-cx,b=y-cy;
       x=cx+a*cos(turn)-b*sin(turn);y=cy+b*cos(turn)+a*sin(turn);
     }
-    return [x+root*head.slide*.52+side*k*(.079*tip*slide-.061*brace+.017*cos(wave)),
-      y+root*head.dip+k*(.059*slide*sin(4.18*u)+.037*brace+.014*sin(wave)),
-      z+root*head.draw*.45+k*(.039*slide*cos(4.36*u)-.026*brace+.012*sin(wave+.89))];
+    return [x+root*head.slide*.52+side*k*(.089*curl*slide-.032*brace),
+      y+root*head.dip+k*(.019*slide*sin(4.18*u)+.012*brace),
+      z+root*head.draw*.45+k*(.056*slide*cos(4.36*u)-.031*brace)];
   });
 }
 function foldedArms(pose){

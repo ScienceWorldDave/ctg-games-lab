@@ -61,28 +61,23 @@ export function treasurePose(site,age,time){
   const lid=1.81*beat(impact,impact+.49)*(1-fall*fall*(1.86-.86*fall))
     +.113*sin(10.4*(lidAge-.49))*Math.exp(-3.73*Math.max(0,lidAge-.49))
       *beat(impact+.35,impact+.51)*(1-beat(2.88,3.5));
-  // Overlap the two parts of the reach. The tip is still curled as
-  // the proximal bend starts to travel up and over the rim.
-  const lift=clamp((age-3.04)/1.095),extend=clamp((age-3.695)/.874);
+  // One continuous unfurl, feeding the tip into the grip as the bend
+  // reaches it. The proximal arm is already loaded when the lid moves.
+  const lift=clamp((age-3.04)/1.61);
   const retract=clamp((age-5.868)/.692);
-  const reach=beat(3.04,4.628)*(1-ease(retract));
+  const reach=ease(lift)*(1-ease(retract));
   const grip=beat(4.446,5.021)*(1-beat(5.65,5.998));
   const load=beat(5.04,5.63)*(1-beat(5.97,6.32));
-  // Only the mantle wall expands on ventilation. Light reaching the
-  // den briefly narrows the eyes and brings up the red pigmentation.
-  const phase=3.17*time+.31*sin(time*1.24);
-  const breath=.029*sin(phase)+.007*sin(phase*2+.6);
-  // Ease off the front of the chest, look towards the moving arm and
-  // brace against the pull. Retain a small offset after settling.
-  const shift=beat(2.11,2.96)-.69*beat(4.83,5.92)-.31*beat(6.04,6.54);
-  const look=beat(2.58,3.82)-beat(5.47,6.35);
-  const settle=beat(1.81,2.33)-beat(2.33,2.96);
+  // Ventilation stays in the mantle wall. The face and eyes slide over
+  // the web together, then settle to one side as the arm takes the load.
+  const breath=.017*sin(time*1.19+.23*sin(time*.57));
+  const shift=beat(1.87,4.29),look=beat(2.46,4.94),brace=beat(4.48,6.35);
   const head={
-    slide:.055*shift+.019*look-.028*load+.009*sin(phase-.8),
-    dip:-.024*settle+.016*look-.022*load+.36*breath,
-    draw:-.035*settle-.033*look+.023*load+.01*sin(phase+.62),
-    roll:-.063*shift+.041*load+.015*sin(phase-.41),
-    yaw:.154*look-.038*settle+.018*sin(phase-.97)
+    slide:.074*shift+.014*look-.067*brace,
+    dip:-.013*shift+.008*look-.006*brace,
+    draw:-.044*shift-.027*look+.042*brace,
+    roll:-.056*shift+.031*brace,
+    yaw:.143*look-.081*brace
   };
   const aperture=1-.23*beat(2.04,2.47)*(1-beat(2.66,3.84))-.082*load;
   const flush=.67*beat(2.06,2.84)*(1-beat(4.72,6.29));
@@ -120,6 +115,6 @@ export function treasurePose(site,age,time){
   const kick=beat(land-.1,land+.35)*(1-beat(land+.92,resetAt));
   p[1]+=.079*(1-buried)+kick*.034*sin(age*24);
   const roll=fleeing?-.82*beat(.52,1.37)-.71*beat(1.605,1.921):returning?.56*(1-beat(13.7,15.5)):0;
-  return {lid,lift,extend,retract,reach,grip,load,head,aperture,breath,flush,age,time,fish:{p,yaw,pitch,roll,buried,kick,visible:age<dartEnd||returning,
+  return {lid,lift,retract,reach,grip,load,head,aperture,breath,flush,age,time,fish:{p,yaw,pitch,roll,buried,kick,visible:age<dartEnd||returning,
     power:swim?(returning?.46*(1-beat(15.39,land))+kick:.96*beat(0,.108)):0}};
 }

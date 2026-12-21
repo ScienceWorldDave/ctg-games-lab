@@ -86,7 +86,7 @@ if ($LASTEXITCODE -eq 0) { node tools/install-gallery.mjs }
 ```
 
 1. Run `Start.cmd` in the installation folder. Refresh the operator browser and Web Render TOP. Keep the Web Render TOP at `http://127.0.0.1:8080/gallery.html`, 7420 × 2400. Leave the installation layout, crop TOPs and wall component in place.
-2. Open [Live](http://127.0.0.1:8080/operator.html), select **Pelagia** and configure tracking and OSC below. The atlas starts at native resolution. Live reports completed atlas frames per second. Turning off **Native projection resolution** halves each internal dimension while preserving the atlas and all crops.
+2. Open [Live](http://127.0.0.1:8080/operator.html), select **Pelagia** and configure tracking and OSC below. The atlas starts at native resolution. Live reports the rate of atlas GPU fence completions observed by the browser. Turning off **Native projection resolution** halves each internal dimension while preserving the atlas and all crops.
 3. Stand over the pearl at the common 1.54 m eye height. Check that the shell brightens underfoot. A slow walk attracts individual fish. Run, then slow down for five seconds before they return. Look for continuous silhouettes, lighting and shadows between the walls and the floor. In Live, drag on the floor plan to add one temporary visitor alongside real tracks. With two nearby stationary people the schools turn turquoise, then a manta banks down from a wall and passes beneath their shared position. The floor outside the playable quadrilateral stays black.
 4. To check projection without a tracker, temporarily use `http://127.0.0.1:8080/gallery.html?game=pelagia&demo=2` in the same TOP. This drives the full atlas from two simulated visitors and bypasses Live. Restore the normal URL to return to operator control. The simulator tab alone never projects its simulated visitors.
 5. In World view, toggle **Guides** and check the labelled gallery, projection eye and dashed sight lines. The overlay stays local to the operator. At the default simulator speed the first visitor startles the flounder after about 15 seconds. For manual testing, face Wall 2 from the pearl and walk 2.43 m left and 1.18 m forward. The trigger radius is 0.85 m. Watch the fish cross to the chest on Wall 2. After it returns to the sand, move more than 1.28 m away before the next approach.
@@ -123,22 +123,44 @@ Timecode is ignored. Motion timing uses local packet arrival.
 
 ### Performance
 
-Expand **Performance** on the Live operator. Let the projection run for a few
-seconds, then **Copy diagnostics** or take a screenshot. It shows one-second
-average and peak measurements for CPU simulation (including collision avoidance),
-render submission, GPU passes, atlas completion, and the operator preview.
-Pelagia now runs 5 reef schools and 9 background schools (1,014 fish). Most background swimmers follow reserved slots on three separated circuits; the background detour counter reports swimmers temporarily using individual avoidance.
-For a 60 Hz output the budget is 16.67 ms. CPU rows are nested; GPU readings are
-sampled, asynchronous and may be unavailable on some embedded browsers.
-The observed fence duration includes callback scheduling and is not a pure
-GPU execution time. GPU-busy skips show callbacks that could not submit a new
-atlas. TouchDesigner TOP texture transfer and its own GPU work must be measured
-in TouchDesigner.
+The acceptance test is a sustained 60 unique atlas images per second in
+TouchDesigner with visitors active. Keep the independent frame-difference
+counter running. The Live panel counts GPU fences observed by the browser.
+A completed fence cannot tell whether the TOP received that frame.
 
-Use the preview pause checkbox to isolate the operator's 3D drawing without
-interrupting the projection. Capture both readings. Keep the atlas resolution,
-MSAA and fish population unchanged for the baseline. The existing global Pause
-button can separately isolate simulation while leaving the renderer running.
+1. Use `http://127.0.0.1:8080/gallery.html?perf=1` in the existing Web Render TOP. Select Pelagia in Live after changing the URL. Keep 7420 × 2400, native projection resolution, MSAA and tracking unchanged. Let textures and shaders warm up.
+2. Run for at least 70 seconds with multiple people walking, chasing schools and triggering the chest. This covers a full 63-second manta circuit. Record the unique TOP FPS and use **Live → Performance → Copy diagnostics** before changing the URL. The copy includes recent per-second measurements.
+3. For a one-frame queue comparison, repeat with `http://127.0.0.1:8080/gallery.html?perf=1&queue=1` and reselect Pelagia. This changes the queue limit alone. The default allows up to two unfinished submissions for Pelagia. A second submission can cost latency under sustained GPU load. Other games retain the original limit of one.
+4. To isolate a disconnect, keep the same URL loaded, stop the CTG server for 20 seconds and restart it. Leave the TOP running throughout. Reopen Live if needed and copy diagnostics after reconnection. Compare the offline rows with connected rows without visitors, since disconnecting also clears tracking. A page reload, game switch or URL change starts a fresh history.
+5. Restore `http://127.0.0.1:8080/gallery.html` for the final unique-frame measurement with detailed instrumentation off. Confirm the game and native setting in Live.
+
+The projection page keeps the last 120 one-second samples in memory with
+`perf=1`. The page console function `window.ctgPerformance()` returns the
+full JSON history even while disconnected. For a standalone visual readout,
+use `?perf=hud` and capture the TOP directly. The HUD changes pixels and
+can bias frame differencing. Use the clean `?perf=1` URL for comparisons.
+
+| Reading | Interpretation |
+| --- | --- |
+| 60 callbacks/s, 30 submissions/s and frequent queue-full skips | The browser is running the game loop but withholding draws. Compare the two queue settings. |
+| About 30 callbacks/s with few skips | Check callback CPU work, visibility and scheduling. Low callback cost alone does not rule out GPU backpressure or browser throttling. |
+| 60 submissions and fence completions/s with only 30 unique TOP images/s | Investigate presentation and texture delivery between the embedded browser and TouchDesigner. |
+| CPU work or sampled GPU work regularly over 16.67 ms | Investigate the expensive phases on that processor. Aim for under 13 ms on each where possible. |
+
+CPU and GPU work can overlap. The CPU callback includes simulation, relay
+and any rendering submitted that callback. CPU child rows overlap their
+parents. GPU wall and floor rows describe the same work as the all-view
+breakdown by pass. GPU query results arrive asynchronously. A dash means
+unavailable data. A one-second GPU p95 may represent only a few samples.
+Fence duration includes the wait until a callback observes completion.
+Pending at poll counts callbacks where at least one prior fence remained
+unfinished. Only a full queue forces a skip. Pausing the operator preview
+leaves the atlas and tracking active.
+
+Pelagia keeps 150 shallow and 864 background fish. Shallow leaders steer
+around predicted manta passes and the background lanes are timed to the
+manta circuit. Individual fish may overlap during visitor interactions.
+Per-view instance counts exclude the shared full-school shadow pass.
 
 ### OSC out
 

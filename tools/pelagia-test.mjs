@@ -6,32 +6,11 @@ import {orbitCamera} from '../dist/render.js';
 import {schools,floorOrientation,nearCount,deepCount} from '../dist/pelagia-school.js';
 import {waterAudio} from '../dist/pelagia-audio.js';
 import {manta,pilchard,scallop} from '../dist/pelagia-mesh.js';
-import {body,fishGap,rayGap,traffic} from '../dist/pelagia-avoidance.js';
 const room=parseGallery(fs.readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
 const a=createPlayer([4.2,3.7],0),b=createPlayer([5.5,4.1],1);
 function advance(game,duration,players){
   const n=Math.ceil(duration*60);
   for(let i=0;i<n;i++)game.tick(duration/n,players);
-}
-// A same-depth crossing is unsafe even before the capsules overlap.
-// Parallel fish can remain close, and two vertically separated paths do
-// not trigger a false solid-sphere collision.
-{
-  const animal=(x,y,z,yaw,vx,vz)=>({wx:x,wy:y,wz:z,yaw,pitch:0,size:.3,vx,vy:0,vz,
-    avoidX:0,avoidY:0,avoidZ:0});
-  const distant={pose:()=>({p:[100,100,100],yaw:0,pitch:0,bank:0,phase:0,lift:1,size:1})};
-  const a=animal(-.48,0,0,Math.PI/2,1,0),b=animal(0,0,-.48,Math.PI,0,1);
-  const avoid=traffic([a,b],distant);
-  avoid.prepare(0,1/30);
-  assert(fishGap(a,b)>.25);
-  assert(Math.hypot(a.avoidX,a.avoidY,a.avoidZ)>.015);
-  b.wy=.8; a.avoidX=a.avoidY=a.avoidZ=0;b.avoidX=b.avoidY=b.avoidZ=0;
-  avoid.prepare(1/15,1/30);
-  assert.equal(Math.hypot(a.avoidX,a.avoidY,a.avoidZ),0);
-  // Physically overlapped capsules separate without changing headings.
-  b.wy=0;b.wx=-.42;b.wz=0;b.yaw=a.yaw;body(a);body(b);
-  const before=fishGap(a,b);avoid.separate(0,1/60,5);
-  assert(fishGap(a,b)>before&&a.yaw===b.yaw);
 }
 const sounds=[];
 const g=pelagia(room,(...cue)=>sounds.push(cue));
@@ -61,25 +40,6 @@ assert(solo.jump(a));assert(!solo.jump(a));
 assert.equal(solo.tide.runs.length,1);
 const crowd=Array.from({length:20},(_,i)=>createPlayer(spawn(room,i),i));
 const live=pelagia(room),sim=schools(room),mirror=schools(room);
-let bodyContacts=0,rayContacts=0,observations=0;
-function checkTraffic(data,count,rays){
-  const grid=new Map(),key=(x,y,z)=>x+256*y+65536*z;
-  for(let i=0;i<count;i++){
-    const k=i*8,a={wx:data[k],wy:data[k+1],wz:data[k+2],size:data[k+3],yaw:data[k+4],pitch:data[k+5]};
-    body(a);
-    const x=Math.floor(a.wx*2),y=Math.floor(a.wy*2),z=Math.floor(a.wz*2);
-    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){
-      const bucket=grid.get(key(x+dx,y+dy,z+dz));if(!bucket)continue;
-      for(const b of bucket){
-        if(Math.hypot(a.wx-b.wx,a.wy-b.wy,a.wz-b.wz)>a.half+a.radius+b.half+b.radius)continue;
-        if(fishGap(a,b)<-.015)bodyContacts++;
-      }
-    }
-    const cell=key(x,y,z);if(!grid.has(cell))grid.set(cell,[]);grid.get(cell).push(a);
-    for(const r of rays)if(rayGap(a,r)<-.025)rayContacts++;
-    observations++;
-  }
-}
 for(let i=0;i<960;i++){
   if(i===60)for(const visitor of crowd)live.jump(visitor);
   live.tick(1/60,crowd);
@@ -90,12 +50,9 @@ for(let i=0;i<960;i++){
   assert(data.subarray(0,count*8).every(Number.isFinite));
   const snapshot=JSON.parse(JSON.stringify({time:live.time,tide:live.tide}));
   assert.deepEqual(mirror(snapshot).data,data);
-  checkTraffic(data,count,live.tide.rays);
+
   for(const r of live.tide.runs)assert(rayHit(r.p,r.dir,room).wall>=0);
 }
-assert(bodyContacts<observations*.002,'Keep conservative fish-envelope contacts rare in dense schools');
-assert(rayContacts<observations*.0003,'Keep conservative ray-envelope contacts rare under crowd interaction');
-console.log('Predictive traffic and sampled collision clearances:',{observations,bodyContacts,rayContacts});
 const step=pelagia(room),walker=createPlayer([4,5],0);
 advance(step,.45,[walker]);
 for(let i=0;i<40;i++){walker.point[1]-=.037;step.tick(1/60,[walker]);}

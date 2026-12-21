@@ -64,7 +64,8 @@ export function connectProjection(room,game,settings,input,port,configure){
     if(now>expires||visitors.length>=MAX_PLAYERS)release();
     return mouse?[...visitors,mouse]:visitors;
   }
-  function publish(now,active,renderFps,performanceReport){
+  let sentHistory;
+  function publish(now,active,renderFps,performanceReport,history){
     if(posting||relay.readyState!==EventSource.OPEN||now-sent<(viewers?40:750))return;
     sent=now;
     const frame={};
@@ -76,6 +77,9 @@ export function connectProjection(room,game,settings,input,port,configure){
       frame.paused=paused;
       frame.renderFps=renderFps;
       frame.performance=performanceReport;
+      if(history&&sentHistory!==history){
+        frame.history=history;sentHistory=history;
+      }
       frame.forestJumps=input.controls?.forestJumps??settings.forestJumps;
       frame.players=active.map(({id,trackingId,point,aim,travel,height,w,slope,jumpUntil})=>({
         id,trackingId,point,aim,travel,height,w,slope,jumpMs:Math.max(0,(jumpUntil??0)-now)
@@ -91,6 +95,8 @@ export function connectProjection(room,game,settings,input,port,configure){
     posting=true;
     post('state',{id,frame}).finally(()=>{posting=false;});
   }
-  return {players,publish,cue,setPaused(value){paused=value;if(value)release();},
+  return {players,publish,cue,
+    get connection(){return relay.readyState===EventSource.OPEN?(viewers?'operator':'online'):'offline';},
+    setPaused(value){paused=value;if(value)release();},
     close(){enabled=false;release();disconnect();relay.close();}};
 }

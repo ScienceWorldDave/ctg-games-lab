@@ -4,7 +4,7 @@ import {createOrbit} from './render.js';
 import {scaleLayout,validate} from './atlas.js';
 import {tracker} from './tracking.js';
 import {connectProjection} from './projection-link.js';
-import {atlasProfiler} from './performance.js';
+import {atlasProfiler,atlasQueue,localHistory} from './performance.js';
 
 const params=new URLSearchParams(location.search),canvas=document.querySelector('canvas');
 const controlRanges={
@@ -184,11 +184,15 @@ async function main(){
   });
   settings.paused=!!config.paused;
   link?.setPaused(settings.paused);
-  const profile=atlasProfiler(gl),cpu=profile.cpu;
-  let previous=0,fence=null,lastReport;
+  const mode=params.get('perf'),detail=mode==='1'||mode==='hud';
+  const profile=atlasProfiler(gl,()=>performance.now(),detail),cpu=profile.cpu;
+  const limit=game.tide&&params.get('queue')!=='1'?2:1;
+  const queue=atlasQueue(gl,profile,limit),record=detail?localHistory(mode==='hud'):null;
+  let previous=0,lastReport,history;
   function frame(now){
     const start=performance.now();
-    profile.start(now);
+    profile.start(start);
+    if(detail)cpu.add('rafDelay',start-now);
     const dt=previous?clamp((now-previous)*.001,0,.08):0;
     previous=now;
     let phase=cpu.now();
@@ -202,34 +206,32 @@ async function main(){
     if(!config.paused)game.tick(dt,active,cpu);
     cpu.end('simulation',phase);
     phase=cpu.now();
-    link?.publish(nowMs,active,lastReport?.atlasFps==null?undefined:Math.round(lastReport.atlasFps),lastReport);
+    link?.publish(nowMs,active,lastReport?.atlasFps==null?undefined:Math.round(lastReport.atlasFps),lastReport,history);
     cpu.end('relay',phase);
     function finish(){
-      cpu.end('callbackWork',start);
-      lastReport=profile.finish({
+      const spent=performance.now()-start;
+      cpu.add('callbackWork',spent);
+      const report=profile.finish({
+        game:gameId,queue:limit,visibility:document.visibilityState,connection:link?.connection??'demo',
         width:canvas.width,height:canvas.height,
         msaa:canvas.dataset.pelagiaMsaa,caustics:canvas.dataset.pelagiaCausticMsaa,
         native:settings.pelagiaNative!==0,visitors:active.length,paused:settings.paused,
         fishCount:game.tide?game.tide.fish.length/8+game.tide.deep.length/6:undefined,
-        freeBackground:game.tide?.freeBackground
-      });
+      },spent);
+      if(report!==lastReport){
+        lastReport=report;
+        history=record?.(report);
+      }
       requestAnimationFrame(frame);
     }
-    // Poll without blocking. Keep tracking and simulation live, but never
-    // queue another atlas behind one the GPU is still drawing.
-    if(fence){
-      if(gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
-        profile.skipped();finish();return;
-      }
-      gl.deleteSync(fence);profile.completed();
-    }
+    // A late fence need not halve Pelagia's submission rate. Never
+    // block the visitor loop or run more than one additional frame ahead.
+    if(!queue.ready()){finish();return;}
     phase=cpu.now();
     profile.timer.frame();
     renderer.draw(game,active,settings,profile);
     profile.timer.finish();
-    fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-    gl.flush();
-    profile.submitted();
+    queue.submit();
     cpu.end('renderSubmit',phase);
     canvas.dataset.players=String(active.length);
     canvas.dataset.waves=String(game.garden?game.forest.waves.length:game.bursts?.length??0);

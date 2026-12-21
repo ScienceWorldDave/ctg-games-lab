@@ -362,7 +362,10 @@ export function cofferRig(room,preview=false){
   const rest=new Float32Array(vertices.length/10*3);
   const indices=new Uint32Array(parts.reduce((n,p)=>n+p.indices.length,0));
   const C=cos(site.yaw),S=sin(site.yaw);
-  let cursor,count;
+  // The animated rig changes shape far more often than topology. Only
+  // regenerate indices and rest coordinates from the first changed part.
+  const sequence=[];
+  let cursor,count,part=0,dirty=true;
   // Append to a single dynamic batch. Avoid uploading hidden models.
   function add(mesh,p,angle=0,size=1,options={}){
     const {limb,fish,octo,membrane,roll=0}=options;
@@ -371,11 +374,14 @@ export function cofferRig(room,preview=false){
     const h=octo?.head,cr=h?cos(h.roll):1,sr=h?sin(h.roll):0;
     const cy=h?cos(h.yaw):1,sy=h?sin(h.yaw):0;
     const ca=fish?cos(fish.yaw):C,sa=fish?-sin(fish.yaw):S;
-    for(let i=0;i<ids.length;i++)indices[count++]=start+ids[i];
+    if(sequence[part]!==mesh)dirty=true;
+    sequence[part++]=mesh;
+    if(dirty)for(let i=0;i<ids.length;i++)indices[count++]=start+ids[i];
+    else count+=ids.length;
     for(let i=0;i<v.length;i+=10){
       let x=v[i],y=v[i+1],z=v[i+2],nx=v[i+3],ny=v[i+4],nz=v[i+5];
       const local=cursor/10*3;
-      rest[local]=x;rest[local+1]=y;rest[local+2]=z;
+      if(dirty){rest[local]=x;rest[local+1]=y;rest[local+2]=z;}
       if(octo){
         // Fade the weight of the turn into the collar. The mantle
         // ventilates against the lining while the face slides over the arms.
@@ -406,7 +412,7 @@ export function cofferRig(room,preview=false){
         nx=dy*tz-dz*ty;ny=dz*tx-dx*tz;nz=dx*ty-dy*tx;
         const norm=(ny<0?-1:1)/(Math.hypot(nx,ny,nz)||1);
         nx*=norm;ny*=norm;nz*=norm;
-        rest[local]=x*.39;rest[local+1]=y*1.7;
+        if(dirty){rest[local]=x*.39;rest[local+1]=y*1.7;}
         z=az+dz*x;y=ay+dy*x+v[i+2];x=ax+dx*x;
       }
       if(limb){
@@ -422,14 +428,14 @@ export function cofferRig(room,preview=false){
         const N=rx*nx+a[3]*ny+ux*nz;
         ny=ry*nx+a[4]*ny+uy*nz;
         nz=rz*nx+a[5]*v[i+4]+uz*nz;nx=N;
-        rest[local+1]=t*(1.782/steps)+options.seed;
+        if(dirty)rest[local+1]=t*(1.782/steps)+options.seed;
       }
       if(fish){
         const q=clamp((z+.51)/1.27),wave=fish.time*22-6.8*q;
-        const fins=fish.time*26-14*z+2*x,flutter=.009+.109*fish.power;
+        const fins=fish.time*26-14*z+2*x,flutter=options.resting?0:.009+.109*fish.power;
         const w=fish.power*.193;
         // Operculum and fins keep moving slightly under the sand.
-        const gill=clamp(1-abs(z+.311)*9)*clamp(.12-x)*clamp(y*13);
+        const gill=options.resting?0:clamp(1-abs(z+.311)*9)*clamp(.12-x)*clamp(y*13);
         y+=w*q*q*sin(wave)+flutter*x*x*sin(fins)-.043*fish.buried+.015*gill*sin(4.5*fish.time);
         // Transform the normal by the inverse transpose of the swim shear.
         nx-=ny*flutter*(2*x*sin(fins)+2*x*x*cos(fins));
@@ -454,8 +460,8 @@ export function cofferRig(room,preview=false){
   cursor=count=0;
   add(base,[0,0,0]);
   const baseCursor=cursor,baseCount=count;
-  return function build({time,tide}){
-    cursor=baseCursor;count=baseCount;
+  return function build({time,tide},resting=false){
+    cursor=baseCursor;count=baseCount;part=1;dirty=false;
     const pose=treasurePose(site,tide.treasure?.age??-1,time);
     const {lid,age,fish}=pose;
     add(top,[0,1.15,-.76],-lid);
@@ -469,9 +475,10 @@ export function cofferRig(room,preview=false){
         add(leg,[0,0,0],0,1,{limb:arms[a],seed:a*3.07});
       }
     }
+    const chestEnd=count;
     if(fish.visible){
       fish.time=time;
-      add(flat,[0,0,0],fish.pitch,1,{fish,roll:fish.roll});
+      add(flat,[0,0,0],fish.pitch,1,{fish,roll:fish.roll,resting});
     }
     for(let i=0;i<particles.length;i++){
       const [a,b,c,d]=particles[i];
@@ -496,6 +503,7 @@ export function cofferRig(room,preview=false){
         mote(air,[q[0]+(b-.5)*.41,q[1]+c*.36,q[2]+d*.34],.014+.027*(1-a));
       }
     }
-    return {opaque,vertices:vertices.subarray(0,cursor),rest:rest.subarray(0,cursor/10*3),indices:indices.subarray(0,count),capacity:[vertices.byteLength,indices.byteLength,rest.byteLength],pose};
+    sequence.length=part;
+    return {opaque,chestEnd,dirty,vertices:vertices.subarray(0,cursor),rest:rest.subarray(0,cursor/10*3),indices:indices.subarray(0,count),capacity:[vertices.byteLength,indices.byteLength,rest.byteLength],pose};
   };
 }

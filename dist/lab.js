@@ -390,7 +390,7 @@ async function main(){
     const snapshot=live.frame;
     const active=live.players();
     let status=snapshot?(snapshot.paused?'Projection paused':snapshot.tracking?'Projection linked · Tracking live':'Projection linked · Waiting for tracking'):'Waiting for projection';
-    if(snapshot?.renderFps!=null)status+=' · '+snapshot.renderFps+' atlas fps';
+    if(snapshot?.renderFps!=null)status+=' · '+snapshot.renderFps+' atlas fences/s';
     if($('scene-state').textContent!==status)$('scene-state').textContent=status;
     if(snapshot&&live.game){
       const changed=gameId!==snapshot.id||linkedGeneration!==live.generation||game!==live.game;

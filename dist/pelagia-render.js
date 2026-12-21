@@ -1,7 +1,8 @@
 import {cofferRig} from './pelagia-coffer.js';
 import {frames,offAxis,diff,dot,referenceLayout} from './spatial.js';
 import {manta,pilchard,reefs,seabed,scallop} from './pelagia-mesh.js';
-import {schools} from './pelagia-school.js';
+import {treasureSite} from './pelagia-treasure.js';
+import {schools,nearCount,deepCount} from './pelagia-school.js';
 import * as S from './pelagia-shaders.js';
 
 function field(){
@@ -21,12 +22,54 @@ function visible({center,radius},mat){
   }
   return true;
 }
+// Conservative sphere test in world metres. Precompute once per fixed
+// off-axis camera. Keep both copies of any animal that can touch a seam.
+export function frustum(mat){
+  const planes=[];
+  for(let i=0;i<3;i++)for(const s of [1,-1]){
+    const a=mat[3]+s*mat[i],b=mat[7]+s*mat[i+4],c=mat[11]+s*mat[i+8];
+    const len=Math.hypot(a,b,c);
+    planes.push(a/len,b/len,c/len,(mat[15]+s*mat[i+12])/len);
+  }
+  const contains=(x,y,z,r)=>{
+    for(let i=0;i<24;i+=4)if(planes[i]*x+planes[i+1]*y+planes[i+2]*z+planes[i+3]<-r)return false;
+    return true;
+  };
+  contains.mask=(x,y,z,r)=>{
+    let flags=0;
+    for(let i=0;i<24;i+=4)if(planes[i]*x+planes[i+1]*y+planes[i+2]*z+planes[i+3]<-r)flags|=1<<(i/4);
+    return flags;
+  };
+  return contains;
+}
+
+// Exclude only triangles whose three vertices stay beyond the same
+// clip plane. This also retains big triangles spanning the entire floor.
+export function viewIndices({vertices:v,indices:ids},contains){
+  const flags=new Uint8Array(v.length/10);
+  for(let i=0;i<v.length;i+=10){
+    const sway=v[i+9]===8?.23*v[i+7]*v[i+7]:0;
+    flags[i/10]=contains.mask(v[i],v[i+1],v[i+2],sway+.002);
+  }
+  const keep=new Uint32Array(ids.length);
+  let n=0;
+  for(let i=0;i<ids.length;i+=3){
+    const a=ids[i],b=ids[i+1],c=ids[i+2];
+    if(flags[a]&flags[b]&flags[c])continue;
+    keep[n++]=a;keep[n++]=b;keep[n++]=c;
+  }
+  return keep.subarray(0,n);
+}
 export function pelagiaProjection(gl,room,program,layout){
   const eye=[room.center[0],1.54,room.center[1]];
   const cameras=frames(room).map(frame=>{
     const {corners:[a,b,c,d]}=frame;
     const mesh=upload({vertices:new Float32Array([a,b,c,d].flat()),indices:new Uint32Array([0,1,2,0,2,3])},[3]);
-    return {frame,mesh,vp:offAxis(frame,eye,.08,120)};
+    const vp=offAxis(frame,eye,.08,120);
+    const ref=referenceLayout.surfaces.find(v=>v.panel===frame.panel);
+    return {frame,mesh,vp,contains:frustum(vp),ref,name:'gpu'+ref.name.replace('CTG_',''),
+      across:frame.right.map(v=>v*frame.w),rise:frame.up.map(v=>v*frame.h),
+      forward:frame.normal.map(v=>-v),uAxis:frame.right.map(v=>v/frame.w),vAxis:frame.up.map(v=>v/frame.h)};
   });
   const updateFish=schools(room);
   const hdr=!!gl.getExtension('EXT_color_buffer_float');
@@ -71,22 +114,80 @@ export function pelagiaProjection(gl,room,program,layout){
     });
     return {vao,n:indices.length,buffers};
   }
+  let stats;
   function draw(mesh){
+    if(stats){stats.calls++;stats.triangles+=mesh.n/3;}
     gl.bindVertexArray(mesh.vao);gl.drawElements(gl.TRIANGLES,mesh.n,gl.UNSIGNED_INT,0);
   }
-  const floor=upload(seabed(room.center)),shell=upload(scallop(room.center));
-  const ray=upload(manta()),wave=upload(field(),[2]);
-  const colonies=reefs(room.center).map(p=>({mesh:upload(p),center:p.center,radius:p.radius}));
-  for(const cam of cameras)cam.reefs=colonies.filter(p=>visible(p,cam.vp));
-  const fish=upload(pilchard()),instances=gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER,instances);
-  gl.bufferData(gl.ARRAY_BUFFER,3200*32,gl.DYNAMIC_DRAW);
-  for(let i=4;i<=5;i++){
-    gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,16*(i-4));gl.vertexAttribDivisor(i,1);
+  function sharedGeometry(mesh,indices){
+    const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buffers[0]);
+    for(let i=0;i<4;i++){
+      gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i===3?1:3,gl.FLOAT,false,40,i*12);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+    return vao;
   }
-  const biases=gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER,biases);gl.bufferData(gl.ARRAY_BUFFER,3200*4,gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(6);gl.vertexAttribPointer(6,1,gl.FLOAT,false,4,0);gl.vertexAttribDivisor(6,1);
+  function perView(mesh,source,cam){
+    if(!layout)return mesh;
+    const ids=viewIndices(source,cam.contains);
+    if(!ids.length)return null;
+    if(ids.length>.95*mesh.n)return mesh;
+    const vao=sharedGeometry(mesh,gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,ids,gl.STATIC_DRAW);
+    return {vao,n:ids.length};
+  }
+  const ground=seabed(room.center),floor=upload(ground),shell=upload(scallop(room.center));
+  const ray=upload(manta()),wave=upload(field(),[2]);
+  for(const cam of cameras){
+    cam.reefs=[];
+    cam.ground=perView(floor,ground,cam);
+  }
+  const colonies=reefs(room.center).map(p=>{
+    const mesh=upload(p);
+    for(const cam of cameras)if(visible(p,cam.vp)){
+      const part=perView(mesh,p,cam);
+      if(part)cam.reefs.push({mesh:part});
+    }
+    return {mesh,center:p.center,radius:p.radius};
+  });
+  const fish=upload(pilchard()),capacity=nearCount+deepCount;
+  // One full instanced batch for shadows and free orbit. Fixed cameras
+  // share the same geometry buffers, with persistent compact instance lists.
+  function list(vao){
+    if(!vao)vao=sharedGeometry(fish,fish.buffers[1]);
+    const buffer=gl.createBuffer(),packed=new Float32Array(capacity*9);
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,packed.byteLength,gl.DYNAMIC_DRAW);
+    for(let i=4;i<=6;i++){
+      gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i===6?1:4,gl.FLOAT,false,36,16*(i-4));gl.vertexAttribDivisor(i,1);
+    }
+    return {vao,buffer,packed,n:0};
+  }
+  const full=list(fish.vao);
+  const {anchor}=treasureSite(room);
+  for(const cam of cameras){
+    cam.batch=list();
+    cam.chest=cam.contains(anchor[0],anchor[1]+1.4,anchor[2],3.5);
+  }
+  const radii=new Float32Array(capacity);
+  function pack(batch,contains,data,count,overhead){
+    const out=batch.packed;
+    let n=0;
+    for(let i=0;i<count;i++){
+      const k=i*8;
+      if(contains&&!contains(data[k],data[k+1],data[k+2],radii[i]))continue;
+      for(let j=0;j<8;j++)out[n++]=data[k+j];
+      out[n++]=overhead[i];
+    }
+    batch.n=n/9;
+  }
+  function send(batch){
+    if(!batch.n)return;
+    gl.bindBuffer(gl.ARRAY_BUFFER,batch.buffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.packed,0,batch.n*9);
+    if(stats)stats.bytes+=batch.n*36;
+  }
   const T=gl.TEXTURE_2D,F=gl.FRAMEBUFFER;
   const colorFormat=hdr?gl.RGBA16F:gl.RGBA8;
   // Choose the highest common sample count up to 4, including HDR and depth.
@@ -170,6 +271,7 @@ export function pelagiaProjection(gl,room,program,layout){
   // Resolve HDR coverage and depth before fog, bloom or texture sampling.
   function resolve(buf){
     if(!buf.ms)return;
+    if(stats)stats.resolves++;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER,buf.ms);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,buf.fbo);
     gl.blitFramebuffer(0,0,buf.w,buf.h,0,0,buf.w,buf.h,
@@ -194,14 +296,15 @@ export function pelagiaProjection(gl,room,program,layout){
     }
     cache.clear();
   }
-  function fullscreen(){gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3);}
-  function axes(u,s){
+  function fullscreen(){if(stats){stats.calls++;stats.triangles++;}gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3);}
+  function axes(u,s,cam){
     gl.uniform3fv(u.corner,s.origin);
-    gl.uniform3fv(u.across,s.right.map(a=>a*s.w));
-    gl.uniform3fv(u.rise,s.up.map(a=>a*s.h));
+    gl.uniform3fv(u.across,cam.across??s.right.map(a=>a*s.w));
+    gl.uniform3fv(u.rise,cam.rise??s.up.map(a=>a*s.h));
   }
   const buildCoffer=cofferRig(room);
-  let previousScale,coffer;
+  const eddies=new Float32Array(80);
+  let previousScale,coffer,cached;
   return function project(game,players,settings,view,drawPeople,profile){
     const {flat,w,h,eye:observer,vp,world}=view;
     renderEye=world?.eye??eye;
@@ -210,9 +313,13 @@ export function pelagiaProjection(gl,room,program,layout){
     const size=world?w+'x'+h:scale;
     if(previousScale!==size){release();previousScale=size;}
     let phase=profile?.cpu.now();
-    const batch=buildCoffer(game);
+    stats=profile?.draws;
+    const resting=game.tide.treasure.age<0;
+    const changed=!resting||!cached;
+    const batch=changed?buildCoffer(game,resting):cached;
+    cached=resting?batch:null;
     profile?.cpu.end('cofferMesh',phase);
-    profile?.timer.begin('gpuUpload');
+    if(changed)profile?.timer.begin('gpuUpload');
     phase=profile?.cpu.now();
     if(!coffer){
       coffer=upload(batch);
@@ -222,18 +329,34 @@ export function pelagiaProjection(gl,room,program,layout){
       gl.bufferData(gl.ARRAY_BUFFER,batch.capacity[2],gl.DYNAMIC_DRAW);
       gl.enableVertexAttribArray(7);gl.vertexAttribPointer(7,3,gl.FLOAT,false,12,0);
     }
-    gl.bindVertexArray(coffer.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[0]);
-    gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.vertices);
-    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,batch.indices);
-    gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[2]);
-    gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.rest);
-    coffer.n=batch.opaque;
+    if(changed){
+      gl.bindVertexArray(coffer.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[0]);
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.vertices);
+      if(batch.dirty){
+        gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,batch.indices);
+        gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[2]);
+        gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.rest);
+        if(stats)stats.bytes+=batch.indices.byteLength+batch.rest.byteLength;
+      }
+      coffer.n=batch.opaque;
+      if(stats)stats.bytes+=batch.vertices.byteLength;
+    }
     profile?.cpu.end('upload',phase);profile?.timer.end();phase=profile?.cpu.now();
     const {data,count,overhead}=updateFish(game);
+    pack(full,null,data,count,overhead);
+    if(!world){
+      for(let i=0;i<count;i++){
+        const k=i*8,r=data[k+3]; // wave-deformed pilchard fits inside one body length
+        const x=data[k]-eye[0],z=data[k+2]-eye[2];
+        // Include the shader's height-dependent overhead projection shear.
+        radii[i]=overhead[i]?r*(1+overhead[i]*(Math.sqrt(x*x+z*z)+r)/(eye[1]-data[k+1])):r;
+      }
+      for(const cam of cameras)pack(cam.batch,cam.contains,data,count,overhead);
+    }
     profile?.cpu.end('fishPoses',phase);profile?.timer.begin('gpuUpload');phase=profile?.cpu.now();
-    gl.bindBuffer(gl.ARRAY_BUFFER,biases);gl.bufferSubData(gl.ARRAY_BUFFER,0,overhead,0,count);
-    gl.bindBuffer(gl.ARRAY_BUFFER,instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,count*8);
+    send(full);
+    if(!world)for(const cam of cameras)send(cam.batch);
     profile?.cpu.end('upload',phase);
     profile?.timer.end();
     profile?.timer.begin('gpuCaustics');
@@ -244,12 +367,20 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.disable(gl.BLEND);resolve(flux);bind(flux.rgb);
     gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     profile?.timer.end();
-    const eddies=new Float32Array(80);
     const {currents,pass}=game.tide;
-    currents.forEach((c,i)=>eddies.set([...c.p,c.fade*(c.shy?0:1),c.link],4*i));
-    function objects(cam){
+    for(let i=0;i<currents.length;i++){
+      const c=currents[i],k=i*4;
+      eddies[k]=c.p[0];eddies[k+1]=c.p[1];eddies[k+2]=c.shy?0:c.fade;eddies[k+3]=c.link;
+    }
+    const split=profile?.detail?profile.timer:null;
+    function segment(name,phase){
+      if(split){split.end();split.begin(name,phase);}
+    }
+    const restCos=resting?Math.cos(batch.pose.fish.yaw):0,restSin=resting?Math.sin(batch.pose.fish.yaw):0;
+    function objects(cam,name){
       const u=use(cam?'shaded':'depth',cam?.vp);
       gl.uniform1i(u.depthOnly,cam?0:1);
+      gl.uniform2f(u.restingYaw,restCos,restSin);
       if(cam){
         gl.uniform1f(u.flush,batch.pose.flush);
         gl.uniform1f(u.buried,batch.pose.fish.buried);
@@ -261,16 +392,36 @@ export function pelagiaProjection(gl,room,program,layout){
         sample(u.sand,maps[0],0);sample(u.rock,maps[1],1);sample(u.skin,maps[2],2);
       }
       for(const a of game.tide.rays){
+        if(cam?.contains&&!cam.contains(...a.p,6*a.size))continue;
         gl.uniform4f(u.animal,...a.p,a.size);gl.uniform4f(u.pose,a.yaw,a.pitch,a.bank,a.phase);
         draw(ray);
       }
-      gl.bindVertexArray(fish.vao);gl.drawElementsInstanced(gl.TRIANGLES,fish.n,gl.UNSIGNED_INT,0,count);
+      if(cam)segment(name,'gpuFish');
+      const school=cam?.batch??full;
+      if(stats&&cam){stats.fish+=school.n;stats.possible+=count;}
+      if(school.n){
+        gl.bindVertexArray(school.vao);gl.drawElementsInstanced(gl.TRIANGLES,fish.n,gl.UNSIGNED_INT,0,school.n);
+        if(stats){stats.calls++;stats.instanced++;stats.triangles+=school.n*fish.n/3;}
+      }
+      if(cam)segment(name,'gpuOpaque');
       for(const p of cam?cam.reefs:colonies)draw(p.mesh);
-      draw(coffer);
+      if(!cam?.contains)draw(coffer);
+      else{
+        // Keep every sand mote and bubble during the active encounter.
+        const start=cam.chest?0:batch.chestEnd;
+        const end=resting&&!cam.contains(...batch.pose.fish.p,1.5)?batch.chestEnd:coffer.n;
+        if(end>start){
+          gl.bindVertexArray(coffer.vao);gl.drawElements(gl.TRIANGLES,end-start,gl.UNSIGNED_INT,start*4);
+          if(stats){stats.calls++;stats.triangles+=(end-start)/3;}
+        }
+      }
       if(!cam||world||cam.frame.panel===4)draw(shell);
-      if(cam)draw(floor);
+      if(cam?.ground)draw(cam.ground);
+      else if(cam&&world)draw(floor);
       const air=batch.indices.length-batch.opaque;
+      if(cam)segment(name,'gpuAlpha');
       if(cam&&air){
+        if(stats){stats.calls++;stats.transparent++;stats.triangles+=air/3;}
         // Only the thin reflecting shell contributes. No solid silhouettes
         // in the shadow map or the depth used for water absorption.
         gl.bindVertexArray(coffer.vao);gl.depthMask(false);
@@ -291,25 +442,28 @@ export function pelagiaProjection(gl,room,program,layout){
       const s=cam.frame;
       if(!world&&!flat&&s.panel!==4&&dot(diff(observer,s.origin),s.normal)<0)continue;
       const rect=flat?.find(v=>v.panel===s.panel);
-      const ref=world?null:referenceLayout.surfaces.find(v=>v.panel===s.panel);
+      const ref=cam.ref;
       const width=world?w:Math.round((rect?.viewport[2]??ref.w)*scale);
       const height=world?h:Math.round((rect?.viewport[3]??ref.h)*scale);
-      const name=rect?'gpu'+referenceLayout.surfaces.find(v=>v.panel===s.panel).name.replace('CTG_',''):'gpuView';
-      profile?.timer.begin(name);
+      const name=rect?cam.name:'gpuView';
+      profile?.timer.begin(name,split?'gpuOpaque':undefined);
       const {scene,lit,bloom}=buffers(width,height);
       select(scene);gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);
-      let u=use('sky');axes(u,s);sample(u.flux,flux.rgb,3);fullscreen();
-      gl.enable(gl.DEPTH_TEST);objects(cam);
+      let u=use('sky');axes(u,s,cam);sample(u.flux,flux.rgb,3);fullscreen();
+      gl.enable(gl.DEPTH_TEST);objects(cam,name);
       gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+      if(stats){stats.calls++;stats.transparent++;}
       use('dust',cam.vp);gl.bindVertexArray(null);gl.drawArrays(gl.POINTS,0,12500);
       gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);
+      segment(name,'gpuResolve');
       resolve(scene);
+      segment(name,'gpuPost');
       select(lit);u=use('fog');
       // Thin the water for wide overviews so the reef remains visible.
       gl.uniform1f(u.waterScale,world?Math.min(1,6/world.radius):1);
-      axes(u,s);sample(u.flux,flux.rgb,3);
-      sample(u.source,scene.rgb,0);sample(u.depth,scene.depth,1);gl.uniform3fv(u.forward,s.normal.map(k=>-k));fullscreen();
+      axes(u,s,cam);sample(u.flux,flux.rgb,3);
+      sample(u.source,scene.rgb,0);sample(u.depth,scene.depth,1);gl.uniform3fv(u.forward,cam.forward??s.normal.map(k=>-k));fullscreen();
       let prev=lit;
       for(const b of bloom){
         select(b);u=use('reduce');sample(u.source,prev.rgb,0);gl.uniform1i(u.first,prev===lit?1:0);
@@ -325,7 +479,7 @@ export function pelagiaProjection(gl,room,program,layout){
         if(!rect)gl.enable(gl.DEPTH_TEST);
         u=use('display',rect?.vp??vp);
         gl.uniform3fv(u.origin,s.origin);
-        gl.uniform3fv(u.uAxis,s.right.map(a=>a/s.w));gl.uniform3fv(u.vAxis,s.up.map(a=>a/s.h));
+        gl.uniform3fv(u.uAxis,cam.uAxis??s.right.map(a=>a/s.w));gl.uniform3fv(u.vAxis,cam.vAxis??s.up.map(a=>a/s.h));
       }
       sample(u.source,lit.rgb,0);sample(u.halo,bloom[1].rgb,1);sample(u.haze,bloom[3].rgb,2);
       if(world)fullscreen();else draw(cam.mesh);

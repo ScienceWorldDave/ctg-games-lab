@@ -63,6 +63,7 @@ export function createLive(room){
         view.trailTime=data.time;
         view.forest={...forest,tracks:new Map(forest.tracks),strokes:[...(view.forest?.strokes??[]),...strokes]};
       }
+      if(data.history)performancePanel.history=data.history;
       frame=data;received=performance.now();
       if(requestedGame){
         if(requestedGame!==data.id)configure({game:requestedGame});
@@ -296,35 +297,42 @@ function createPerformancePanel(){
     operator=panel.querySelector('.perf-operator'),note=panel.querySelector('.perf-note'),
     tbody=panel.querySelector('tbody'),button=panel.querySelector('button'),
     freeze=panel.querySelector('input'),out=panel.querySelector('output');
-  let report=timings(),last=0,latest,copy='',op;
+  let report=timings(),last=0,latest,copy='',op,history='';
   const cpuLabels={
-    callbackInterval:'Callback interval',callbackWork:'Total CPU callback',
+    callbackInterval:'Callback interval',rafDelay:'RAF timestamp to callback',callbackWork:'Total CPU callback',
     tracking:'Visitor input / demo',simulation:'Game simulation',schools:'  Fish schools',
-    avoidance:'    Avoidance (within schools)',pairForecast:'      Fish pair forecast',rayForecast:'      Ray forecast',contacts:'      Contact checks',contactGrid:'        Contact grid',manta:'  Manta navigation',treasure:'  Treasure interaction',
+    guide:'    School steering',background:'    Background schools',submitInterval:'Submission interval',
+    manta:'  Manta navigation',treasure:'  Treasure interaction',
     relay:'Operator snapshot / send',renderSubmit:'Render submission (CPU)',cofferMesh:'  Chest / octopus mesh',
     fishPoses:'  Fish render poses',upload:'  Buffer upload (CPU)',fenceLatency:'Fence observed (wall time)'
   };
   const gpuLabels={gpuTotal:'GPU measured passes (total)',gpuUpload:'  Buffer upload',
     gpuCaustics:'  Caustics',gpuShadows:'  Shadow map',gpuWall1:'  Wall 1',gpuWall2:'  Wall 2',
     gpuWall3:'  Wall 3',gpuWall4:'  Wall 4',gpuFloor:'  Floor',gpuComposite:'  Atlas composite (all surfaces)',
-    gpuView:'  View',gpuScene:'  Scene'};
+    gpuOpaque:'  All views · sky and opaque',gpuFish:'  All views · instanced fish',
+    gpuAlpha:'  All views · transparency',gpuResolve:'  All views · MSAA resolve',
+    gpuPost:'  All views · fog and bloom',gpuView:'  View',gpuScene:'  Scene'};
   const fmt=x=>Number.isFinite(x)?x.toFixed(2):'—';
   function render(){
     if(!latest)return;
     const p=latest;
-    stat.textContent=Math.round(p.atlasFps)+' atlas fps';
+    stat.textContent=Math.round(p.atlasFps)+' fences/s';
     if(!panel.querySelector('details').open)return;
     meta.textContent=p.width+' × '+p.height+' atlas · '+p.visitors+' visitors'+
-      (p.fishCount!=null?' · '+p.fishCount+' fish · '+p.freeBackground+' background detours':'')+
+      (p.fishCount!=null?' · '+p.fishCount+' fish':'')+
       (p.msaa!=null?' · '+p.msaa+'× MSAA · '+p.caustics+'× caustics · '+(p.native?'native':'half-res'):'')+
-      (p.paused?' · Simulation paused':'')+' · '+p.callbackFps.toFixed(1)+' callbacks/s · '+p.skippedPercent.toFixed(1)+'% GPU-busy skips';
+      (p.paused?' · Simulation paused':'')+' · '+p.callbackFps.toFixed(1)+' callbacks/s · '+p.skippedPercent.toFixed(1)+'% queue-full skips'+
+      (p.submitFps!=null?' · '+fmt(p.submitFps)+' submitted/s · queue '+p.queue+' · '+fmt(p.busyPercent)+'% pending at poll · '+p.connection+' · '+p.visibility:'')+
+      (p.failed?' · '+p.failed+' fence errors':'')+
+      (p.p95?' · p95 ms (RAF / CPU / GPU) '+[p.p95.interval,p.p95.cpu,p.p95.gpu].map(fmt).join(' / '):'')+
+      (p.draws?.calls?' · per atlas '+p.draws.calls+' draws, '+p.draws.instanced+' instanced, '+p.draws.transparent+' blended, '+p.draws.triangles+' triangles, '+p.draws.resolves+' resolves, '+p.draws.bytes+' dynamic bytes, '+p.draws.fish+'/'+p.draws.possible+' view fish instances':'');
     operator.textContent=op?'Operator · '+(op.rows.interval?.avg?1000/op.rows.interval.avg:0).toFixed(1)+' callbacks/s · Preview '+(freeze.checked?'paused':fmt(op.rows.preview?.avg)+' ms CPU')+
       ' · Floor/UI '+fmt(op.rows.ui?.avg)+' ms CPU':'Operator · measuring…';
     note.textContent=(p.gpuState==='unsupported'?'GPU timer extension unavailable. Use fence latency, skips and CPU times.':
       p.gpuState==='disjoint'?'GPU clock changed; invalid GPU samples discarded.':
       !p.gpu.gpuTotal?'Waiting for GPU timer samples.':
       'GPU timings sampled asynchronously ('+p.gpu.gpuTotal.n+' samples).')+
-      ' CPU phases are nested; do not add parent and child rows. Fence includes callback scheduling. TouchDesigner texture transfer is external and cannot be timed here.';
+      ' CPU phases are nested. GPU surface and all-view rows overlap. Fence observations include callback scheduling. TouchDesigner texture transfer is external and cannot be timed here.';
     const lines=[];
     for(const [labels,rows] of [[cpuLabels,p.cpu],[gpuLabels,p.gpu]])for(const [key,label] of Object.entries(labels)){
       if(!rows[key])continue;
@@ -340,10 +348,11 @@ function createPerformancePanel(){
     button.disabled=false;
   }
   panel.querySelector('details').addEventListener('toggle',render);
-  button.onclick=async()=>{try{await navigator.clipboard.writeText(copy);out.textContent='Copied';}catch{out.textContent='Clipboard unavailable';}};
+  button.onclick=async()=>{try{await navigator.clipboard.writeText(history?copy+'\n'+history:copy);out.textContent='Copied';}catch{out.textContent='Clipboard unavailable';}};
   return {
     get paused(){return freeze.checked;},
-    clear(){latest=null;op=null;last=0;report=timings();button.disabled=true;stat.textContent='Waiting for atlas…';meta.textContent='Waiting for the projection.';operator.textContent=note.textContent=out.textContent='';tbody.replaceChildren();},
+    set history(value){history=value;},
+    clear(){history='';latest=null;op=null;last=0;report=timings();button.disabled=true;stat.textContent='Waiting for atlas…';meta.textContent='Waiting for the projection.';operator.textContent=note.textContent=out.textContent='';tbody.replaceChildren();},
     update(snapshot,now,preview,ui){
       if(last)report.add('interval',now-last);
       last=now;report.add('preview',preview);report.add('ui',ui);report.frame();

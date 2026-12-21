@@ -1,7 +1,6 @@
 import {randomStream} from './pelagia-mesh.js';
 import {clamp} from './game.js';
-import {traffic,body} from './pelagia-avoidance.js';
-import {treasureSite,treasurePose} from './pelagia-treasure.js';
+import {reefLane,guideShoals} from './pelagia-avoidance.js';
 
 const {cos,sin,PI,atan2,hypot,abs,exp,min,max}=Math;
 const tau=2*PI;
@@ -22,7 +21,7 @@ function deepPopulation(){
   const rng=randomStream(91343);
   return Array.from({length:deepCount},(_,i)=>{
     const j=Math.floor(i/deepPer);
-    const [along,across,high]=scatter(rng,2.9+.7*cos(j*2.4),1.5+.4*sin(j*2.4),.68+.29*cos(j*1.7));
+    const [along,across,high]=scatter(rng,2.62+.32*cos(j*2.4),1.12+.13*sin(j*2.4),.56+.045*cos(j*1.7));
     return {pod:j,size:.135+.226*rng(),home:j%5===4?1:0,temper:rng(),phase:tau*rng(),
       along,across,high};
   });
@@ -60,7 +59,8 @@ function swim(f,dt,yaw,speed,climb,rate,accel,eye){
   const target=clamp((pitch-f.pitch)*(urgent?9:5.5),-pitchRate,pitchRate);
   f.tilt+=(target-f.tilt)*(1-exp(-(urgent?15:9)*dt));
   f.pitch+=f.tilt*dt;
-  body(f);
+  const c=cos(f.pitch);
+  f.fx=sin(f.yaw)*c;f.fy=sin(f.pitch);f.fz=-cos(f.yaw)*c;
   // Near the edge of the floor even a gentle climb can sweep a long
   // distance across the projection. Ease the pace along the same heading
   // using the projected speed, fading the constraint out above the seam.
@@ -90,44 +90,15 @@ export function shallows(room,tide,navigation){
     const [along,cross,high]=scatter(rng,1.35,.87,.30);
     const yaw=atan2(leader.vx,-leader.vz),ox=along*sin(yaw)+cross*cos(yaw),oz=-along*cos(yaw)+cross*sin(yaw);
     const depth=-.69+high;
-    return {leader,ox,oz,x:leader.x+ox,z:leader.z+oz,pitch:0,
+    return {leader,ox,oz,x:leader.x+ox,z:leader.z+oz,pitch:0,tilt:0,
       size:.235+.167*rng(),depth,yaw,
       speed:reefScale*hypot(leader.vx,leader.vz),phase:tau*rng(),temper:rng(),seed:tau*rng(),
       next:.28+rng()*1.35,until:0,flee:0,escape:0,veer:0,detour:0,guest:null,
       side:0,watch:0,interest:0,link:0,home:leader===leaders[2]?1:0};
   });
   const deep=deepPopulation(),deepPoses=tide.deep=new Array(deepCount*6);
-  // Reserve irregular, body-sized slots in each background school. A lane
-  // preserves those relative positions while the whole shoal turns and breathes.
-  const slots=randomStream(801347);
-  for(let j=0;j<deepPods;j++){
-    const first=j*deepPer,placed=[];
-    for(let i=first;i<first+deepPer;i++){
-      const f=deep[i];
-      const radius=2.62+.32*cos(j*2.4),width=1.12+.13*sin(j*2.4),height=.56+.045*cos(j*1.7);
-      let chosen;
-      for(let attempt=0;attempt<6000;attempt++){
-        const q=scatter(slots,radius,width,height);
-        if(placed.every(o=>{
-          const size=f.size+o.size;
-          const along=max(0,.85*abs(q[0]-o.along)-.38*size),across=.85*(q[1]-o.across),high=.85*(q[2]-o.high);
-          const clearance=.185*size+.09;
-          return along*along+across*across+high*high>clearance*clearance;
-        })){chosen=q;break;}
-      }
-      if(!chosen)throw Error('Cannot reserve a background fish slot');
-      [f.along,f.across,f.high]=chosen;
-      placed.push(f);
-    }
-  }
-  // Three separate circuits, each with three staggered schools. The
-  // inner/outer radii and depth bands leave space for physical shoals,
-  // while the off-axis views can still see them overlap in projection.
-  const leadersDeep=Array.from({length:deepPods},(_,j)=>{
-    const lane=j%3,rank=Math.floor(j/3);
-    return {j,lane,r:6.3+4.25*(lane%2),height:.92+1.72*Math.floor(lane/2),
-      rate:(lane%2?1:-1)*(.087+.008*(lane%3)),phase:rank*tau/3+lane*.53};
-  });
+  const guide=guideShoals(leaders,navigation,room.center,reefScale);
+  const leadersDeep=Array.from({length:deepPods},(_,j)=>reefLane(j));
   function deepCourse(t){
     for(const p of leadersDeep){
       const a=p.phase+p.rate*t,r=p.r+.20*sin(3*a+p.lane);
@@ -154,64 +125,31 @@ export function shallows(room,tide,navigation){
     f.tvz=p.vz+p.s*da*s+p.c*along*s*p.rate-p.c*dc+p.s*across*p.rate;
     f.tvy=p.vy+f.high*p.highRate+.01197*cos(t*.63+f.seed);
   }
-  function inFormation(f){
-    f.wx=f.tx;f.wy=f.ty;f.wz=f.tz;
-    f.vx=f.tvx;f.vy=f.tvy;f.vz=f.tvz;
-    f.yaw+=angle(atan2(f.tvx,-f.tvz)-f.yaw);
-    const horizontal=hypot(f.tvx,f.tvz);
-    f.pitch=atan2(f.tvy,horizontal);f.tilt=0;f.speed=hypot(horizontal,f.tvy);
-    body(f);
-  }
-  const all=fish.concat(deep);
   function toFloor(f){
     const m=1-min(0,f.wy)/1.54;
     f.x=cx+(f.wx-cx)/m;f.z=cz+(f.wz-cz)/m;
   }
-  deepCourse(0);
+
   for(const f of fish){
-    f.near=true;
     f.wx=cx+(f.x-cx)*reefScale;f.wz=cz+(f.z-cz)*reefScale;
     f.wy=cruiseDepth(f,hypot(f.x-cx,f.z-cz));
-    f.vx=sin(f.yaw)*f.speed;f.vy=0;f.vz=-cos(f.yaw)*f.speed;
+    toFloor(f);
   }
-  for(const f of deep){
-    f.seed=f.phase;homeDeep(f,0);f.yaw=atan2(f.tvx,-f.tvz);f.formation=true;inFormation(f);
-  }
-  for(const f of all){
-    f.tilt=0;f.avoidX=0;f.avoidY=0;f.avoidZ=0;body(f);
-  }
-  const site=treasureSite(room);
-  let now=0;
-  const avoid=traffic(all,navigation,t=>{
-    const age=tide.treasure.age;
-    return treasurePose(site,age<0?age:age+t-now,t).fish;
-  });
-  // Resolve initial random shallow placement before the first render.
-  avoid.separate(0,1,6);fish.forEach(toFloor);
+  for(const f of deep)f.seed=f.phase;
+  // The background is an analytic trajectory. Evaluate it once at the
+  // final display time even if a long callback took several visitor steps.
   function advanceDeep(dt,t){
     deepCourse(t);
-    for(const f of deep){
+    for(let i=0;i<deepCount;i++){
+      const f=deep[i],k=i*6;
       homeDeep(f,t);
-      const danger=f.rayWeight>.005||f.avoidX*f.avoidX+f.avoidY*f.avoidY+f.avoidZ*f.avoidZ>.0036;
-      if(danger)f.formation=false;
-      if(f.formation)inFormation(f);
-      else{
-        // Any encounter can temporarily free an individual swimmer. Rejoin
-        // the reserved slot by ordinary swimming, never teleport to a shoal.
-        let dx=f.tvx+1.6*(f.tx-f.wx)+f.avoidX*1.1;
-        let dz=f.tvz+1.6*(f.tz-f.wz)+f.avoidZ*1.1;
-        let dy=f.tvy+1.6*(f.ty-f.wy)+f.avoidY*1.25;
-        if(f.rayWeight>.005){
-          dx+=(f.safeX-dx)*f.rayWeight;dy+=(f.safeY-dy)*f.rayWeight;dz+=(f.safeZ-dz)*f.rayWeight;
-        }
-        swim(f,dt,atan2(dx,-dz),min(2.15,hypot(dx,dy,dz)),dy,f.rayWeight>.1?4.8:3,3.2);
-        const x=f.tx-f.wx,y=f.ty-f.wy,z=f.tz-f.wz;
-        if(!danger&&x*x+y*y+z*z<.000064&&abs(angle(atan2(f.tvx,-f.tvz)-f.yaw))<.055&&
-          abs(f.pitch-atan2(f.tvy,hypot(f.tvx,f.tvz)))<.04){
-          f.formation=true;inFormation(f);
-        }
-      }
-      f.phase=(f.phase+dt*(5.6+f.temper*3+f.speed*3.4))%tau;
+      const h2=f.tvx*f.tvx+f.tvz*f.tvz;
+      const speed=Math.sqrt(h2+f.tvy*f.tvy);
+      f.phase=(f.phase+dt*(5.6+f.temper*3+speed*3.4))%tau;
+      deepPoses[k]=Math.round(f.tx*1000)||0;deepPoses[k+1]=Math.round(f.ty*1000)||0;deepPoses[k+2]=Math.round(f.tz*1000)||0;
+      deepPoses[k+3]=Math.round(atan2(f.tvx,-f.tvz)*1000)||0;
+      deepPoses[k+4]=Math.round(atan2(f.tvy,Math.sqrt(h2))*1000)||0;
+      deepPoses[k+5]=Math.round(f.phase*1000)||0;
     }
   }
   // Only these render poses go over the operator link. No integration on
@@ -249,7 +187,10 @@ export function shallows(room,tide,navigation){
   }
 
   function step(dt,t,profile){
+    const begin=profile?.now();
     for(const p of leaders)course(p,t);
+    guide(t,dt);
+    profile?.end('guide',begin);
     for(const c of tide.currents)c.visiting=0;
     for(const f of fish){
       if(f.guest){
@@ -258,11 +199,6 @@ export function shallows(room,tide,navigation){
         else c.visiting++;
       }
     }
-    // Use the previous actual velocities and both rays' future poses.
-    for(const f of all){f.oldWX=f.wx;f.oldWY=f.wy;f.oldWZ=f.wz;}
-    let phase=profile?.now();
-    avoid.prepare(t-dt,dt,profile);
-    profile?.end('avoidance',phase);
     for(let i=0;i<nearCount;i++){
       const f=fish[i],p=f.leader;
       let danger=null,nearest=Infinity;
@@ -318,7 +254,7 @@ export function shallows(room,tide,navigation){
       if(burst){
         yaw=f.escape+.12*wave;
         speed=1.48+min(1,(f.flee-t)*1.7)*(.8+.83*f.temper);
-        rate=11.5;accel=8.8;
+        rate=7.5;accel=7;
       }
       if(!burst&&t<f.veer){
         yaw=f.detour+.13*wave;
@@ -338,41 +274,15 @@ export function shallows(room,tide,navigation){
         const cap=clamp((nearest-1.16)*1.45,.45,1.46);
         yaw=out+clamp(angle(yaw-out),-cap,cap);
         speed=max(speed,nearest<1.4?2.1:.84);
-        rate=10.5;accel=8;
+        rate=7;accel=6.5;
       }
-      // Steering from collision forecasting combines with the desired
-      // guest/leader course; escape from active visitors still has priority.
-      const weight=danger?.44:1;
-      let X=sin(yaw)*speed+f.avoidX*weight,Z=-cos(yaw)*speed+f.avoidZ*weight;
-      let climb=clamp((depth+.055*wave-f.wy)*1.25,-.64,.64)+f.avoidY*weight;
-      if(burst||danger)climb*=.32;
-      if(f.rayWeight>.005){
-        const k=f.rayWeight*(danger?.66:1);
-        X+=(f.safeX-X)*k;Z+=(f.safeZ-Z)*k;climb+=(f.safeY-climb)*k;
-        rate=max(rate,4.8);accel=max(accel,5.1);
-      }
-      const cap=burst?3.15:danger||f.rayWeight>.1?2.8:1.85;
-      const turn=swim(f,dt,atan2(X,-Z),min(cap,hypot(X,climb,Z)),climb,rate,accel,room.center);
+      const climb=clamp((depth+.055*wave-f.wy)*1.25,-.64,.64)*((burst||danger) ? .32 : 1);
+      const turn=swim(f,dt,yaw,min(burst?3.15:danger?2.8:1.85,Math.sqrt(speed*speed+climb*climb)),climb,rate,accel,room.center);
+      toFloor(f);
       f.phase=(f.phase+dt*(3.25+1.97*f.temper+f.speed*5.4+min(3,abs(turn))))%tau;
     }
-    advanceDeep(dt,t);
-    phase=profile?.now();
-    avoid.separate(t,dt,4,profile);
-    profile?.end('avoidance',phase);
-    profile?.end('contacts',phase);
-    const rate=dt?1/dt:0,k=1-exp(-12*dt);
-    for(const f of all){
-      if(f.formation)continue;
-      // Measure actual displacement, including the very small final
-      // contact corrections, for the next forecast.
-      f.vx+=(clamp((f.wx-f.oldWX)*rate,-4,4)-f.vx)*k;
-      f.vy+=(clamp((f.wy-f.oldWY)*rate,-3,3)-f.vy)*k;
-      f.vz+=(clamp((f.wz-f.oldWZ)*rate,-4,4)-f.vz)*k;
-    }
-    fish.forEach(toFloor);
   }
   return function advance(dt,t,profile){
-    now=t;
     for(const r of tide.runs){
       if(r.sent)continue;
       r.sent=true;
@@ -387,14 +297,9 @@ export function shallows(room,tide,navigation){
       poses[k+4]=f.yaw;poses[k+5]=f.pitch;
       poses[k+6]=f.home+(2+f.link-f.home)*f.interest;poses[k+7]=f.phase;
     }
-    let freeBackground=0;
-    for(let i=0;i<deep.length;i++){
-      const f=deep[i],k=i*6;
-      if(!f.formation)freeBackground++;
-      deepPoses[k]=Math.round(f.wx*1000)||0;deepPoses[k+1]=Math.round(f.wy*1000)||0;deepPoses[k+2]=Math.round(f.wz*1000)||0;
-      deepPoses[k+3]=Math.round(angle(f.yaw)*1000)||0;deepPoses[k+4]=Math.round(f.pitch*1000)||0;deepPoses[k+5]=Math.round(f.phase*1000)||0;
-    }
-    tide.freeBackground=freeBackground;
+    const begin=profile?.now();
+    advanceDeep(dt,t);
+    profile?.end('background',begin);
   };
 }
 
@@ -423,8 +328,8 @@ export function floorOrientation({floor,center:[cx,cz]}){
 }
 
 export function schools(room){
-  const orientation=floorOrientation(room),overhead=new Float32Array(3200);
-  const samples=deepPopulation(),data=new Float32Array(8*3200);
+  const capacity=nearCount+deepCount,orientation=floorOrientation(room),overhead=new Float32Array(capacity);
+  const samples=deepPopulation(),data=new Float32Array(8*capacity);
   // Consume simulation-owned poses for both shallow and distant schools.
   // No local integration: a newly connected operator sees the same fish.
   return function update({tide}){

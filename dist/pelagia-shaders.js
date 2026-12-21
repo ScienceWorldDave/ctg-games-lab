@@ -96,6 +96,7 @@ layout(location=7) in vec3 rest;
 uniform int depthOnly,galleryView;
 flat out float overhead;
 uniform vec4 animal,pose;
+uniform vec2 restingYaw;
 out vec3 P,N,C,L;
 flat out int kind;
 flat out float species;
@@ -129,6 +130,14 @@ void main(){
     vec3 bitangent=cross(normal,tangent);
     N=m*normalize(cross(flap(pos+tangent*.004)-deformed,flap(pos+bitangent*.004)-deformed));
     P=animal.xyz+animal.w*(m*deformed);
+  }else if((kind==17||kind==21||kind==23)&&dot(restingYaw,restingYaw)>.5){
+    // The buried fish has fixed roll/pitch and zero swim power. Apply the
+    // same fin flutter, gill motion and normal shear to its static pose.
+    float x=rest.x,z=rest.z,fins=26.*t-14.*z+2.*x;
+    float gill=sat(1.-abs(z+.311)*9.)*sat(.12-x)*sat(rest.y*13.);
+    P.y+=.009*x*x*sin(fins)+.015*gill*sin(4.5*t);
+    vec2 shear=.009*N.y*vec2(-2.*x*(sin(fins)+x*cos(fins)),14.*x*x*cos(fins));
+    N.xz+=mat2(restingYaw,vec2(-restingYaw.y,restingYaw.x))*shear;
   }else if(kind==8){
     P.x+=sq(C.g)*.18*sin(1.37*t+P.x*2.+P.z*1.91);
     P.z+=sq(C.g)*.14*cos(t+P.z*2.35);

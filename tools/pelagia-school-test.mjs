@@ -1,37 +1,58 @@
+// Test the actual positions used for rendering. Individual fish can graze
+// a passing wing, but a ray should not plough through the core of a shoal.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {parseGallery,createPlayer} from '../dist/game.js';
 import {pelagia} from '../dist/pelagia.js';
+import {circuit} from '../dist/pelagia-navigation.js';
 import {deepCount,nearCount,schools} from '../dist/pelagia-school.js';
-import {body,fishGap,rayGap} from '../dist/pelagia-avoidance.js';
+
 const room=parseGallery(fs.readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
-const game=pelagia(room),render=schools(room),visitors=[createPlayer(room.center,0)];
 assert.equal(deepCount,864);assert.equal(nearCount,150);
-let minFormation=deepCount,observation=0,contacts=0,rayContacts=0;
-const cell=.5,key=(x,y,z)=>x+256*y+65536*z;
-for(let i=0;i<30*84;i++){
-  // Run for a full inner-school circuit, including visitor-driven manta passes.
-  game.tick(1/30,visitors);
-  minFormation=Math.min(minFormation,deepCount-game.tide.freeBackground);
-  if(i%15)continue;
-  const {data,count}=render(game);assert.equal(count,1014);
-  const cells=new Map();
-  for(let j=0;j<deepCount;j++){
-    const k=j*8,a={wx:data[k],wy:data[k+1],wz:data[k+2],size:data[k+3],yaw:data[k+4],pitch:data[k+5]};body(a);
-    const x=Math.floor(a.wx/cell),y=Math.floor(a.wy/cell),z=Math.floor(a.wz/cell);
-    for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){
-      const bucket=cells.get(key(x+dx,y+dy,z+dz));if(!bucket)continue;
-      for(const b of bucket){
-        if(Math.hypot(a.wx-b.wx,a.wy-b.wy,a.wz-b.wz)>a.half+a.radius+b.half+b.radius)continue;
-        if(fishGap(a,b)<-.015)contacts++;
+for(const position of [null,room.center,[3,4],[7,6]]){
+  const game=pelagia(room),render=schools(room),players=position?[createPlayer(position,0)]:[];
+  let closest=Infinity,most=0;
+  for(let i=0;i<30*circuit;i++){
+    game.tick(1/30,players);
+    if(i%3)continue;
+    const {data,count}=render(game);
+    assert.equal(count,1014);
+    for(const ray of game.tide.rays){
+      const [x,y,z]=ray.p;
+      for(let start=0,n;start<count;start+=n){
+        n=start<deepCount?96:30;
+        let X=0,Y=0,Z=0,inside=0;
+        for(let k=start*8;k<(start+n)*8;k+=8){
+          const dx=data[k]-x,dy=data[k+1]-y,dz=data[k+2]-z;
+          X+=dx;Y+=dy;Z+=dz;
+          if(dx*dx+dz*dz+4*dy*dy<1.5**2*ray.size**2)inside++;
+        }
+        closest=Math.min(closest,Math.hypot(X,Y,Z)/n);
+        most=Math.max(most,inside/n);
       }
     }
-    const q=key(x,y,z);if(!cells.has(q))cells.set(q,[]);cells.get(q).push(a);
-    for(const r of game.tide.rays)if(rayGap(a,r)<-.025)rayContacts++;
-    observation++;
   }
+  console.log('Manta and school centres',position,{closest,most});
+  assert(closest>1.65);
+  assert(most<.25);
 }
-console.log('Full lane circuit and ray encounters', {minFormation,observation,contacts,rayContacts});
-assert(minFormation>deepCount*.5,'Most background fish should resume their reserved school slots');
-assert(contacts<observation*.002,'School slots must maintain rare physical contacts');
-assert(rayContacts<observation*.0003,'Background swimmers must evade passing rays');
+// Visitors repeatedly crossing schools and performing jumps must never
+// displace a swimmer laterally or teleport it to a formation slot.
+const chase=pelagia(room),p=createPlayer(room.center,0);
+let before=chase.tide.fish.slice();
+for(let i=0;i<1800;i++){
+  p.point=[5+3*Math.sin(i*.021),4+2*Math.sin(i*.031)];
+  if(i%150===90)chase.jump(p);
+  chase.tick(1/60,[p]);
+  const a=chase.tide.fish;
+  for(let k=0;k<a.length;k+=8){
+    const x=a[k]-before[k],y=a[k+1]-before[k+1],z=a[k+2]-before[k+2];
+    const v=Math.hypot(x,y,z),yaw=a[k+4],pitch=a[k+5];
+    const forward=Math.cos(pitch)*(x*Math.sin(yaw)-z*Math.cos(yaw))+y*Math.sin(pitch);
+    assert(v*60<=3.151);
+    assert(Math.abs(forward-v)<1e-8);
+    assert(Math.abs(yaw-before[k+4])<=7.501/60);
+  }
+  before=a.slice();
+}
+console.log('Chase, jump, forward motion and speed limits passed');

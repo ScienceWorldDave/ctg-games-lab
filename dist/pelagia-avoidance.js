@@ -32,24 +32,50 @@ export function fishGap(a,b){
 const neighbours=[];
 for(let z=0;z<=1;z++)for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++)
   if(z>0||y>0||y===0&&x>0)neighbours.push(key(x,y,z));
-function makeGrid(fish,lead,cell,visit){
-  const cells=new Map(),invCell=1/cell;
-  for(let i=0;i<fish.length;i++){
-    const a=fish[i],x=Math.floor((a.wx+lead*a.vx)*invCell),y=Math.floor((a.wy+lead*a.vy)*invCell),z=Math.floor((a.wz+lead*a.vz)*invCell);
-    const k=key(x,y,z);let bucket=cells.get(k);
-    if(!bucket)cells.set(k,bucket=[]);bucket.push(i);
-  }
-  for(const [base,bucket] of cells){
-    for(let i=0;i<bucket.length;i++)for(let j=0;j<i;j++){
-      const a=bucket[i],b=bucket[j];visit(fish[a],fish[b],a,b);
+function grid(fish){
+  const cells=new Map(),buckets=[],keys=[],n=fish.length;
+  const X=new Float64Array(n),Y=new Float64Array(n),Z=new Float64Array(n),r=new Float64Array(n);
+  return function visitGrid(lead,cell,visit){
+    const inv=1/cell;let used=0;
+    cells.clear();
+    for(let i=0;i<n;i++){
+      const a=fish[i],x=X[i]=a.wx+lead*a.vx,y=Y[i]=a.wy+lead*a.vy,z=Z[i]=a.wz+lead*a.vz;
+      r[i]=a.radius+a.half;
+      const k=key(Math.floor(x*inv),Math.floor(y*inv),Math.floor(z*inv));
+      let id=cells.get(k);
+      if(id===undefined){
+        id=used++;cells.set(k,id);keys[id]=k;
+        if(buckets[id]){
+          buckets[id].active.length=0;buckets[id].stable.length=0;
+        }else buckets[id]={active:[],stable:[]};
+      }
+      buckets[id][a.formation?'stable':'active'].push(i);
     }
-    for(const offset of neighbours){
-      const other=cells.get(base+offset);if(!other)continue;
-      for(const a of bucket)for(const b of other){
-        if(a>b)visit(fish[a],fish[b],a,b);else visit(fish[b],fish[a],b,a);
+    // Reserved school slots stay apart without individual pair prediction.
+    // All free swimmers still test against both types in neighbouring cells.
+    const check=lead===0;
+    function compare(A,B,same){
+      const count=A.length,len=B.length;
+      if(!count||!len)return;
+      for(let i=0;i<count;i++){
+        const a=A[i],x=X[a],y=Y[a],z=Z[a],ra=r[a]+.075,stop=same?i:len;
+        for(let j=0;j<stop;j++){
+          const b=B[j];
+          if(check){const dx=x-X[b],dy=y-Y[b],dz=z-Z[b],reach=ra+r[b];if(dx*dx+dy*dy+dz*dz>=reach*reach)continue;}
+          if(a>b)visit(fish[a],fish[b],a,b);else visit(fish[b],fish[a],b,a);
+        }
       }
     }
-  }
+    for(let id=0;id<used;id++){
+      const {active,stable}=buckets[id],base=keys[id];
+      compare(active,active,true);compare(active,stable,false);
+      for(let k=0;k<neighbours.length;k++){
+        const otherId=cells.get(base+neighbours[k]);if(otherId===undefined)continue;
+        const other=buckets[otherId];
+        compare(active,other.active,false);compare(active,other.stable,false);compare(stable,other.active,false);
+      }
+    }
+  };
 }
 // Ray collision envelopes follow the same wing beat, pitch and bank
 // as the rendered animal. Overlapping ellipsoids approximate the foil,
@@ -84,23 +110,28 @@ function rayShape(r){
   lobe(0,.035,2.35,.16,.12,.58);
   lobe(0,.035,3.28,.18,.12,.67);
   lobe(0,.035,3.86,.15,.12,.34);
-  return {x,y,z,right,up,f,pieces,size:s};
-}
-function local(shape,x,y,z){
-  const {right:r,up:u,f}=shape;
-  return [r[0]*x+r[1]*y+r[2]*z,u[0]*x+u[1]*y+u[2]*z,-f[0]*x-f[1]*y-f[2]*z];
+  const inflate=.24,q=sqrt(5),lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+  for(const p of pieces)for(let i=0;i<3;i++){
+    const d=q*(p[3+i]+inflate);
+    lo[i]=min(lo[i],p[i]-d);hi[i]=max(hi[i],p[i]+d);
+  }
+  return {x,y,z,right,up,f,pieces,size:s,lo,hi,reach2:(s*4.3+1)**2};
 }
 // Signed clearance from the conservative animated envelope.
 function gapAt(a,shape,x,y,z){
   x-=shape.x;y-=shape.y;z-=shape.z;
-  if(x*x+y*y+z*z>(shape.size*4.3+1.0)**2)return 4;
-  const [X,Y,Z]=local(shape,x,y,z),[fx,fy,fz]=local(shape,a.fx,a.fy,a.fz);
+  if(x*x+y*y+z*z>shape.reach2)return 4;
+  const {right:r,up:u,f,lo,hi,pieces}=shape;
+  const X=r[0]*x+r[1]*y+r[2]*z,Y=u[0]*x+u[1]*y+u[2]*z,Z=-f[0]*x-f[1]*y-f[2]*z;
+  if(a.radius+a.half<=.24&&(X<lo[0]||X>hi[0]||Y<lo[1]||Y>hi[1]||Z<lo[2]||Z>hi[2]))return 4;
+  const fx=a.fx,fy=a.fy,fz=a.fz;
+  const dx=a.radius+a.half*abs(r[0]*fx+r[1]*fy+r[2]*fz),dy=a.radius+a.half*abs(u[0]*fx+u[1]*fy+u[2]*fz),dz=a.radius+a.half*abs(f[0]*fx+f[1]*fy+f[2]*fz);
   let gap=4;
-  for(const [px,py,pz,rx,ry,rz] of shape.pieces){
-    const aX=rx+a.radius+a.half*abs(fx),aY=ry+a.radius+a.half*abs(fy),aZ=rz+a.radius+a.half*abs(fz);
-    const u=(X-px)/aX,v=(Y-py)/aY,w=(Z-pz)/aZ,n2=u*u+v*v+w*w;
+  for(let i=0;i<pieces.length;i++){
+    const p=pieces[i],aX=p[3]+dx,aY=p[4]+dy,aZ=p[5]+dz;
+    const u=(X-p[0])/aX,v=(Y-p[1])/aY,w=(Z-p[2])/aZ,n2=u*u+v*v+w*w;
     if(n2>5)continue;
-    const n=sqrt(n2),g=hypot(u/aX,v/aY,w/aZ);
+    const n=sqrt(n2),gx=u/aX,gy=v/aY,gz=w/aZ,g=sqrt(gx*gx+gy*gy+gz*gz);
     gap=min(gap,(n-1)*(g>1e-6?n/g:min(aX,aY,aZ)));
   }
   return gap;
@@ -109,7 +140,7 @@ export function rayGap(a,r){return gapAt(a,rayShape(r),a.wx,a.wy,a.wz);}
 function rayCourse(a,frames,dt){
   // Predict a fish's trajectory assuming a gradual, rather than instant,
   // velocity change. Evaluate the foil at each future wingbeat.
-  function cost(vx,vy,vz){
+  function cost(vx,vy,vz,limit=Infinity){
     let score=0,nearest=4;
     for(const {lead,shapes} of frames){
       const lag=min(lead,.22),h=lead-lag*.55;
@@ -119,6 +150,7 @@ function rayCourse(a,frames,dt){
         const gap=gapAt(a,shape,x,y,z);
         nearest=min(nearest,gap);
         score+=max(0,.15-gap)**2*(1.6-.32*lead);
+        if(score>=limit)return [score,nearest];
       }
     }
     return [score,nearest];
@@ -142,9 +174,10 @@ function rayCourse(a,frames,dt){
   for(const q of candidates){
     const [x,y,z]=q;
     if(y<-.3&&a.wy<-.98)continue;
-    const [risk]=cost(x,y,z);
     const penalty=.065*((x-vx)**2+(y-vy)**2+(z-vz)**2)+
       (a.rayWeight>.1?.085*((x-a.safeX)**2+(y-a.safeY)**2+(z-a.safeZ)**2):0);
+    if(penalty>=value)continue;
+    const [risk]=cost(x,y,z,(value-penalty)/36);
     const v=risk*36+penalty;
     if(v<value){value=v;best=q;}
   }
@@ -161,21 +194,26 @@ function shift(a,x,y,z){
   // Limit the *sum* of contact corrections, not each neighbouring pair.
   // For a near fish vertical parallax magnifies tiny depth changes, so
   // favour steering before contact and reserve a smaller correction budget.
-  const n=hypot(x,y,z),weighted=a.near?hypot(x,y*4.1,z):n;
+  const weighted=sqrt(x*x+y*y*(a.near?16.81:1)+z*z);
   const k=min(1,a.budget/(weighted||1));
   if(k<=0)return;
+  if(a.formation)a.formation=false;
   a.wx+=x*k;a.wy+=y*k;a.wz+=z*k;a.budget=max(0,a.budget-weighted*k);
 }
 function pushRay(a,shape){
   const x=a.wx-shape.x,y=a.wy-shape.y,z=a.wz-shape.z;
-  if(x*x+y*y+z*z>(shape.size*4.3+1.0)**2)return false;
-  const [X,Y,Z]=local(shape,x,y,z),[fx,fy,fz]=local(shape,a.fx,a.fy,a.fz);
+  if(x*x+y*y+z*z>shape.reach2)return false;
+  const {right:r,up:u,f,lo,hi,pieces}=shape;
+  const X=r[0]*x+r[1]*y+r[2]*z,Y=u[0]*x+u[1]*y+u[2]*z,Z=-f[0]*x-f[1]*y-f[2]*z;
+  if(a.radius+a.half<=.24&&(X<lo[0]||X>hi[0]||Y<lo[1]||Y>hi[1]||Z<lo[2]||Z>hi[2]))return false;
+  const fx=a.fx,fy=a.fy,fz=a.fz;
+  const ex=a.radius+a.half*abs(r[0]*fx+r[1]*fy+r[2]*fz),ey=a.radius+a.half*abs(u[0]*fx+u[1]*fy+u[2]*fz),ez=a.radius+a.half*abs(f[0]*fx+f[1]*fy+f[2]*fz);
   let best=0,ox=0,oy=0,oz=0;
-  for(const [px,py,pz,rx,ry,rz] of shape.pieces){
-    const aX=rx+a.radius+a.half*abs(fx),aY=ry+a.radius+a.half*abs(fy),aZ=rz+a.radius+a.half*abs(fz);
-    const u=(X-px)/aX,v=(Y-py)/aY,w=(Z-pz)/aZ,n2=u*u+v*v+w*w;
+  for(let i=0;i<pieces.length;i++){
+    const p=pieces[i],aX=p[3]+ex,aY=p[4]+ey,aZ=p[5]+ez;
+    const u=(X-p[0])/aX,v=(Y-p[1])/aY,w=(Z-p[2])/aZ,n2=u*u+v*v+w*w;
     if(n2>1.4)continue;
-    const n=sqrt(n2),gx=u/aX,gy=v/aY,gz=w/aZ,g=hypot(gx,gy,gz)||1;
+    const n=sqrt(n2),gx=u/aX,gy=v/aY,gz=w/aZ,g=sqrt(gx*gx+gy*gy+gz*gz)||1;
     const gap=(n-1)*(n>1e-6?n/g:min(aX,aY,aZ));
     const force=min(.075,.018-gap);
     if(force<=best)continue;
@@ -183,17 +221,18 @@ function pushRay(a,shape){
     if(n<.0001){ox=0;oy=1;oz=0;}
   }
   if(!best)return false;
-  const {right:r,up:u,f}=shape;
   const dx=r[0]*ox+u[0]*oy-f[0]*oz,dy=r[1]*ox+u[1]*oy-f[1]*oz,dz=r[2]*ox+u[2]*oy-f[2]*oz;
   // Wing contact is rare and has priority over the soft school spacing.
   // The minimum clearance correction never rotates the fish or reflects
   // its velocity. Forecast steering normally prevents reaching this case.
+  if(a.formation)a.formation=false;
   a.wx+=dx*best;a.wy+=dy*best;a.wz+=dz*best;
   return true;
 }
 
 export function traffic(fish,navigation,flounder){
   let lastPairs=-Infinity;
+  const makeGrid=grid(fish),pairs=[];
   function prepare(t,dt,profile){
     for(const a of fish){body(a);a.rayWeight??=0;}
     // Pair forecasts are stable over two projection frames. The tighter
@@ -202,7 +241,7 @@ export function traffic(fish,navigation,flounder){
     if(t-lastPairs>=1/30-1e-6){
       lastPairs=t;
       for(const a of fish){a.pairX=0;a.pairY=0;a.pairZ=0;}
-      makeGrid(fish,.30,.76,(a,b,i,j)=>{
+      makeGrid(.30,.76,(a,b,i,j)=>{
       const x=a.wx-b.wx,y=a.wy-b.wy,z=a.wz-b.wz;
       const vx=a.vx-b.vx,vy=a.vy-b.vy,vz=a.vz-b.vz;
       const d2=x*x+y*y+z*z;
@@ -213,20 +252,20 @@ export function traffic(fish,navigation,flounder){
       const px=x+t*vx,py=y+t*vy,pz=z+t*vz;
       if(px*px+py*py+pz*pz>reach*reach&&d2>reach*reach)return;
       let [nx,ny,nz]=spines(a,b,px,py,pz);
-      let d=hypot(nx,ny,nz);
+      let d=sqrt(nx*nx+ny*ny+nz*nz);
       let gap=d-a.radius-b.radius;
       const margin=.052+.16*min(.65,sqrt(vel2));
       if(gap>=margin)return;
       // At a head-on encounter a consistent vertical pass is cheaper
       // than a U-turn. A small deterministic tie break resolves exact
       // coincident trajectories without random jitter.
-      if(d<.0002){nx=.22;ny=(i+j)%2?1:-1;nz=.15;d=hypot(nx,ny,nz);}
+      if(d<.0002){nx=.22;ny=(i+j)%2?1:-1;nz=.15;d=sqrt(nx*nx+ny*ny+nz*nz);}
       const force=min(1.9,(margin-gap)*11)/(1+.55*t);
       // Crossing traffic generally changes depth first. This avoids
       // turning two approaching fish nose-to-nose as they try to pass.
       if(t>.08&&vel2>.32){
         const side=abs(y)>.009?Math.sign(y):Math.sign(ny)||((i+j)%2?1:-1);
-        ny+=side*.065;d=hypot(nx,ny,nz)||1;
+        ny+=side*.065;d=sqrt(nx*nx+ny*ny+nz*nz)||1;
       }
       nx*=force/d;ny*=force/d;nz*=force/d;
       a.pairX+=nx;a.pairY+=ny;a.pairZ+=nz;b.pairX-=nx;b.pairY-=ny;b.pairZ-=nz;
@@ -262,7 +301,7 @@ export function traffic(fish,navigation,flounder){
     // coherently after the closest approach (no frame-to-frame dithering).
     const k=1-exp(-11*dt);
     for(const a of fish){
-      const n=max(1,hypot(a.ax,a.ay,a.az)/2.6);
+      const n=max(1,sqrt(a.ax*a.ax+a.ay*a.ay+a.az*a.az)/2.6);
       a.avoidX+=(a.ax/n-a.avoidX)*k;
       a.avoidY+=(a.ay/n-a.avoidY)*k;
       a.avoidZ+=(a.az/n-a.avoidZ)*k;
@@ -273,15 +312,11 @@ export function traffic(fish,navigation,flounder){
     const shapes=[rayShape(navigation.pose(t,0)),rayShape(navigation.pose(t,1))];
     let rayContact=false;
     for(const a of fish)for(const shape of shapes)if(pushRay(a,shape))rayContact=true;
-    const pairs=[];
+    pairs.length=0;
     const phase=profile?.now();
     // Gather a conservative shortlist once. Subsequent small overlap
     // corrections revisit these possible contacts, not the entire ocean.
-    makeGrid(fish,0,.54,(a,b,i,j)=>{
-      const x=a.wx-b.wx,y=a.wy-b.wy,z=a.wz-b.wz;
-      const reach=a.radius+b.radius+a.half+b.half+.075;
-      if(x*x+y*y+z*z<reach*reach)pairs.push(i,j);
-    });
+    makeGrid(0,.54,(a,b,i,j)=>pairs.push(i,j));
     profile?.end('contactGrid',phase);
     for(let it=0;it<iterations;it++){
       let changed=it===0&&rayContact;
@@ -290,10 +325,10 @@ export function traffic(fish,navigation,flounder){
         const i=pairs[q],j=pairs[q+1],a=fish[i],b=fish[j];
         const x=a.wx-b.wx,y=a.wy-b.wy,z=a.wz-b.wz,reach=a.radius+b.radius+a.half+b.half+.004;
         if(x*x+y*y+z*z>=reach*reach||a.budget+b.budget<.00001)continue;
-        let [nx,ny,nz]=spines(a,b,x,y,z),d=hypot(nx,ny,nz);
+        let [nx,ny,nz]=spines(a,b,x,y,z),d=sqrt(nx*nx+ny*ny+nz*nz);
         const overlap=a.radius+b.radius+.002-d;
         if(overlap<=0)continue;
-        if(d<.0002){nx=.12;ny=(i+j)%2?1:-1;nz=.13;d=hypot(nx,ny,nz);}
+        if(d<.0002){nx=.12;ny=(i+j)%2?1:-1;nz=.13;d=sqrt(nx*nx+ny*ny+nz*nz);}
         changed=true;
         const k=min(overlap*.55,dt>.1?.08:.030)/d;
         nx*=k;ny*=k;nz*=k;

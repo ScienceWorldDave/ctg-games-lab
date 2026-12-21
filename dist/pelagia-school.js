@@ -7,7 +7,8 @@ const {cos,sin,PI,atan2,hypot,abs,exp,min,max}=Math;
 const tau=2*PI;
 const angle=a=>atan2(sin(a),cos(a));
 const smooth=x=>clamp(x)**2*(3-2*clamp(x));
-const deepCount=1728,pods=10,perPod=30,deepPods=18,deepPer=96;
+const pods=5,perPod=30,deepPods=9,deepPer=96;
+export const deepCount=deepPods*deepPer;
 // Seeded continuous samples within an ellipsoid, not a jittered lattice.
 // Different volumes and eccentricities give each shoal its own silhouette.
 function scatter(rng,along,across,high){
@@ -93,26 +94,73 @@ export function shallows(room,tide,navigation){
       size:.235+.167*rng(),depth,yaw,
       speed:reefScale*hypot(leader.vx,leader.vz),phase:tau*rng(),temper:rng(),seed:tau*rng(),
       next:.28+rng()*1.35,until:0,flee:0,escape:0,veer:0,detour:0,guest:null,
-      side:0,watch:0,interest:0,link:0,home:leader===leaders[4]||leader===leaders[7]?1:0};
+      side:0,watch:0,interest:0,link:0,home:leader===leaders[2]?1:0};
   });
   const deep=deepPopulation(),deepPoses=tide.deep=new Array(deepCount*6);
-  const leadersDeep=Array.from({length:deepPods},(_,j)=>({j,r:5.6+1.20*(j%4),rate:(j%2?1:-1)*(.085+.013*(j%3)),phase:.42*sin(j*2.39)}));
+  // Reserve irregular, body-sized slots in each background school. A lane
+  // preserves those relative positions while the whole shoal turns and breathes.
+  const slots=randomStream(801347);
+  for(let j=0;j<deepPods;j++){
+    const first=j*deepPer,placed=[];
+    for(let i=first;i<first+deepPer;i++){
+      const f=deep[i];
+      const radius=2.62+.32*cos(j*2.4),width=1.12+.13*sin(j*2.4),height=.56+.045*cos(j*1.7);
+      let chosen;
+      for(let attempt=0;attempt<6000;attempt++){
+        const q=scatter(slots,radius,width,height);
+        if(placed.every(o=>{
+          const size=f.size+o.size;
+          const along=max(0,.85*abs(q[0]-o.along)-.38*size),across=.85*(q[1]-o.across),high=.85*(q[2]-o.high);
+          const clearance=.185*size+.09;
+          return along*along+across*across+high*high>clearance*clearance;
+        })){chosen=q;break;}
+      }
+      if(!chosen)throw Error('Cannot reserve a background fish slot');
+      [f.along,f.across,f.high]=chosen;
+      placed.push(f);
+    }
+  }
+  // Three separate circuits, each with three staggered schools. The
+  // inner/outer radii and depth bands leave space for physical shoals,
+  // while the off-axis views can still see them overlap in projection.
+  const leadersDeep=Array.from({length:deepPods},(_,j)=>{
+    const lane=j%3,rank=Math.floor(j/3);
+    return {j,lane,r:6.3+4.25*(lane%2),height:.92+1.72*Math.floor(lane/2),
+      rate:(lane%2?1:-1)*(.087+.008*(lane%3)),phase:rank*tau/3+lane*.53};
+  });
   function deepCourse(t){
     for(const p of leadersDeep){
-      const a=p.j*tau/deepPods+p.phase+p.rate*t,r=p.r+.55*sin(3*a+p.j);
+      const a=p.phase+p.rate*t,r=p.r+.20*sin(3*a+p.lane);
       p.c=cos(a);p.s=sin(a);p.dir=Math.sign(p.rate);
       p.x=cx+r*p.s;p.z=cz-r*p.c;
-      const dr=1.65*cos(3*a+p.j)*p.rate;
+      const dr=.60*cos(3*a+p.lane)*p.rate;
       p.vx=dr*p.s+r*p.c*p.rate;p.vz=-dr*p.c+r*p.s*p.rate;
-      p.y=.90+(p.j%3)*.95+.49*sin(2*a+.42*p.j);
-      p.vy=.98*cos(2*a+.42*p.j)*p.rate;
+      p.y=p.height+.10*sin(2*a+.42*p.lane);
+      p.vy=.20*cos(2*a+.42*p.lane)*p.rate;
+      p.longScale=1+.07*sin(t*.24+p.j);p.longRate=.0168*cos(t*.24+p.j);
+      p.sideScale=1+.07*cos(t*.18+p.j);p.sideRate=-.0126*sin(t*.18+p.j);
+      p.highScale=1+.045*sin(t*.31+p.j);p.highRate=.01395*cos(t*.31+p.j);
     }
   }
   function homeDeep(f,t){
     const p=leadersDeep[f.pod],s=p.dir;
-    const along=f.along*(1+.12*sin(t*.27+p.j))+.29*sin(t*.38+f.seed),across=f.across*(1+.15*cos(t*.22+p.j))+.19*cos(t*.47+f.seed);
+    const along=f.along*p.longScale+.023*sin(t*.38+f.seed),across=f.across*p.sideScale+.023*cos(t*.47+f.seed);
+    const da=f.along*p.longRate+.00874*cos(t*.38+f.seed),dc=f.across*p.sideRate-.01081*sin(t*.47+f.seed);
     f.tx=p.x+p.c*along*s+p.s*across;f.tz=p.z+p.s*along*s-p.c*across;
-    f.ty=p.y+f.high+.16*sin(t*.63+f.seed);
+    f.ty=p.y+f.high*p.highScale+.019*sin(t*.63+f.seed);
+    // Feed forward the derivative of the individual slot, including
+    // the rotation and breathing of the entire school.
+    f.tvx=p.vx+p.c*da*s-p.s*along*s*p.rate+p.s*dc+p.c*across*p.rate;
+    f.tvz=p.vz+p.s*da*s+p.c*along*s*p.rate-p.c*dc+p.s*across*p.rate;
+    f.tvy=p.vy+f.high*p.highRate+.01197*cos(t*.63+f.seed);
+  }
+  function inFormation(f){
+    f.wx=f.tx;f.wy=f.ty;f.wz=f.tz;
+    f.vx=f.tvx;f.vy=f.tvy;f.vz=f.tvz;
+    f.yaw+=angle(atan2(f.tvx,-f.tvz)-f.yaw);
+    const horizontal=hypot(f.tvx,f.tvz);
+    f.pitch=atan2(f.tvy,horizontal);f.tilt=0;f.speed=hypot(horizontal,f.tvy);
+    body(f);
   }
   const all=fish.concat(deep);
   function toFloor(f){
@@ -127,9 +175,7 @@ export function shallows(room,tide,navigation){
     f.vx=sin(f.yaw)*f.speed;f.vy=0;f.vz=-cos(f.yaw)*f.speed;
   }
   for(const f of deep){
-    f.seed=f.phase;homeDeep(f,0);const p=leadersDeep[f.pod];
-    f.wx=f.tx;f.wy=f.ty;f.wz=f.tz;f.vx=p.vx;f.vz=p.vz;f.vy=p.vy;
-    f.yaw=atan2(p.vx,-p.vz);f.pitch=0;f.speed=hypot(f.vx,f.vz);
+    f.seed=f.phase;homeDeep(f,0);f.yaw=atan2(f.tvx,-f.tvz);f.formation=true;inFormation(f);
   }
   for(const f of all){
     f.tilt=0;f.avoidX=0;f.avoidY=0;f.avoidZ=0;body(f);
@@ -145,14 +191,26 @@ export function shallows(room,tide,navigation){
   function advanceDeep(dt,t){
     deepCourse(t);
     for(const f of deep){
-      const p=leadersDeep[f.pod];homeDeep(f,t);
-      let dx=p.vx+.87*(f.tx-f.wx)+f.avoidX*1.1;
-      let dz=p.vz+.87*(f.tz-f.wz)+f.avoidZ*1.1;
-      let dy=p.vy+1.2*(f.ty-f.wy)+f.avoidY*1.25;
-      if(f.rayWeight>.005){
-        dx+=(f.safeX-dx)*f.rayWeight;dy+=(f.safeY-dy)*f.rayWeight;dz+=(f.safeZ-dz)*f.rayWeight;
+      homeDeep(f,t);
+      const danger=f.rayWeight>.005||f.avoidX*f.avoidX+f.avoidY*f.avoidY+f.avoidZ*f.avoidZ>.0036;
+      if(danger)f.formation=false;
+      if(f.formation)inFormation(f);
+      else{
+        // Any encounter can temporarily free an individual swimmer. Rejoin
+        // the reserved slot by ordinary swimming, never teleport to a shoal.
+        let dx=f.tvx+1.6*(f.tx-f.wx)+f.avoidX*1.1;
+        let dz=f.tvz+1.6*(f.tz-f.wz)+f.avoidZ*1.1;
+        let dy=f.tvy+1.6*(f.ty-f.wy)+f.avoidY*1.25;
+        if(f.rayWeight>.005){
+          dx+=(f.safeX-dx)*f.rayWeight;dy+=(f.safeY-dy)*f.rayWeight;dz+=(f.safeZ-dz)*f.rayWeight;
+        }
+        swim(f,dt,atan2(dx,-dz),min(2.15,hypot(dx,dy,dz)),dy,f.rayWeight>.1?4.8:3,3.2);
+        const x=f.tx-f.wx,y=f.ty-f.wy,z=f.tz-f.wz;
+        if(!danger&&x*x+y*y+z*z<.000064&&abs(angle(atan2(f.tvx,-f.tvz)-f.yaw))<.055&&
+          abs(f.pitch-atan2(f.tvy,hypot(f.tvx,f.tvz)))<.04){
+          f.formation=true;inFormation(f);
+        }
       }
-      swim(f,dt,atan2(dx,-dz),min(2.15,hypot(dx,dy,dz)),dy,f.rayWeight>.1?4.8:3,3.2);
       f.phase=(f.phase+dt*(5.6+f.temper*3+f.speed*3.4))%tau;
     }
   }
@@ -302,11 +360,11 @@ export function shallows(room,tide,navigation){
     avoid.separate(t,dt,4,profile);
     profile?.end('avoidance',phase);
     profile?.end('contacts',phase);
+    const rate=dt?1/dt:0,k=1-exp(-12*dt);
     for(const f of all){
-      const rate=dt?1/dt:0;
+      if(f.formation)continue;
       // Measure actual displacement, including the very small final
       // contact corrections, for the next forecast.
-      const k=1-exp(-12*dt);
       f.vx+=(clamp((f.wx-f.oldWX)*rate,-4,4)-f.vx)*k;
       f.vy+=(clamp((f.wy-f.oldWY)*rate,-3,3)-f.vy)*k;
       f.vz+=(clamp((f.wz-f.oldWZ)*rate,-4,4)-f.vz)*k;
@@ -329,11 +387,14 @@ export function shallows(room,tide,navigation){
       poses[k+4]=f.yaw;poses[k+5]=f.pitch;
       poses[k+6]=f.home+(2+f.link-f.home)*f.interest;poses[k+7]=f.phase;
     }
+    let freeBackground=0;
     for(let i=0;i<deep.length;i++){
       const f=deep[i],k=i*6;
+      if(!f.formation)freeBackground++;
       deepPoses[k]=Math.round(f.wx*1000)||0;deepPoses[k+1]=Math.round(f.wy*1000)||0;deepPoses[k+2]=Math.round(f.wz*1000)||0;
       deepPoses[k+3]=Math.round(angle(f.yaw)*1000)||0;deepPoses[k+4]=Math.round(f.pitch*1000)||0;deepPoses[k+5]=Math.round(f.phase*1000)||0;
     }
+    tide.freeBackground=freeBackground;
   };
 }
 

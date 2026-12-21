@@ -209,7 +209,9 @@ async function main(){
       lastReport=profile.finish({
         width:canvas.width,height:canvas.height,
         msaa:canvas.dataset.pelagiaMsaa,caustics:canvas.dataset.pelagiaCausticMsaa,
-        native:settings.pelagiaNative!==0,visitors:active.length,paused:settings.paused
+        native:settings.pelagiaNative!==0,visitors:active.length,paused:settings.paused,
+        fishCount:game.tide?game.tide.fish.length/8+game.tide.deep.length/6:undefined,
+        freeBackground:game.tide?.freeBackground
       });
       requestAnimationFrame(frame);
     }

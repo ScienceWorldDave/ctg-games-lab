@@ -315,6 +315,7 @@ function createPerformancePanel(){
     stat.textContent=Math.round(p.atlasFps)+' atlas fps';
     if(!panel.querySelector('details').open)return;
     meta.textContent=p.width+' × '+p.height+' atlas · '+p.visitors+' visitors'+
+      (p.fishCount!=null?' · '+p.fishCount+' fish · '+p.freeBackground+' background detours':'')+
       (p.msaa!=null?' · '+p.msaa+'× MSAA · '+p.caustics+'× caustics · '+(p.native?'native':'half-res'):'')+
       (p.paused?' · Simulation paused':'')+' · '+p.callbackFps.toFixed(1)+' callbacks/s · '+p.skippedPercent.toFixed(1)+'% GPU-busy skips';
     operator.textContent=op?'Operator · '+(op.rows.interval?.avg?1000/op.rows.interval.avg:0).toFixed(1)+' callbacks/s · Preview '+(freeze.checked?'paused':fmt(op.rows.preview?.avg)+' ms CPU')+

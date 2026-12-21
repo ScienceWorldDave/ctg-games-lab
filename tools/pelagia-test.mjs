@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {parseGallery,createPlayer,spawn,rayHit} from '../dist/game.js';
 import {pelagia,swimDemo} from '../dist/pelagia.js';
 import {orbitCamera} from '../dist/render.js';
-import {schools,floorOrientation,nearCount} from '../dist/pelagia-school.js';
+import {schools,floorOrientation,nearCount,deepCount} from '../dist/pelagia-school.js';
 import {waterAudio} from '../dist/pelagia-audio.js';
 import {manta,pilchard,scallop} from '../dist/pelagia-mesh.js';
 import {body,fishGap,rayGap,traffic} from '../dist/pelagia-avoidance.js';
@@ -85,7 +85,8 @@ for(let i=0;i<960;i++){
   live.tick(1/60,crowd);
   if(i%15)continue;
   const {count,data}=sim(live);
-  assert(count<=3200&&count>2000);
+  assert.equal(count,nearCount+deepCount);
+  assert.equal(count,1014);
   assert(data.subarray(0,count*8).every(Number.isFinite));
   const snapshot=JSON.parse(JSON.stringify({time:live.time,tide:live.tide}));
   assert.deepEqual(mirror(snapshot).data,data);

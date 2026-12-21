@@ -127,6 +127,7 @@ Expand **Performance** on the Live operator. Let the projection run for a few
 seconds, then **Copy diagnostics** or take a screenshot. It shows one-second
 average and peak measurements for CPU simulation (including collision avoidance),
 render submission, GPU passes, atlas completion, and the operator preview.
+Pelagia now runs 5 reef schools and 9 background schools (1,014 fish). Most background swimmers follow reserved slots on three separated circuits; the background detour counter reports swimmers temporarily using individual avoidance.
 For a 60 Hz output the budget is 16.67 ms. CPU rows are nested; GPU readings are
 sampled, asynchronous and may be unavailable on some embedded browsers.
 The observed fence duration includes callback scheduling and is not a pure

@@ -387,6 +387,7 @@ async function main(){
   let lastStatus="",previousGame,previousCount=0;
   function linkedFrame(now){
     const frameStart=performance.now();
+    if(!live.performancePanel.paused)live.smooth?.(now);
     const snapshot=live.frame;
     const active=live.players();
     let status=snapshot?(snapshot.paused?'Projection paused':snapshot.tracking?'Projection linked · Tracking live':'Projection linked · Waiting for tracking'):'Waiting for projection';

@@ -96,10 +96,20 @@ export function operatorRelay(io) {
       return end(204);
     }
     if(route.endsWith('/output')){
-      if(data.mode==='games')output={mode:'games'};
-      else if(data.mode==='environment'&&data.project?.version===2)output={mode:'environment',project:data.project};
-      else return end(400);
-      const message=JSON.stringify(output);
+      let change;
+      if(data.mode==='games')change=output={mode:'games'};
+      else if(data.mode==='environment'&&data.project?.version===2&&data.project.scene){
+        const {project,assetKey}=data;
+        change={mode:'environment',project,assetKey};
+        if(project.scene.assets)output=change;
+        else{
+          if(!assetKey||assetKey!==output.assetKey)return end(409);
+          // New subscribers always receive a complete, current project.
+          const scene={...project.scene,assets:output.project.scene.assets};
+          output={...change,project:{...project,scene}};
+        }
+      }else return end(400);
+      const message=JSON.stringify(change);
       for(const listener of outputs)send(listener,'output',message);
       return end(204);
     }

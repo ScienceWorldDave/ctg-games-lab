@@ -65,6 +65,59 @@ try{
   globalThis.EventSource=class extends EventSource{constructor(url){super(new URL(url,base));}};
   const post=(route,body)=>fetch('/operator/'+route,{method:'POST',
     headers:{'X-CTG-Operator':'1'},body:JSON.stringify(body)});
+  // Playback at 60 Hz from 20 Hz snapshots, including angular wrap and
+  // pause/restart. No additional projection messages are required.
+  const {previewClock}=await import(new URL('dist/live.js',root));
+  const clock=previewClock(),preview={tide:{}};
+  function previewSample(time){
+    const phase=(6.25+time*2)%(2*Math.PI);
+    return {time,tide:{fish:[time,0,0,.3,0,0,0,phase],deep:[0,0,0,0,0,phase*1000],
+      pearl:0,rays:[],treasure:{age:-1}}};
+  }
+  let previous=0,steps=0;
+  for(let i=0;i<180;i++){
+    if(i%3===0)clock.push(previewSample(i/60));
+    clock.display(preview,i*1000/60);
+    if(i===4)assert(preview.tide.fish[7]>6,'Do not interpolate backwards through a complete tail beat');
+    if(i>=12){
+      const dx=preview.tide.fish[0]-previous;
+      assert(dx>.013&&dx<.020);
+      steps++;
+    }
+    previous=preview.tide.fish[0];
+  }
+  clock.push({...previewSample(3),paused:true});preview.time=3;
+  clock.display(preview,3100);assert.equal(preview.time,3);
+  clock.push(previewSample(0));clock.display(preview,3200);assert.equal(preview.time,0);
+  console.log('Smooth preview steps',steps);
+
+  // One mesh transfer followed by light updates. A late subscriber
+  // receives the complete scene at its most recent transform.
+  const updates=[],watch=new EventSource('/operator/output');
+  watch.addEventListener('output',e=>updates.push(JSON.parse(e.data)));
+  const edit=(x,assets)=>({mode:'environment',assetKey:'editor-1',project:{version:2,
+    scene:{items:['Box','Cylinder','mesh1'].map(type=>({type,pos:[x,0,0]})),assets}}});
+  try{
+    await until(()=>updates.length===1);
+    assert.equal((await post('output',edit(0))).status,409);
+    const models={mesh1:{v:Array(1024).fill(1),idx:[0,1,2]}};
+    assert.equal((await post('output',edit(0,models))).status,204);
+    for(let i=1;i<=60;i++)assert.equal((await post('output',edit(i))).status,204);
+    await until(()=>updates.length===62);
+    assert.deepEqual(updates[1].project.scene.assets,models);
+    for(const [i,update] of updates.slice(2).entries()){
+      assert(!update.project.scene.assets);
+      for(const item of update.project.scene.items)assert.equal(item.pos[0],i+1);
+    }
+    const late=new EventSource('/operator/output');
+    try{
+      const [event]=await once(late,'output');
+      assert.deepEqual(JSON.parse(event.data),edit(60,models));
+    }finally{late.close();}
+    assert.equal((await post('output',{mode:'games'})).status,204);
+    assert.equal((await post('output',edit(61))).status,409);
+    console.log('Continuous transforms, cached models, reconnect and stale revision checks passed');
+  }finally{watch.close();}
   const status=async()=>await (await fetch('/operator/network')).json();
   sink.on('message',buf=>packets.push(...decode(buf)));
   sink.bind(0,ip);await once(sink,'listening');

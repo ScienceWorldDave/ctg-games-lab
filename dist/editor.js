@@ -89,30 +89,54 @@ async function main(){
   function invalidate(){if(!pending){pending=true;requestAnimationFrame(draw);}}
   let lastCamera;
   const edit=setupScene(room,()=>state,update,()=>setView('World'),local,savedScene);
-  let syncTimer,posting=false,lastProject='';
+  // Sample the latest edit once per paint. A slow request can leave
+  // one pending change, never a backlog of obsolete drag positions.
+  let scheduled=0,posting=false,dirty=false,assets,assetKey,lastBody,saveTimer;
   let page=new AbortController();
+  function queueOutput(){
+    if(!projecting||page.signal.aborted)return;
+    dirty=true;
+    if(!posting&&!scheduled)scheduled=requestAnimationFrame(syncOutput);
+  }
+  function persist(){
+    clearTimeout(saveTimer);saveTimer=0;
+    storeProject(edit.projectData(),'operator').catch(console.error);
+  }
   if(projecting){
-    window.addEventListener('pagehide',()=>{clearTimeout(syncTimer);page.abort();});
+    window.addEventListener('pagehide',()=>{
+      if(dirty||posting||saveTimer)persist();
+      cancelAnimationFrame(scheduled);scheduled=0;page.abort();
+    });
     window.addEventListener('pageshow',event=>{
-      if(event.persisted){page=new AbortController();lastProject='';update();}
+      if(event.persisted){page=new AbortController();assets=null;update();}
     });
   }
-  const syncOutput=async()=>{
-    if(posting||page.signal.aborted)return;
-    const project=edit.projectData(),body=JSON.stringify({mode:'environment',project});
-    if(body===lastProject)return;
+  async function syncOutput(){
+    scheduled=0;dirty=false;
+    const project=edit.projectData(),current=project.scene.assets;
+    const keys=Object.keys(current);
+    const full=!assets||keys.length!==Object.keys(assets).length||keys.some(k=>assets[k]!==current[k]);
+    const key=full?crypto.randomUUID():assetKey;
+    const state={...project,scene:{...project.scene,assets:undefined}};
+    const compact=JSON.stringify({mode:'environment',assetKey:key,project:state});
+    if(!full&&compact===lastBody)return;
+    const snapshot=full?{...current}:assets;
+    const body=full?JSON.stringify({mode:'environment',assetKey:key,project}):compact;
+    const {signal}=page;
     posting=true;
     try{
       const response=await fetch('./operator/output',{
-        method:'POST',headers:{'Content-Type':'application/json','X-CTG-Operator':'1'},body,signal:page.signal
+        method:'POST',headers:{'Content-Type':'application/json','X-CTG-Operator':'1'},body,signal
       });
+      if(signal.aborted)return;
+      // A server restart loses its mesh cache. Resend a complete scene.
+      if(response.status===409&&!full){assets=null;dirty=true;return;}
       if(!response.ok)throw Error('Could not send the scene to gallery output (HTTP '+response.status+').');
-      lastProject=body;
-      storeProject(project,'operator').catch(console.error);
-    }catch(error){if(!page.signal.aborted)fail(error);return;}
-    finally{posting=false;}
-    clearTimeout(syncTimer);syncTimer=setTimeout(syncOutput,80);
-  };
+      assets=snapshot;assetKey=key;lastBody=compact;
+      clearTimeout(saveTimer);saveTimer=setTimeout(persist,250);
+    }catch(error){if(!signal.aborted)fail(error);}
+    finally{posting=false;if(dirty)queueOutput();}
+  }
   $('editTab').disabled=false;
   if(local)$('galleryOutput').onclick=async e=>{
     if(!edit.data.items.length&&!edit.data.hideBall)return;
@@ -130,8 +154,9 @@ async function main(){
     mode=mode===next&&typeof next==='number'?previousMode:next;
     reset();update();
   }
-  function update(){
-    if(projecting){clearTimeout(syncTimer);syncTimer=setTimeout(syncOutput,80);}
+  function update(transformOnly){
+    queueOutput();
+    if(transformOnly===true){invalidate();return;}
     for(const b of buttons)b.setAttribute('aria-pressed',mode===b.dataset.view);
     tiles.forEach((b,i)=>b.setAttribute('aria-pressed',mode===i));
     const flat=typeof mode==='number';

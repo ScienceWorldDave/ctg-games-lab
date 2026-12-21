@@ -91,19 +91,19 @@ export function atlasQueue(gl,profile,limit){
     ready(){
       while(size){
         const sync=fences[head],state=gl.clientWaitSync(sync,0,0);
-        if(state===gl.TIMEOUT_EXPIRED){profile.busy();break;}
+        if(state===gl.TIMEOUT_EXPIRED){profile?.busy();break;}
         gl.deleteSync(sync);
         head=(head+1)%limit;size--;
-        profile.completed(state!==gl.WAIT_FAILED);
+        profile?.completed(state!==gl.WAIT_FAILED);
       }
       if(size<limit)return true;
-      profile.skipped();return false;
+      profile?.skipped();return false;
     },
     submit(){
       const sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
       gl.flush();
       if(sync){fences[(head+size)%limit]=sync;size++;}
-      profile.submitted(!!sync);
+      profile?.submitted(!!sync);
     }
   };
 }

@@ -51,9 +51,15 @@ function test(layout,room){
 async function followOutput(onChange){
   const stream=new EventSource('./operator/output');
   return new Promise(resolve=>{
-    let initialized=false;
+    let initialized=false,assets,assetKey;
     stream.addEventListener('output',event=>{
       const selection=JSON.parse(event.data);
+      if(selection.mode==='environment'){
+        const scene=selection.project.scene;
+        if(scene.assets){assets=scene.assets;assetKey=selection.assetKey;}
+        else if(assets&&assetKey===selection.assetKey)scene.assets=assets;
+        else return;
+      }
       if(initialized)onChange(selection);
       else {initialized=true;resolve(selection);}
     });
@@ -97,26 +103,24 @@ async function main(){
     if(!output)throw Error('WebGL 2 is required for gallery output.');
     const gl=canvas.getContext('webgl2');
     if(gl.drawingBufferWidth!==layout.width||gl.drawingBufferHeight!==layout.height)throw Error('GPU reduced the environment atlas size.');
-    let pending=false,people=[],fence=null,revision=0;
+    let pending=false,people=[],revision=0;
+    const edits=atlasQueue(gl,null,2);
     const schedule=()=>{if(!pending){pending=true;requestAnimationFrame(paint);}};
     function paint(){
       pending=false;
       if(gl.isContextLost())return;
-      if(fence){
-        if(gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){schedule();return;}
-        gl.deleteSync(fence);
-      }
+      if(!edits.ready()){schedule();return;}
       output.draw(state,null,null,[],state.pattern?people:[]);
-      fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
-      gl.flush();
+      edits.submit();
     }
     canvas.addEventListener('webglcontextlost',e=>e.preventDefault());
     canvas.addEventListener('webglcontextrestored',()=>location.reload());
     if(selection.mode==='environment'){
       const {readProject}=await import('./scene.js');
+      const verified=new WeakSet();
       updateEnvironment=project=>{
         try{
-          const saved=readProject(room,project);
+          const saved=readProject(room,project,verified);
           state={...saved.settings,scene:{...saved.scene,revision:++revision}};
           schedule();
         }catch(error){console.error('Invalid operator scene',error);}

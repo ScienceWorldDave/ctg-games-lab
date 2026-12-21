@@ -5,10 +5,13 @@ import {clamp} from './game.js';
 const $=id=>document.getElementById(id);
 const fresh=()=>({items:[],assets:{},hideBall:false});
 const num=(x,min,max)=>Number.isFinite(x)&&x>=min&&x<=max;
-export function validateScene(scene){
+export function validateScene(scene,verified){
   const {items,assets,hideBall}=scene;
   if(!Array.isArray(items)||items.length>250||!assets||typeof hideBall!=='boolean')throw Error('Invalid scene.');
-  for(const [id,m] of Object.entries(assets))if(!/^mesh[0-9]+$/.test(id)||!validMesh(m))throw Error('Invalid model.');
+  if(!verified?.has(assets)){
+    for(const [id,m] of Object.entries(assets))if(!/^mesh[0-9]+$/.test(id)||!validMesh(m))throw Error('Invalid model.');
+    verified?.add(assets);
+  }
   const ids=new Map();
   for(const o of items){
     if(!Number.isSafeInteger(o.id)||o.id<=0||ids.has(o.id)||typeof o.name!=='string'||o.name.length>100||
@@ -26,9 +29,9 @@ export function validateScene(scene){
   }
   return scene;
 }
-export function readProject(room,p){
+export function readProject(room,p,verified){
   if(p.version!==2)throw Error('Expected a CTG scene file.');
-  return {scene:validateScene(p.scene),settings:readSetup(room,new URLSearchParams(p.settings))};
+  return {scene:validateScene(p.scene,verified),settings:readSetup(room,new URLSearchParams(p.settings))};
 }
 export async function storeProject(project,key){
   const db=await new Promise((resolve,reject)=>{
@@ -140,6 +143,11 @@ export function setupScene(room,getState,refresh,showWorld,local,initialScene=fr
   const props=['rough','metal','glow'];
   props.forEach((k,i)=>$('material'+i).onchange=e=>change(()=>active()[k]=clamp(+e.target.value,i?0:.08,i===2?6:1)));
   for(const [id,k,max] of [['angle','light',180],['power','ev',2]])$(id).onchange=e=>change(()=>getState()[k]=clamp(+e.target.value,-max,max));
+  function transformFields(o){
+    keys.forEach((k,i)=>o[k].forEach((v,j)=>{
+      const field=$('value'+i+j);field.value=+v.toFixed(4);field.step=(snap?[.25,15,.05]:[.05,5,.05])[i];
+    }));
+  }
   function paint(){
     scene.revision=++revision;
     $('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
@@ -169,9 +177,7 @@ export function setupScene(room,getState,refresh,showWorld,local,initialScene=fr
       $('objectName').value=o.name;$('parent').value=o.parent||0;
       $('ground').disabled=o.parent!==null||o.hidden;
       $('moveHint').textContent='World view · Drag the centre to move, arcs to rotate, and squares to scale. All scales uniformly.';
-      keys.forEach((k,i)=>o[k].forEach((v,j)=>{
-        const field=$('value'+i+j);field.value=+v.toFixed(4);field.step=(snap?[.25,15,.05]:[.05,5,.05])[i];
-      }));
+      transformFields(o);
       $('material').hidden=o.type==='Group';$('tint').value=o.color;
       props.forEach((k,i)=>$('material'+i).value=o[k]);
     }
@@ -251,10 +257,13 @@ export function setupScene(room,getState,refresh,showWorld,local,initialScene=fr
       const o=active(),p=pivot(o,scene.items,cam,w,h),hit=pick(p,x,y);
       if(!hit)return false;
       move={...hit,p,o,start:[...o[hit.kind]],grabX:x-p.x,grabY:y-p.y};
-      remember();return true;
+      remember();$('undo').disabled=false;$('redo').disabled=true;return true;
     }
     if(!move)return false;
-    applyDrag(move,x,y,cam,w,h,quant);paint();return true;
+    applyDrag(move,x,y,cam,w,h,quant);
+    scene.revision=++revision;
+    transformFields(move.o);
+    refresh(true);return true;
   }
   return {get data(){return scene;},handle,drag,end:()=>{move=null;},projectData,reset:()=>{scene=fresh();selected=null;paint();}};
 }

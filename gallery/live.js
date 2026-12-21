@@ -4,7 +4,7 @@ import {timings} from './performance.js';
 
 export function createLive(room){
   networkPanel();
-  const performancePanel=createPerformancePanel();
+  const performancePanel=createPerformancePanel(),clock=previewClock();
   const id=crypto.randomUUID(), labels=new Map();
   const layer=document.createElement('div');layer.id='labels';
   document.querySelector('.orbit-stage').append(layer);
@@ -36,7 +36,7 @@ export function createLive(room){
     pointer=null;queue('release');
   }
   function clear(){
-    frame=null;view=null;release();gameGeneration++;
+    clock.clear();frame=null;view=null;release();gameGeneration++;
     performancePanel.clear();
     labels.clear();layer.replaceChildren();panel.replaceChildren();
   }
@@ -50,6 +50,7 @@ export function createLive(room){
     stream.addEventListener('frame',event=>{
       const data=JSON.parse(event.data);
       if(!view||view.id!==data.id||view.time>data.time)view={};
+      clock.push(data);
       const {charge,forest,players,...state}=data;
       Object.assign(view,state,{charge:new Map(charge)});
       if(forest){
@@ -132,7 +133,7 @@ export function createLive(room){
       }
     }
   }
-  return {start,stop,display,connected,configure,setting,startDrag,moveDrag,performancePanel,
+  return {smooth:now=>clock.display(view,now),start,stop,display,connected,configure,setting,startDrag,moveDrag,performancePanel,
     release:event=>{if(event.pointerId===pointer)release();},
     trigger:action=>{if(connected()&&!frame.paused&&point)queue(action);},
     get generation(){return gameGeneration;},get canTrigger(){return connected()&&!!point;},
@@ -364,4 +365,60 @@ function createPerformancePanel(){
       if(latest&&(measured||first))render();
     }
   };
+}
+
+// Display the projection's actual poses on the operator's animation clock.
+// Hold roughly one snapshot plus jitter margin, without delaying input,
+// running a second simulation or predicting motion through a sudden turn.
+export function previewClock(){
+  const samples=[],fish=[],deep=[];
+  let play,last;
+  function blend(a,b,t,out,stride,scale){
+    out.length=a.length;
+    const period=2*Math.PI*scale;
+    for(let i=0;i<a.length;i++){
+      let delta=b[i]-a[i];
+      const field=i%stride;
+      if(field===stride-1||field===(stride===6?3:4)){
+        if(delta>period/2)delta-=period;
+        else if(delta< -period/2)delta+=period;
+      }
+      out[i]=a[i]+delta*t;
+    }
+    return out;
+  }
+  function clear(){samples.length=0;play=last=undefined;}
+  function push(frame){
+    const prev=samples.at(-1);
+    if(!frame.tide||frame.paused||prev&&(frame.time<=prev.time||frame.time-prev.time>.18||
+      frame.tide.fish.length!==prev.tide.fish.length||frame.tide.deep.length!==prev.tide.deep.length))clear();
+    if(!frame.tide||frame.paused)return;
+    samples.push(frame);
+    if(samples.length>8)samples.shift();
+  }
+  function display(view,now){
+    if(!view?.tide||!samples.length)return;
+    const latest=samples.at(-1);
+    const dt=last==null?0:Math.max(0,(now-last)*.001);
+    last=now;
+    // Gently correct clock drift. Stop at the newest pose if packets stall.
+    if(play==null||dt>.18)play=samples[0].time;
+    else play+=dt*clamp(1+(latest.time-play-.066)*3,.88,1.12);
+    play=clamp(play,samples[0].time,latest.time);
+    while(samples.length>1&&samples[1].time<=play)samples.shift();
+    const [a,b]=samples;
+    view.time=play;
+    if(!b){view.tide={...a.tide};return;}
+    const t=(play-a.time)/(b.time-a.time),x=a.tide,y=b.tide;
+    const mix=(l,r)=>l+(r-l)*t;
+    const rays=x.rays.map((r,i)=>{
+      const q=y.rays[i],result={...r,p:r.p.map((v,j)=>mix(v,q.p[j]))};
+      for(const key of ['yaw','pitch','bank','phase','lift'])result[key]=mix(r[key],q[key]);
+      return result;
+    });
+    const age=x.treasure.age<0||y.treasure.age<0?x.treasure.age:mix(x.treasure.age,y.treasure.age);
+    view.tide={...x,rays,treasure:{...x.treasure,age},pearl:mix(x.pearl,y.pearl),
+      fish:blend(x.fish,y.fish,t,fish,8,1),deep:blend(x.deep,y.deep,t,deep,6,1000)};
+  }
+  return {clear,push,display};
 }

@@ -1,5 +1,5 @@
 // Loopback relay. Only the gallery page advances the game.
-export function operatorRelay() {
+export function operatorRelay(io) {
   const operators=new Set();
   const outputs=new Set();
   let output={mode:'games'};
@@ -21,6 +21,17 @@ export function operatorRelay() {
     const origin='http://'+req.headers.host;
     if(!/^127\.0\.0\.1:\d+$/.test(req.headers.host??'')||
       (req.headers.origin&&req.headers.origin!==origin))return end(403);
+    if(req.method==='GET'&&route==='/operator/network'){
+      res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
+      res.end(JSON.stringify(io.status()));return true;
+    }
+    if(req.method==='GET'&&route==='/operator/tracking'){
+      res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
+      io.attach(res);
+      const heartbeat=setInterval(()=>send(res,'heartbeat','null'),10000);
+      res.on('close',()=>clearInterval(heartbeat));
+      return true;
+    }
     if(req.method==='GET'&&route==='/operator/output'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
       send(res,'output',JSON.stringify(output));
@@ -41,6 +52,8 @@ export function operatorRelay() {
         const old=projection;
         projection={id,res};snapshot=null;lastFrame=0;controller=null;
         old?.res.end();
+        io.attach(res);
+        send(res,'osc',String(io.status().config.enabled));
         broadcast('offline','null');
         demand();
       }else{
@@ -57,7 +70,7 @@ export function operatorRelay() {
     }
     if(req.method!=='POST'||req.headers.origin!==origin||
       req.headers['x-ctg-operator']!=='1')return end(403);
-    if(!['/operator/state','/operator/input','/operator/output'].includes(route))return end(404);
+    if(!['/operator/state','/operator/input','/operator/output','/operator/network','/operator/test','/operator/events'].includes(route))return end(404);
     let body='';
     const limit=route.endsWith('/output')?32*1024*1024:1024*1024;
     for await(const chunk of req){
@@ -67,6 +80,21 @@ export function operatorRelay() {
     let data;
     try{data=JSON.parse(body);}catch{return end(400);}
     if(!data||typeof data!=='object')return end(400);
+    if(route==='/operator/network'){
+      try{io.save(data);}catch(e){
+        res.writeHead(400,{'Content-Type':'text/plain'});res.end(e.message);return true;
+      }
+      if(projection)send(projection.res,'osc',String(io.status().config.enabled));
+      return end(204);
+    }
+    if(route==='/operator/test')return end(io.test()?204:409);
+    if(route==='/operator/events'){
+      if(!projection||projection.id!==data.id||output.mode!=='games')return end(409);
+      if(typeof data.game!=='string'||!Array.isArray(data.events)||data.events.length>64||
+        !data.events.every(key=>typeof key==='string'))return end(400);
+      for(const key of new Set(data.events))io.event(data.game,key);
+      return end(204);
+    }
     if(route.endsWith('/output')){
       if(data.mode==='games')output={mode:'games'};
       else if(data.mode==='environment'&&data.project?.version===2)output={mode:'environment',project:data.project};

@@ -1,9 +1,11 @@
+import {rayLift} from './pelagia-navigation.js';
+import {cofferRig} from './pelagia-coffer.js';
 // Interactive CPU path for the operator/simulator only. The static habitat
 // comes from the five rendered cameras. Rasterize the moving animals into
 // the same views every frame. Never used by the gallery output page.
 import {frames,offAxis,referenceLayout,project,dot,diff} from './spatial.js';
 import {schools} from './pelagia-school.js';
-import {manta} from './pelagia-mesh.js';
+import {manta,reefs,seabed,scallop} from './pelagia-mesh.js';
 
 const {sin,cos,min,max,abs,sqrt}=Math;
 const W=3710,H=1200;
@@ -67,13 +69,15 @@ export function reefPreview(canvas,room,controls){
   };
   source.src=new URL('maps/pelagia-reef.webp',import.meta.url);
   function pose({p,size,yaw,pitch,bank,phase}){
-    const a=sin(yaw),b=cos(yaw),c=sin(pitch),d=cos(pitch),e=sin(bank),f=cos(bank);
+    const a=sin(yaw),b=cos(yaw),c=sin(pitch),d=cos(pitch),e=sin(bank),f=cos(bank),lift=rayLift(p,room.center);
     for(let i=0,j=0;i<verts.length;i+=10,j+=4){
       let x=verts[i],y=verts[i+1],z=verts[i+2];
       const span=abs(x)/2.86,beat=phase-1.62*span-.68*z;
-      y+=min(1,.43+.57*max(0,(p[1]+.62)/1.32))*span*span*(1.47*sin(beat)+.19)+.041*sin(phase-z*1.6);
-      x*=1-.136*span*span*sin(beat)**2;
+      y+=lift*span*span*(1.47*sin(beat)+.19)+.041*sin(phase-z*1.6);
+      x*=1-.136*span*span*sin(beat)**2*lift;
       x+=.097*max(0,z-1.2)*sin(phase*.86-z*1.46);
+      const tail=max(0,z-1.2),t=min(1,tail/.8);
+      y+=.055*tail*sin(phase*.78-z*1.23)+tail*Math.tan(pitch)*.85*t*t*(3-2*t);
       const r=x*f-y*e,u=x*e+y*f,q=z*d+u*c;
       world[j]=p[0]+size*(r*b-a*q);
       world[j+1]=p[1]+size*(u*d-z*c);
@@ -86,19 +90,69 @@ export function reefPreview(canvas,room,controls){
       world[j+3]=tint*(.62+.32*nl+.22*shine)+.055*shine;
     }
   }
-  function animal({m,x,y,width,height}){
-    for(let i=0;i<world.length;i+=4){
-      const X=world[i],Y=world[i+1],Z=world[i+2];
-      const f=1/(m[3]*X+m[7]*Y+m[11]*Z+m[15]);
-      screen[i]=x+width*.5*(1+(m[0]*X+m[4]*Y+m[8]*Z+m[12])*f);
-      screen[i+1]=y+height*.5*(1-(m[1]*X+m[5]*Y+m[9]*Z+m[13])*f);
-      screen[i+2]=f;screen[i+3]=world[i+3];
+  // The gallery plate is tied to its five cameras. World view instead
+  // rasterizes lower-detail geometry and caches it until the camera moves.
+  let habitat,plate,plateDepth;
+  function environment(){
+    return [seabed(room.center,true),scallop(room.center,true),...reefs(room.center,true)].map(({vertices,indices})=>{
+      const points=new Float32Array(vertices.length/10*4);
+      for(let i=0,j=0;i<vertices.length;i+=10,j+=4){
+        points[j]=vertices[i];points[j+1]=vertices[i+1];points[j+2]=vertices[i+2];
+        const k=vertices[i+9],light=.54+.45*max(0,vertices[i+4]-.4*vertices[i+3]-.24*vertices[i+5]);
+        const tone=k===0?[106,167,153]:k===1?[91,101,104]:[249,218,190];
+        // Shell vertex channels encode UVs and rib depth, not pigment.
+        if(k===9){
+          const rib=vertices[i+8];
+          points[j+3]=rgb(240*light,(112+83*rib)*light,(66+81*rib)*light)&0xffffff;
+        }else if(k>=10)points[j+3]=0xfff8dd;
+        else points[j+3]=rgb(...tone.map((v,n)=>v*light*vertices[i+6+n]))&0xffffff;
+      }
+      return {points,indices,screen:new Float32Array(points.length)};
+    });
+  }
+  const buildCoffer=cofferRig(room,true);
+  let positions,scratch;
+  function treasureMesh(game){
+    const {vertices:v,rest,indices,capacity,pose,opaque}=buildCoffer(game);
+    positions??=new Float32Array(capacity[0]/10);
+    scratch??=new Float32Array(positions.length);
+    for(let i=0,j=0;i<v.length;i+=10,j+=4){
+      positions[j]=v[i];positions[j+1]=v[i+1];positions[j+2]=v[i+2];
+      const m=v[i+9],lit=max(0,v[i+4]-.33*v[i+3]+.42*v[i+5]);
+      const fish=m===17||m===21;
+      const k=fish?pose.fish.buried*max(.17,min(.91,1.03-5.43*rest[i/10*3+1])):0;
+      let shade=m===18||m===16?1:m===23?.84+.16*lit:m===13?.86+.35*lit:.62+.43*lit;
+      let shine=0,flush=0;
+      if(fish||m===15||m===20||m===22){
+        const n=i/10*3,x=rest[n],y=rest[n+1],z=rest[n+2];
+        const grain=sin(73*x+61*y+99*z+sin(44*z))*sin(51*x-119*y+43*z);
+        shade*=.97+.24*grain;
+        shine=68*max(0,min(1,(v[i+5]*.759+v[i+4]*.572-.306*v[i+3]-.78)*4.55))**3;
+        if(m===15||m===22)flush=.21*pose.flush;
+        if(m===22)shine*=.24;
+      }
+      const q=255*shade*(1-k);
+      positions[j+3]=rgb(v[i+6]*q+87*k+shine*.77,v[i+7]*q*(1-flush)+138*k+shine,
+        v[i+8]*q*(1-flush)+133*k+shine*1.14)&0xffffff;
     }
-    for(let i=0;i<indices.length;i+=3){
-      const a=indices[i]*4,b=indices[i+1]*4,c=indices[i+2]*4;
-      const z=screen[a+2];
-      if(min(z,screen[b+2],screen[c+2])<=0)continue;
-      const X=screen[a],Y=screen[a+1],u=screen[b],v=screen[b+1],r=screen[c],s=screen[c+1];
+    return {points:positions.subarray(0,v.length*.4),indices,screen:scratch,opaque};
+  }
+  function animal(view,mesh){
+    const {m,x,y,width,height}=view;
+    const points=mesh?.points??world,projected=mesh?.screen??screen;
+    const triangles=mesh?.indices??indices,stride=view.stride??W;
+    for(let i=0;i<points.length;i+=4){
+      const X=points[i],Y=points[i+1],Z=points[i+2];
+      const f=1/(m[3]*X+m[7]*Y+m[11]*Z+m[15]);
+      projected[i]=x+width*.5*(1+(m[0]*X+m[4]*Y+m[8]*Z+m[12])*f);
+      projected[i+1]=y+height*.5*(1-(m[1]*X+m[5]*Y+m[9]*Z+m[13])*f);
+      projected[i+2]=f;projected[i+3]=points[i+3];
+    }
+    for(let i=0;i<triangles.length;i+=3){
+      const a=triangles[i]*4,b=triangles[i+1]*4,c=triangles[i+2]*4;
+      const z=projected[a+2];
+      if(min(z,projected[b+2],projected[c+2])<=0||max(z,projected[b+2],projected[c+2])>12.5)continue;
+      const X=projected[a],Y=projected[a+1],u=projected[b],v=projected[b+1],r=projected[c],s=projected[c+1];
       const l=max(x,Math.floor(min(X,u,r))),h=min(x+width,Math.ceil(max(X,u,r)));
       const top=max(y,Math.floor(min(Y,v,s))),end=min(y+height,Math.ceil(max(Y,v,s)));
       if(l>=h||top>=end)continue;
@@ -108,15 +162,30 @@ export function reefPreview(canvas,room,controls){
         const dx=k+.5-X,dy=j+.5-Y;
         const B=(dx*(s-Y)-dy*(r-X))/det,C=(dy*(u-X)-dx*(v-Y))/det,A=1-B-C;
         if(min(A,B,C)<0)continue;
-        const f=A*z+B*screen[b+2]+C*screen[c+2],idx=j*W+k;
+        const f=A*z+B*projected[b+2]+C*projected[c+2],idx=j*stride+k;
         if(f<=depth[idx])continue;
         depth[idx]=f;
-        const t=A*screen[a+3]+B*screen[b+3]+C*screen[c+3];
+        if(mesh){
+          const col=projected[a+3],fog=min(1,12*f);
+          if(mesh.opaque===undefined){
+            atlas[idx]=rgb(4+fog*((col&255)-4),62+fog*(((col>>>8)&255)-62),86+fog*((col>>>16)-86));
+          }else{
+            // Smooth shading for the fine folds and fins. Keep the habitat
+            // on its inexpensive flat-colour path.
+            const d=projected[b+3],e=projected[c+3],prev=atlas[idx];
+            const air=i>=mesh.opaque,alpha=air?.35:fog;
+            atlas[idx]=rgb(alpha*(A*(col&255)+B*(d&255)+C*(e&255))+(1-alpha)*(air?prev&255:4),
+              alpha*(A*((col>>8)&255)+B*((d>>8)&255)+C*((e>>8)&255))+(1-alpha)*(air?(prev>>8)&255:62),
+              alpha*(A*(col>>16)+B*(d>>16)+C*(e>>16))+(1-alpha)*(air?(prev>>16)&255:86));
+          }
+          continue;
+        }
+        const t=A*projected[a+3]+B*projected[b+3]+C*projected[c+3];
         atlas[idx]=rgb(2+t*202,17+sqrt(t)*188,39+sqrt(t)*190);
       }
     }
   }
-  function fish(view,{data,count}){
+  function fish(view,{data,count,overhead}){
     const {m,x,y,width,height}=view;
     for(let n=0;n<count*8;n+=8){
       const X=data[n],Y=data[n+1],Z=data[n+2],species=data[n+6];
@@ -124,7 +193,15 @@ export function reefPreview(canvas,room,controls){
       if(f<=0)continue;
       const u=(m[0]*X+m[4]*Y+m[8]*Z+m[12])*f,v=(m[1]*X+m[5]*Y+m[9]*Z+m[13])*f;
       if(abs(u)>1.06||abs(v)>1.06)continue;
-      const phase=data[n+7],h=data[n+4]+.041*sin(phase),p=data[n+5],a=sin(h)*cos(p),b=sin(p),c=-cos(h)*cos(p);
+      const phase=data[n+7],h=data[n+4]+.041*sin(phase),p=data[n+5],b=sin(p);
+      let a=sin(h)*cos(p),c=-cos(h)*cos(p);
+      // Match the derivative of the gallery vertex shader's projection
+      // shear on every atlas panel. An orbit in world view is unmodified.
+      const bias=view.s?overhead[n/8]:0;
+      if(bias>0){
+        const shear=bias*b/(eye[1]-Y);
+        a-=(X-eye[0])*shear;c-=(Z-eye[2])*shear;
+      }
       const w=m[3]*a+m[7]*b+m[11]*c,scale=data[n+3]*f*.25;
       const dx=width*scale*(m[0]*a+m[4]*b+m[8]*c-w*u);
       const dy=-height*scale*(m[1]*a+m[5]*b+m[9]*c-w*v);
@@ -142,7 +219,7 @@ export function reefPreview(canvas,room,controls){
       const y0=max(y,Math.floor(oy-abs(dy)*1.14-edge)),y1=min(y+height,oy+abs(dy)*1.14+edge);
       const beat=sin(phase-4.65),bend=sin(phase-2.46);
       for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++){
-        const idx=j*W+i;
+        const idx=j*(view.stride??W)+i;
         if(depth[idx]>f)continue;
         const along=((i-ox)*dx+(j-oy)*dy)/length;
         if(along< -1.13||along>.95)continue;
@@ -176,6 +253,26 @@ export function reefPreview(canvas,room,controls){
   }
   return function draw(game,players){
     const camera=controls.camera(),{w,h,vp}=camera;
+    if(camera.world){
+      const view={m:vp,x:0,y:0,width:w,height:h,stride:w};
+      const id='world/'+[w,h,...vp].join('/');
+      if(key!==id){
+        key=id;
+        habitat??=environment();
+        if(image?.width!==w||image?.height!==h||!plate||plate.length!==w*h){
+          image=ctx.createImageData(w,h);pixels=new Uint32Array(image.data.buffer);
+          plate=new Uint32Array(w*h);plateDepth=new Float32Array(w*h);
+        }
+        depth.fill(0,0,w*h);
+        for(let j=0;j<h;j++)atlas.fill(rgb(5,92-56*j/h,124-52*j/h),j*w,(j+1)*w);
+        for(const mesh of habitat)animal(view,mesh);
+        plate.set(atlas.subarray(0,w*h));plateDepth.set(depth.subarray(0,w*h));
+      }else{atlas.set(plate);depth.set(plateDepth);}
+      animal(view,treasureMesh(game));
+      for(const ray of game.tide.rays){pose(ray);animal(view);}
+      fish(view,school(game));
+      pixels.set(atlas.subarray(0,w*h));ctx.putImageData(image,0,0);return;
+    }
     if(!backdrop){
       ctx.fillStyle='#0d202d';ctx.fillRect(0,0,w,h);ctx.fillStyle='#9feee8';
       ctx.textAlign='center';ctx.font='16px system-ui';ctx.fillText('Loading reef…',w/2,h/2);return;
@@ -186,6 +283,8 @@ export function reefPreview(canvas,room,controls){
       image=ctx.createImageData(w,h);pixels=new Uint32Array(image.data.buffer);
     }
     atlas.set(backdrop);depth.fill(0);pearl(game.tide,game.time);
+    const prop=treasureMesh(game);
+    for(const view of map.panels)animal(view,prop);
     for(const a of game.tide.rays){pose(a);for(const view of map.panels)animal(view);}
     const shoal=school(game);
     for(const v of map.panels)fish(v,shoal);

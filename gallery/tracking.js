@@ -44,6 +44,7 @@ export function tracker(room,game,settings){
     for(const [id,time] of lastSeen)if(now-time>1500)lastSeen.delete(id);
     if(frame.controls)lastControls=frame.controls;
     const controls={...lastControls,...settings.operatorOverrides};
+    if(frame.profile)Object.assign(controls,frame.controls);
     const time=Number.isFinite(frame.timeMs)?frame.timeMs:now;
     const scale=clamp(controls?.wScale??settings.wScale??4,1,6);
     const threshold=clamp(controls?.jumpSpeed??settings.jumpSpeed??.65,.1,3);
@@ -73,7 +74,7 @@ export function tracker(room,game,settings){
       if(jump&&!p.jumping)p.jumpUntil=now+420;
       // Entry is a separate forest effect, independent of the jump bit.
       const welcome=!settings.paused&&game.garden&&entries&&entering;
-      if(welcome)game.forest.pulse(p.point,192+p.id*17);
+      if(welcome)game.forest.pulse(p.point,192+p.id*17,1,'entry');
       const fired=!settings.paused&&jump&&!p.jumping&&(!game.garden||jumps)&&!welcome&&game.jump(p);
       if(!settings.paused&&fire&&!p.firing&&!fired)game.fire(p);
       p.jumping=jump;p.firing=fire;
@@ -92,7 +93,11 @@ export function tracker(room,game,settings){
     }
     return Array.from(people.values());
   }
-  return {update,players,get received(){return received;},
+  function clear(){
+    update({players:[]},performance.now());
+    lastSeen.clear();lastControls=undefined;received=-Infinity;
+  }
+  return {update,players,clear,get received(){return received;},
     get controls(){return {...lastControls,...settings.operatorOverrides};}};
 }
 export function listen(tracker,port,status=()=>{}){
@@ -117,15 +122,32 @@ export function listen(tracker,port,status=()=>{}){
   return ()=>{closed=true;clearTimeout(timer);ws.close();};
 }
 
+// Only one source can write to the tracker. Rebinding clears motion history.
+export function selectSource(stream,input,port){
+  let disconnect;
+  function clear(){
+    disconnect?.();disconnect=null;
+    input.clear();
+  }
+  stream.addEventListener('source',event=>{
+    clear();
+    if(JSON.parse(event.data)==='bridge')disconnect=listen(input,port);
+  });
+  stream.addEventListener('centroids',event=>input.update(JSON.parse(event.data),performance.now()));
+  stream.addEventListener('error',clear);
+  return clear;
+}
+
 // Read-only calibration stream. No operator commands or gameplay side effects.
 export function observeTracking(room,port,callback){
   const input=tracker(room,{charge:new Map()},{paused:true,smooth:0});
   let timeout;
-  const close=listen({update(frame,now){
+  const stream=new EventSource('./operator/tracking');
+  const close=selectSource(stream,{clear(){input.clear();callback([],false);},update(frame,now){
     input.update(frame,now);
     clearTimeout(timeout);
     timeout=setTimeout(()=>callback([],false),510);
     callback(input.players(now),now-input.received<500);
   }},port);
-  return ()=>{close();clearTimeout(timeout);};
+  return ()=>{stream.close();close();clearTimeout(timeout);};
 }

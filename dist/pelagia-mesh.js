@@ -7,10 +7,15 @@ const norm=v=>Math.hypot(...v)>1e-8?unit(v):[0,1,0];
 export function randomStream(seed){
   return ()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
 }
-class Mesh {
+export class Mesh {
+  constructor(reduced=false){this.reduced=reduced;}
   verts=[];indices=[];
   vertex(p,n,c,m){this.verts.push(...p,...n,...c,m);}
   grid(nx,ny,m,c,at,flip=1){
+    if(this.reduced){
+      nx=Math.min(nx,max(3,Math.round(nx*.36)));
+      ny=Math.min(ny,max(2,Math.round(ny*.36)));
+    }
     const start=this.verts.length/10,stride=nx+1;
     const points=[];
     for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++)points.push(at(i/nx,j/ny));
@@ -111,8 +116,8 @@ export function pilchard(){
 
 // A fluted valve with a rolled edge, hinge, and a round pearl centred
 // directly on the eye's vertical axis. Its footprint is about 1.2 m.
-export function scallop([x,z]){
-  const g=new Mesh(),ribs=17;
+export function scallop([x,z],reduced=false){
+  const g=new Mesh(reduced),ribs=17;
   function valve(u,v,back=false){
     const q=2*u-1,a=q*1.292,groove=.5-.5*cos(tau*ribs*u);
     const edge=1.61-.57*pow(abs(q),1.62)+.048*groove+.014*sin(17*a);
@@ -144,18 +149,21 @@ export function scallop([x,z]){
   return g.finish();
 }
 
-export function seabed([x,z]){
-  const g=new Mesh();
+export function sandHeight(a,b){
+  return -1.53+.09*sin(a*1.4+b*.42)*cos(b*1.2)+.068*sin(.4*a-.7*b)+.025*sin(5*b+.9*cos(a));
+}
+export function seabed([x,z],reduced=false){
+  const g=new Mesh(reduced);
   g.grid(180,180,0,[1,1,1],(u,v)=>{
     const a=(u-.5)*75,b=(v-.5)*75;
-    return [x+a,-1.53+.09*sin(a*1.4+b*.42)*cos(b*1.2)+.068*sin(.4*a-.7*b)+.025*sin(5*b+.9*cos(a)),z+b];
+    return [x+a,sandHeight(a,b),z+b];
   },-1);
   return g.finish();
 }
 
 // Reef patches are independent batches so the asymmetric frusta can reject
 // entire shelves, including their corals, before vertex shading.
-export function reefs([cx,cz]){
+export function reefs([cx,cz],reduced=false){
   const rng=randomStream(8164),R=(a,b)=>a+(b-a)*rng();
   const choose=a=>a[Math.floor(rng()*a.length)];
   const patches=[];
@@ -173,6 +181,8 @@ export function reefs([cx,cz]){
       const phase=detail()*tau,bend=detail()-.5;
       const radius=(.018+.023*detail())*size;
       const shade=.61+detail()*.39;
+      // Sample fewer plants in software without changing the random stream.
+      if(reduced&&i%6)continue;
       function branch(v,u=0){
         const w=size*x*(.24+.38*v)+bend*h*v*.29+h*.039*sin(5*v+phase)+u;
         const b=size*z*(.31+.29*v)+.09*h*v*v;
@@ -193,7 +203,7 @@ export function reefs([cx,cz]){
     }
   }
   function patch(angle,distance,width,top,rich){
-    const g=new Mesh();
+    const g=new Mesh(reduced);
     const x=cx+distance*sin(angle),z=cz-distance*cos(angle);
     const colors=[[.97,.22,.16],[1,.42,.12],[1,.67,.18],[.75,.14,.39],[.95,.45,.29],[.52,.28,.67]];
     function stone(x,y,z,w,h,d,n){
@@ -217,7 +227,7 @@ export function reefs([cx,cz]){
           pts.push(coords(u,v,w));
         }
         const radius=h*(.0065+level**1.7*.0015);
-        g.tube(pts,q=>radius*(1-.48*q),2,c,4);
+        if(!reduced||level>0)g.tube(pts,q=>radius*(1-.48*q),2,c,4);
         if(!level)return;
         for(const s of [-1,1])twig(u,v,w,t*.76+s*R(.18,.71),len*R(.66,.96),level-1);
       }
@@ -281,7 +291,7 @@ export function reefs([cx,cz]){
   for(let i=0;i<26;i++)patch(i*tau/26+R(-.07,.07),R(20,30),R(2,5),R(.1,8.6)*(i<2||i>23?.32:1),false);
   // Swim-through on the western rim. Segments are displaced in the same
   // coordinate system as the wall and floor, including the shadow pass.
-  const arch=new Mesh();
+  const arch=new Mesh(reduced);
   function archPoint(t,a,r){
     const b=t*PI;
     const x=cx-13.4+.9*sin(2*b)+r*cos(a),y=-2.+(7.35+r*sin(a))*sin(b);
@@ -311,7 +321,9 @@ export function reefs([cx,cz]){
     [3.48,12,2.5,1.93],[3.95,11.44,1.82,3.38],[4.3,9.65,1.32,.21]
   ])patch(...row,true);
   for(let i=0;i<15;i++){
-    const a=tau*(i+R(-.31,.31))/15;
+    // Leave a sightline from the projection eye to the low, folded
+    // octopus. Move just the foreground fan colony to the left.
+    const a=tau*(i+R(-.31,.31))/15-(i===0?.112:0);
     patch(a,R(6.4,8.4),R(.53,1.22),R(-1.32,-.64),i%3!==1);
   }
   return patches;

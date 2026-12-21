@@ -1,3 +1,4 @@
+import {selectSource} from './tracking.js';
 import {createPlayer,move,inside,MAX_PLAYERS} from './game.js';
 
 export function post(route,data){
@@ -7,9 +8,21 @@ export function post(route,data){
   }).then(response=>response.ok).catch(()=>false);
 }
 
-export function connectProjection(room,game,settings,input,audio,configure){
+export function connectProjection(room,game,settings,input,port,configure){
   const id=crypto.randomUUID();
   const relay=new EventSource('./operator/projection?id='+id);
+  const disconnect=selectSource(relay,input,port);
+  const events=new Set();
+  let enabled=false;
+  relay.addEventListener('osc',event=>{enabled=JSON.parse(event.data);});
+  function cue(key){
+    if(!enabled||paused||relay.readyState!==EventSource.OPEN)return;
+    if(!events.size)queueMicrotask(()=>{
+      if(enabled&&events.size)post('events',{id,game:game.id,events:[...events]});
+      events.clear();
+    });
+    events.add(key);
+  }
   let mouse, expires=0, controller, viewers=0, sent=-Infinity, posting=false, paused=false;
   const release=()=>{
     if(mouse){
@@ -40,7 +53,7 @@ export function connectProjection(room,game,settings,input,audio,configure){
         game.garden?0:(controls?.aimMinCm??settings.aimMinCm)/100);
     }
     expires=now+750;
-    if(action==='jump'&&!game.tree&&(!game.garden||(input.controls?.forestJumps??settings.forestJumps))){
+    if(action==='jump'&&(!game.garden||(input.controls?.forestJumps??settings.forestJumps))){
       mouse.jumpUntil=now+420;
       game.jump(mouse);
     }
@@ -56,13 +69,12 @@ export function connectProjection(room,game,settings,input,audio,configure){
     sent=now;
     const frame={};
     if(viewers){
-      for(const key of ['id','garden','tide','tree','time','level','era','eraName','started','motion','boost',
+      for(const key of ['id','garden','tide','time','level','era','eraName','started','motion','boost',
         'frozen','pops','celebration','shots','targets','bursts','rapid','freeze','nuke','spray'])frame[key]=game[key];
       const {operatorOverrides,...values}=settings;
       frame.settings={...values,...input.controls};
       frame.paused=paused;
-      if(game.tree||game.tide)frame.renderFps=renderFps;
-      frame.sound=audio.active;
+      if(game.tide)frame.renderFps=renderFps;
       frame.forestJumps=input.controls?.forestJumps??settings.forestJumps;
       frame.players=active.map(({id,trackingId,point,aim,travel,height,w,slope,jumpUntil})=>({
         id,trackingId,point,aim,travel,height,w,slope,jumpMs:Math.max(0,(jumpUntil??0)-now)
@@ -78,6 +90,6 @@ export function connectProjection(room,game,settings,input,audio,configure){
     posting=true;
     post('state',{id,frame}).finally(()=>{posting=false;});
   }
-  return {players,publish,setPaused(value){paused=value;if(value)release();},
-    close(){release();relay.close();}};
+  return {players,publish,cue,setPaused(value){paused=value;if(value)release();},
+    close(){enabled=false;release();disconnect();relay.close();}};
 }

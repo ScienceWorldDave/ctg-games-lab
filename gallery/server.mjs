@@ -2,9 +2,11 @@ import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {extname} from 'node:path';
 import {operatorRelay} from './operator-relay.mjs';
+import {network} from './network.mjs';
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.webp':'image/webp','.obj':'text/plain','.frag':'text/plain'};
 const port=Number(process.argv[2]||8080);
-const relay=operatorRelay();
+const io=network(new URL('./ctg-network.json',import.meta.url));
+const relay=operatorRelay(io);
 const server=http.createServer(async(req,res)=>{
   try{
     if(req.url==='/__ctg/stop'){
@@ -32,6 +34,11 @@ const server=http.createServer(async(req,res)=>{
     res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});
     res.end(body);
   }catch{res.writeHead(404);res.end('Not found');}
+});
+server.on('close',()=>io.close());
+for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{
+  server.close();
+  server.closeAllConnections();
 });
 server.listen(port,'127.0.0.1',()=>{
   const base='http://127.0.0.1:'+port+'/';

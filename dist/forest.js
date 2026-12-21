@@ -86,15 +86,16 @@ export function ecosystem(room,settings,cue){
   function branch(p,a,hue,size,depth){
     if(roots.length<580)roots.push({p,a,hue,left:size,depth,bend:random(-1,1)});
   }
-  function pulse(p,hue,scale=1){
+  function pulse(p,hue,scale=1,event='jump'){
     waves.push({p:[...p],born:time,hue,scale});
     if(waves.length>10)waves.shift();
     for(let j=0;j<12;j++)branch(p,j*tau/12,hue,scale*random(.45,1.2),2);
     scatter(p,hue,45,random(0,tau),2);
     bud(p,hue,scale*.52);
-    cue('jump',p);
+    cue(event,p);
   }
   function awaken(tree,idx){
+    cue('awake',tree.p);
     const angle=Math.atan2(tree.base[1]-tree.p[1],tree.base[0]-tree.p[0]);
     scatter(tree.hit,165+idx*17,36,angle,1.1);
     for(let j=-3;j<=3;j++)branch(tree.hit,angle+j*.15,173+idx*12,1.45,2);
@@ -165,13 +166,15 @@ export function ecosystem(room,settings,cue){
       // Each tree charges at a fixed rate. Several visitors can sustain it,
       // but crossing more branches never multiplies its charge rate.
       if(tree.contact){
-        if(!tree.charge){tree.born=time;tree.peak=0;}
+        if(!tree.charge&&dt>0){cue('charge',tree.p);tree.born=time;tree.peak=0;}
         tree.charge=Math.min(1,tree.charge+dt/4.5);
         if(tree.charge===1&&tree.peak<1)awaken(tree,i);
         tree.peak=Math.max(tree.peak,tree.charge);
       }else{
+        const charged=tree.charge>0;
         tree.charge=Math.max(0,tree.charge-dt/(settings.linger??5));
         if(tree.charge<1e-6)tree.charge=0;
+        if(charged&&!tree.charge)cue('sleep',tree.p);
       }
     });
     if(!settings.memory)strokes.length=history.length=plants.length=roots.length=0;

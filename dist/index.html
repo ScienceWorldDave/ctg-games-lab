@@ -14,18 +14,17 @@
     <button data-game="bugs" aria-pressed="true">Moth Debugger</button>
     <button data-game="forest" aria-pressed="false">Bioluminescent Forest</button>
     <button data-game="pelagia" aria-pressed="false">Pelagia</button>
-    <button data-game="heartwood" aria-pressed="false">Heartwood</button>
   </div>
   <a class="open-editor" href="./?editor">Environment editor</a>
-  <button id="audio" aria-pressed="false">Sound off</button>
   <button id="pause" class="pause" aria-pressed="false">Pause</button>
 </header>
 <main>
   <section class="workspace" aria-label="Game workspace">
     <section class="panel orbit-panel">
-      <div class="panel-head"><div><h1 id="title">Moth Debugger</h1><p id="goal">Clear the moths and beetles from all four walls.</p></div><div class="camera-tools"><button id="inside" aria-pressed="false">Inside room</button><button id="figures" hidden aria-pressed="false">Hide people</button><button id="reset-view">Reset view</button><button id="present" aria-pressed="false" title="Show the gallery without the controls">Present</button></div></div>
+      <div class="panel-head"><div><h1 id="title">Moth Debugger</h1><p id="goal">Clear the moths and beetles from all four walls.</p></div><div class="camera-tools"><button id="world" hidden aria-pressed="false">World view</button><button id="guides" hidden aria-pressed="true">Guides</button><button id="inside" aria-pressed="false">Inside room</button><button id="figures" hidden aria-pressed="false">Hide people</button><button id="reset-view">Reset view</button><button id="present" aria-pressed="false" title="Show the gallery without the controls">Present</button></div></div>
       <div class="orbit-stage">
         <canvas id="orbit" tabindex="0" aria-label="Orbit view of the gallery. Drag or use arrow keys to orbit. Scroll or use plus and minus to zoom."></canvas>
+        <canvas id="frusta" hidden aria-hidden="true"></canvas>
         <div id="orbit-error" role="status" hidden></div>
         <div class="overlay overlay-top"><span class="live-dot"></span><span id="scene-state">Running</span></div>
         <div class="overlay score"><span id="level"></span><strong id="pops"></strong></div>
@@ -61,8 +60,7 @@
   </section>
 </main>
 <script type="module">
-if(new URLSearchParams(location.search).has('tree'))import('./heartwood.js');
-else if(new URLSearchParams(location.search).has('editor'))import('./editor.js');
+if(new URLSearchParams(location.search).has('editor'))import('./editor.js');
 else import('./lab.js');
 </script>
 </body>

@@ -2,6 +2,7 @@ import {clamp,inside} from './game.js';
 import {post} from './projection-link.js';
 
 export function createLive(room){
+  networkPanel();
   const id=crypto.randomUUID(), labels=new Map();
   const layer=document.createElement('div');layer.id='labels';
   document.querySelector('.orbit-stage').append(layer);
@@ -133,4 +134,126 @@ export function createLive(room){
     get generation(){return gameGeneration;},get canTrigger(){return connected()&&!!point;},
     get frame(){return frame;},get game(){return view;},
     players:()=>frame?.players??[]};
+}
+
+// Independent of projection health so the operator can commission both sockets
+// before opening the Web Render TOP. Never overwrite a form being edited.
+function networkPanel(){
+  const panel=document.createElement('section');
+  panel.className='panel network';
+  document.querySelector('.parameter-panel').before(panel);
+  panel.innerHTML=`
+    <details><summary>TUIO in <span>Checking…</span></summary>
+      <form>
+        <label>Visitor source<select name="source">
+          <option value="tuio">Augmenta · TUIO</option>
+          <option value="bridge">TouchDesigner bridge</option>
+          <option value="mouse">Mouse only</option>
+        </select></label>
+        <fieldset>
+          <label>Local IP<input name="bind" required></label>
+          <label>UDP port<input name="port" type="number" min="1" max="65535" required></label>
+          <label>Sender IP<input name="sender" placeholder="Any sender"></label>
+          <label>Profile<select name="profile">
+            <option value="auto">Auto · TUIO</option>
+            <option>3Dcur</option><option>25Dcur</option><option>2.5Dcur</option>
+            <option>3Dblb</option><option>25Dblb</option><option>2.5Dblb</option>
+            <option>2Dcur</option><option>2Dblb</option>
+            <option value="rows">OSC · 5 fields</option>
+          </select></label>
+          <label>Centroid m / w<input name="wScale" type="number" min="1" max="6" step="any" required></label>
+          <label>Jump m/s<input name="jumpSpeed" type="number" min=".1" max="3" step="any" required></label>
+          <details><summary>Floor mapping · metres</summary>
+            <div class="mapping">${['x0','x1','z0','z1'].map(key=>`<label>${key[0]==='x'?'X at u':'Z at v'} = ${key[1]}
+            <input type="number" step="any" min="-100" max="100" name="${key}" required></label>`).join('')}</div>
+          </details>
+        </fieldset>
+        <div class="actions"><button>Apply input</button><output></output></div>
+        <p></p>
+      </form>
+    </details>
+    <details><summary>OSC out <span>Checking…</span></summary>
+      <form>
+        <label class="enable"><input type="checkbox" name="enabled"> Send event pulses</label>
+        <fieldset>
+          <label>Audio PC IP<input name="host" required></label>
+          <label>UDP port<input name="outPort" type="number" min="1" max="65535" required></label>
+          <label>Pulse length · ms<input name="pulse" type="number" min="20" max="500" required></label>
+        </fieldset>
+        <div class="actions"><button>Apply output</button><button type="button" disabled>Test pulse</button><output></output></div>
+        <p></p>
+        <label>Recent pulses<select name="filter">
+          <option value="">All channels</option><option value="pelagia">Pelagia</option>
+          <option value="forest">Forest</option><option value="bugs">Moth Debugger</option>
+        </select></label><ol></ol>
+      </form>
+    </details>`;
+  const [input,output]=panel.querySelectorAll('form');
+  const [rx,tx]=panel.querySelectorAll('summary span');
+  const test=output.querySelector('button[type=button]');
+  const note=(form,text)=>form.querySelector('output').textContent=text;
+  function source(){
+    const fields=input.querySelector('fieldset');
+    fields.hidden=fields.disabled=input.elements.source.value!=='tuio';
+  }
+  input.elements.source.onchange=source;
+  let generation=0;
+  for(const form of [input,output]){
+    form.querySelector('button').disabled=true;
+    form.oninput=e=>{
+      if(e.target.name==='filter')return;
+      form.dataset.dirty='1';note(form,'Unsaved');
+      if(form===output)test.disabled=true;
+    };
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      const data={};
+      for(const field of form.elements){
+        if(!field.name||field.name==='filter'||field.matches(':disabled'))continue;
+        data[field.name]=field.type==='checkbox'?field.checked:field.type==='number'?field.valueAsNumber:field.value.trim();
+      }
+      try{
+        const response=await fetch('./operator/network',{method:'POST',headers:{
+          'Content-Type':'application/json','X-CTG-Operator':'1'},body:JSON.stringify(data)});
+        if(!response.ok){note(form,await response.text()||'Save failed');return;}
+        delete form.dataset.dirty;note(form,'Saved');refresh();
+      }catch{note(form,'Server unavailable');}
+    };
+  }
+  test.onclick=async()=>note(output,await post('test',{})?'Sent /ctg/test':'Check output settings');
+  async function refresh(){
+    const current=++generation;
+    try{
+      const r=await fetch('./operator/network',{cache:'no-store'});
+      const s=await r.json(),c=s.config;
+      if(generation!==current)return;
+      for(const form of [input,output]){
+        form.querySelector('button').disabled=false;
+        if(form.dataset.dirty||form.contains(document.activeElement))continue;
+        for(const field of form.elements){
+          if(!Object.hasOwn(c,field.name))continue;
+          if(field.type==='checkbox')field.checked=c[field.name];
+          else field.value=c[field.name];
+        }
+      }
+      source();
+      document.body.classList.toggle('direct-input',c.source!=='bridge');
+      rx.textContent=c.source==='bridge'?'TouchDesigner':c.source==='mouse'?'Mouse only':
+        s.rxError||(!s.receiving?'Binding…':s.age==null?'Listening':s.age>500?'Stale':s.count+' tracked · '+s.rate+' Hz');
+      input.querySelector('p').textContent=s.saveError||(c.source!=='tuio'?'':s.rxError?
+        'Cannot listen on '+c.bind+' · '+c.port+' · '+s.rxError:
+        [s.from,s.profile,s.age==null?(s.observed?'Unmatched '+s.observed:'Waiting for data'):s.age+' ms ago',s.invalid+' invalid',
+          s.profile?.startsWith('2D')?'No height data':''].filter(Boolean).join(' · '));
+      tx.textContent=s.txError?'Send error':c.enabled?s.sent+' pulses sent':'Disabled';
+      test.disabled=!c.enabled||!!output.dataset.dirty;
+      output.querySelector('p').textContent=s.txError||s.saveError||'1 on trigger, then 0. Listen for rising edges.';
+      const filter=output.elements.filter.value;
+      output.querySelector('ol').replaceChildren(...s.recent.filter(e=>!filter||e.address.startsWith('/ctg/'+filter+'/')).map(e=>{
+        const li=document.createElement('li');
+        li.textContent=new Date(e.time).toLocaleTimeString([],{hour12:false})+'  '+e.address;return li;
+      }));
+    }catch{rx.textContent=tx.textContent='Server unavailable';test.disabled=true;}
+  }
+  refresh();
+  setInterval(()=>{if(!document.hidden&&document.body.classList.contains('live-mode'))refresh();},1000);
 }

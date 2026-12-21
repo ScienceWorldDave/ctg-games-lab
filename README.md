@@ -2,6 +2,8 @@
 
 Serve dist over HTTP. The static lab uses WebGL 2 and the supplied metric gallery mesh. No build or remote asset services are required.
 
+The simulator and projection run silently. The installed gallery can receive Augmenta directly and send [OSC event pulses](CTG-OPERATIONS.md#tracking-and-sound) to a separate TouchDesigner computer. Only the live projection sends game events.
+
 ## Controls
 
 Drag the 3D view to orbit or look around inside the room. Scroll to zoom. The inside camera is at the gallery centre, 1.54 m above the floor. The floor map follows the camera heading. Move on the map with the mouse or arrow keys. In Drag players mode move a numbered person, use brackets to select, and press Space on the floor view to jump or Enter to fire. Simulator supports 1–20 walking players. Jump and Fire are manual controls. Present hides controls. Escape returns.
@@ -10,12 +12,12 @@ Drag the 3D view to orbit or look around inside the room. Scroll to zoom. The in
 
 Choose Pelagia in the lab. Open [two simulated visitors](http://127.0.0.1:8080/#game=pelagia&mode=simulate&count=2) on the installed server to watch the approach from above. Inside room looks through the calibrated screens at the common eye. Hide people removes preview avatars. No avatars, controls or labels enter the projection.
 
-* Stand over the pearl in the fluted shell for the best perspective. The rim brightens and a chime sounds on arrival. The pearl sits directly below the shared eye at a height of 1.54 m.
+* Stand over the pearl in the fluted shell for the best perspective. The rim brightens on arrival. The pearl sits directly below the shared eye at a height of 1.54 m.
 * Stay still or walk at up to 1.05 m/s. Individual fish leave passing schools, inspect the visitor, follow for a while and rejoin. Amber fish turn turquoise near two or more people resting within 2.35 m. A pair attracts a manta, and solo visitors can summon one after three seconds of stillness.
 * Running above 1.65 m/s scatters nearby fish. They avoid that visitor until five uninterrupted seconds at or below 1.05 m/s. Jumping also startles nearby fish. Other visitors can still attract fish away from the disturbance.
-* The first two simulated visitors approach slowly, wait for a manta pass, dash away and slow down for the fish to return. Use Drag players to test other movements. Enable Sound for the shell chime, stereo currents, pitched bubbles and the manta's low swell.
+* The first two simulated visitors approach slowly, wait for a manta pass, dash away and slow down for the fish to return. Use Drag players to test other movements.
 
-For projection, use the [gallery instructions](CTG-OPERATIONS.md#pelagia-gallery-check). Pelagia shares the lab's room mesh, projection math, tracking, operator snapshots and mixer. The gallery advances the simulation once per frame. The operator receives the 300 shallow fish poses and reconstructs the 1,728 deeper fish from the same simulation time. The scene uses its own indexed reef meshes, deforming mantas, instanced fish, local material maps, a directional depth map and an animated caustic texture. Each off-axis view gets a depth buffer, underwater light scattering, ambient occlusion, bloom and tone mapping. The WebGL 2 renderer uses floating-point colour targets when available. Three local WebP maps provide generated material textures. In browsers without WebGL 2, the simulator labels its reduced-detail CPU preview. It projects the animated animals and visitors against a baked image of the five reef surfaces. The projection output requires WebGL 2. No external downloads are needed at runtime.
+For projection, use the [gallery instructions](CTG-OPERATIONS.md#pelagia-gallery-check). Pelagia shares the lab's room mesh, projection math, tracking, operator snapshots and OSC output. The gallery advances the simulation once per frame. The operator receives the 300 shallow fish poses and reconstructs the 1,728 deeper fish from the same simulation time. The scene uses its own indexed reef meshes, deforming mantas, instanced fish, local material maps, a directional depth map and an animated caustic texture. Each off-axis view gets a depth buffer, underwater light scattering, ambient occlusion, bloom and tone mapping. The WebGL 2 renderer uses floating-point colour targets when available. Three local WebP maps provide generated material textures. In browsers without WebGL 2, the simulator labels its reduced-detail CPU preview. It projects the animated animals and visitors against a baked image of the five reef surfaces. The projection output requires WebGL 2. No external downloads are needed at runtime.
 
 Run `node tools/pelagia-test.mjs` to check visitor response, the dive trajectory, deterministic Live reconstruction with 20 people, audio automation and mesh integrity.
 
@@ -24,8 +26,6 @@ Run `node tools/pelagia-test.mjs` to check visitor response, the dive trajectory
 New visitors trigger entry waves by default. Enable Jump waves in Parameters to trigger a wave by clicking in Mouse mode or pressing Space. Use Drag players and + to test new visitors. The wave briefly previews the interactive foliage without charging it. Moving leaves a trail and scatters spores. Both controls can be set to zero. Twelve floor plants glow as you cross them.
 
 Stay on the main root or any branch of a foreground cedar. Light builds from the point of contact, reaching the crown in 4.5 seconds. Each tree has a shared charge. When the last person leaves it immediately drains at the rate set by Tree discharge time (1 to 20 seconds for a full charge, default 5). Returning resumes from the remaining level. Each long wall has two trees. The additional 5.56 m cedar spans their shared corner, and its root winds into the centre. The other three trees are on the shorter walls. The forest panorama stays fixed while light intensity and fireflies change.
-
-Enable Sound for gentle overlapping chords and harp phrases. The forest uses only pitched sources, including the jump arpeggio. Soundscape controls the bed. Effects controls the tree instruments and interaction cues. Each tree has an independent gain matched to its charge, with a short shared reverb tail. Each tree also adds a bowed harmony from the current chord. Occasional synthesized bird calls come from active trees. The synthesizer in grove-audio.js renders harp, bowed strings, handpan, horn, flute, hand percussion, celesta, marimba, bowl and reed sounds. Run node tools/audio-test.mjs to check synthesis and level automation.
 
 ## Moth Debugger
 

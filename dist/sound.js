@@ -103,11 +103,6 @@ export function soundEngine(settings){
           lastSplat=now;
         }
         break;
-      case 'heartwood':
-        notes([130.81,196,261.63,329.63,392,493.88,587.33,783.99,987.77,1174.66],.24,.17);
-        tone(65.41,130.81,3.8,.24);
-        tone(1567.98,1567.98,3.9,.08,2.45);
-        break;
       case 'jump':grove?.jump(pan);break;
       case 'spray':{
         const count=ctx.sampleRate*1.5|0,buffer=ctx.createBuffer(1,count,ctx.sampleRate),samples=buffer.getChannelData(0);

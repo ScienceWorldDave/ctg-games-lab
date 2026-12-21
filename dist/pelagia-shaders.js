@@ -91,7 +91,10 @@ layout(location=2) in vec3 tint;
 layout(location=3) in float material;
 layout(location=4) in vec4 instance;
 layout(location=5) in vec4 swim;
-uniform int depthOnly;
+layout(location=6) in float floorBias;
+layout(location=7) in vec3 rest;
+uniform int depthOnly,galleryView;
+flat out float overhead;
 uniform vec4 animal,pose;
 out vec3 P,N,C,L;
 flat out int kind;
@@ -104,16 +107,21 @@ mat3 orientation(float yaw,float pitch,float bank){
 }
 vec3 flap(vec3 p){
   float span=abs(p.x)/2.86,beat=pose.w-span*1.62-p.z*.68;
-  float lift=.43+.57*smoothstep(-.62,.7,animal.y);
+  float arch=(1.-smoothstep(1.7,5.1,abs(animal.x-center.x+13.4)))*(1.-smoothstep(1.3,4.3,abs(animal.z-center.y)));
+  float shelf=(1.-smoothstep(1.9,5.,abs(animal.x-center.x-8.7)))*(1.-smoothstep(1.5,5.,abs(animal.z-center.y)));
+  float lift=(.43+.57*smoothstep(-.62,.7,animal.y))*(1.-.76*arch)*(1.-.38*shelf)*(.82+.18*smoothstep(-.58,.82,animal.y));
   p.y+=lift*span*span*(1.47*sin(beat)+.19)+.041*sin(pose.w-p.z*1.6);
   p.x*=1.-.136*span*span*sq(sin(beat))*lift;
   float tail=max(p.z-1.2,0.);
   p.x+=.097*tail*sin(pose.w*.86-p.z*1.46);
   p.y+=.055*tail*sin(pose.w*.78-p.z*1.23);
+  // A flexible trailing tail follows the water instead of rigidly
+  // spearing the sand as the disc pitches upward during ascent.
+  p.y+=tail*tan(pose.y)*.85*smoothstep(0.,.8,tail);
   return p;
 }
 void main(){
-  kind=int(material+.5);P=pos;N=normal;C=tint;L=pos;species=0.;
+  kind=int(material+.5);P=pos;N=normal;C=tint;L=kind>=15?rest:pos;species=0.;overhead=0.;
   if(kind>=3&&kind<=6){
     mat3 m=orientation(pose.x,pose.y,pose.z);
     vec3 deformed=flap(pos);
@@ -138,19 +146,28 @@ void main(){
     P=instance.xyz+instance.w*(m*v);
     N=m*normalize(vec3(normal.xy,normal.z-normal.x*slope));
     species=swim.z;
+    if(galleryView==1&&depthOnly==0)overhead=floorBias;
   }
-  gl_Position=depthOnly==1?vec4(solar(P),1.):vp*vec4(P,1.);
+  // Remove the sideways parallax caused by local body height. At full
+  // strength the fish is seen from above at its original projected scale.
+  // All five gallery cameras see the same corrected geometry, including
+  // seam-crossing fish. True world positions remain for shading/shadows;
+  // world view uses the unmodified mesh.
+  vec3 projected=P;
+  if(overhead>0.)projected.xz-=overhead*(P.xz-eye.xz)*((P.y-instance.y)/(eye.y-instance.y));
+  gl_Position=depthOnly==1?vec4(solar(P),1.):vp*vec4(projected,1.);
 }`;
 export const shadow=header+`void main(){}`;
 
 export const material=header+`
 in vec3 P,N,C,L;
 flat in int kind;
-flat in float species;
+flat in float species,overhead;
 uniform sampler2D rock,sand,skin,flux;
 uniform sampler2DShadow shade;
 uniform vec4 eddy[20];
 uniform int visitors;
+uniform float buried,flush;
 uniform vec4 dance;
 out vec4 color;
 float visibility(vec3 p,vec3 n){
@@ -182,8 +199,19 @@ float filteredCaustic(vec2 st){
   float level=log2(max(1.5,footprint/texel));
   return textureLod(flux,st,level).r;
 }
+// Approximate the angular variance across one pixel. Widen the lobe and
+// reduce its peak together so small highlights do not concentrate into
+// bright dots as the animals move. The pre-bump normal avoids derivatives
+// of derivatives; its variance is independent of the two-sided normal flip.
+float filteredHighlight(float ndh,float exponent,float variance){
+  float power=exponent/(1.+exponent*variance);
+  return pow(sat(ndh),power)*(power+2.)/(exponent+2.);
+}
 void main(){
-  vec3 v=normalize(eye-P),n=normalize(N),l=normalize(sun);
+  vec3 v=normalize((eye-P)*vec3(1.-overhead,1.,1.-overhead)),n=normalize(N),l=normalize(sun);
+  vec3 dxN=dFdx(n),dyN=dFdy(n);
+  float variance=clamp(.24*(dot(dxN,dxN)+dot(dyN,dyN)),0.,1.);
+  bool swimmer=(kind>=3&&kind<=7);
   if(dot(n,v)<0.)n=-n;
   vec3 base=C,emission=vec3(0.);
   float gloss=18.,spec=.064,ao=1.;
@@ -194,7 +222,7 @@ void main(){
     base=pow(a,vec3(2.2))*(.62+.32*b)*vec3(.28,.53,.56);
     n=bump(n,a.r,.055);
     ao=.41+.54*noise(P.xz*.74);
-    vec2 ground=eye.xz+(P.xz-eye.xz)*(eye.y/(eye.y-P.y));
+    vec2 ground=center+(P.xz-center)*(1.54/(1.54-P.y));
     // Only a diffuse shadow falls beneath visitors. No spinning field.
     for(int i=0;i<20;i++){
       if(i==visitors)break;
@@ -271,10 +299,89 @@ void main(){
       base*=.68+.19*cos(5.*x)+.067*line*smoothstep(.62,1.6,x);
       base*=1.-.42*smoothstep(.75,.94,sin(z*10.-x*2.1))*smoothstep(.4,.78,x);
     }
-    n=bump(n,grain,.018);
-    spec=.145;gloss=55.;
+    // Dampen high-frequency relief as the fin spans fewer screen pixels.
+    n=bump(n,grain,.018*(1.-smoothstep(.006,.064,length(fwidth(st)))));
+    spec=.116;gloss=35.;
   }else if(kind==5||kind==6){
-    base=C*C;spec=kind==6?.92:.14;gloss=kind==6?104.:29.;
+    base=C*C;spec=kind==6?.34:.105;gloss=kind==6?48.:24.;
+  }else if(kind==12){
+    // Water-darkened grain and worn seams in the curved timber.
+    vec2 board=vec2(P.x+.36*P.z,P.y+.45*P.z);
+    float knot=noise(board*3.3);
+    float grain=noise(vec2(board.x*3.,board.y*57.+knot*6.));
+    base=C*C*(.57+.88*grain+.34*knot);
+    n=bump(n,grain,.023);gloss=34.;spec=.13;
+    emission=base*.13;
+  }else if(kind==13||kind==14){
+    float patina=noise(P.xy*19.+P.z*11.);
+    base=C*C*(.73+.46*patina);
+    if(kind==13){
+      base=mix(base,vec3(.05,.23,.19),smoothstep(.78,.98,patina)*.61);
+      emission=base*.34;spec=.54;gloss=53.;
+    }else{gloss=37.;spec=.089;}
+  }else if(kind==15||kind==22){
+    // Chromatophore islands over finer papillae. Two oblique projections
+    // keep the relief continuous on the steep sides of the mantle.
+    vec2 a=L.xy+L.z*vec2(.61,-.77),b=L.zy+L.x*vec2(-.81,-.56);
+    float w=noise(7.7*b+noise(a*15.));
+    float grain=noise(a*51.+w*3.)*.55+noise(b*69.)*.45;
+    float fine=1.-smoothstep(.003,.015,length(fwidth(L)));
+    float pores=(noise(a*156.)+noise(b*183.)-1.)*fine;
+    float m=.21*noise(8.6*a+w*2.)+.39*w+.4*grain+.118*pores;
+    float lace=smoothstep(.6,.79,m);
+    float flecks=smoothstep(.7,.88,grain+.22*pores);
+    vec3 skinTone=mix(C,vec3(.932,.773,.582),lace*.87+flecks*.13);
+    skinTone*=mix(vec3(1.07,1.11,1.15),vec3(.98,.78,.69),flush);
+    base=skinTone*skinTone*(.45+.88*smoothstep(.25,.69,m)+.24*pores);
+    n=bump(n,.48*m+.4*grain+.029*pores+.22*lace,.0045);
+    emission=base*vec3(.247,.19,.136)*(.48+.56*sat(n.y+.63));
+    spec=kind==22?.031:.152;gloss=71.;
+  }else if(kind==20){
+    base=C*C;emission=.114*base;spec=.13;gloss=43.;
+  }else if(kind==16){
+    base=C*C;emission=base*.3;spec=.56;gloss=126.;
+  }else if(kind==23){
+    // Flounder cornea: muted iris pigment, a dark pupil and one soft
+    // water-lit specular lobe. Keep the octopus eye material separate.
+    base=C*C;emission=base*.085;spec=.17;gloss=42.;
+  }else if(kind==17||kind==21){
+    vec2 xy=L.xz;
+    float warp=noise(22.*xy);
+    float islands=noise(xy*12.+warp*1.64);
+    float fine=1.-smoothstep(.003,.016,length(fwidth(xy)));
+    float grit=(noise(129.*xy)+.57*noise(233.*xy)-.785)*fine;
+    float m=.54*islands+.29*noise(xy*48.+warp)+.17*warp+.21*grit;
+    vec3 dapple=mix(vec3(.184,.152,.073),vec3(.81,.714,.466),smoothstep(.26,.78,m));
+    vec3 scales=mix(C,dapple,kind==17?.52:.22);
+    // Inlaid, uneven dark centres and blue-green rims on the eyed side.
+    vec2 cell=xy*vec2(7.1,6.2)+vec2(.27,.22);
+    vec2 id=floor(cell),jitter=vec2(hash(id),hash(id+15.))-.5;
+    float r=length(fract(cell)-.5+.47*jitter)+.071*(warp-.5);
+    float mask=smoothstep(.31,.65,hash(id+39.))*smoothstep(-.412,-.275,L.z)
+               *(1.-smoothstep(.24,.45,L.z))*smoothstep(.002,.036,L.y);
+    float aa=clamp(fwidth(r),.029,.18);
+    float radius=.079+.108*hash(id+5.);
+    scales=mix(scales,vec3(.571,.778,.694),mask*(1.-smoothstep(aa*.33,aa+.038,abs(r-radius))));
+    scales=mix(scales,vec3(.143,.169,.108),mask*(1.-smoothstep(radius-aa,radius+aa,r)));
+    float freckle=smoothstep(.64,.84,noise(xy*69.)+.31*grit);
+    scales=mix(scales,vec3(.97,.878,.641),freckle*.51);
+    scales*=.845+.23*warp+.394*grit;
+    vec2 uv=P.xz*.29+vec2(.074*sin(P.z*1.34),.083*cos(P.x*1.37));
+    vec3 grain=pow(texture(sand,uv).rgb,vec3(2.2))*vec3(.213,.40,.417);
+    float cover=buried*mix(.91,.19,smoothstep(.02,.146,L.y+.093*(warp-.5)));
+    base=mix(scales*scales,grain,cover);
+    n=bump(n,.38*m+.072*grit+.1*freckle,.0049);
+    emission=base*(1.-cover)*.128;spec=.122-.092*cover;gloss=47.;
+  }else if(kind==18){
+    if(dot(v,N)<0.)discard;
+    float rim=1.-sat(dot(n,v));
+    float glint=pow(sat(dot(n,normalize(v+l))),58.);
+    float arc=smoothstep(.43,.91,rim);
+    float foot=smoothstep(.39,.91,-n.y);
+    color=vec4(C*(.061+.61*arc+.43*foot+2.8*glint),sat(.066+.87*arc+.34*foot+glint));
+    return;
+  }else if(kind==19){
+    base=C*C;emission=base*.094;spec=0.;
   }else if(kind==7){
     float flank=smoothstep(-.51,.09,C.y);
     vec3 silver=mix(vec3(.75,.92,.95),vec3(.024,.17,.24),flank);
@@ -284,11 +391,13 @@ void main(){
     base=mix(silver,gold,smoothstep(0.,1.,species));
     if(C.z<.5)base=vec3(1.,.56,.04);
     base=mix(base,base*vec3(.095,.17,.32),curious);
-    float stripe=1.-smoothstep(.013,.027,abs(L.y-.039+.096*L.z*L.z));
+    float band=abs(L.y-.039+.096*L.z*L.z);
+    float aa=clamp(fwidth(band),.002,.06);
+    float stripe=(1.-smoothstep(max(0.,.013-aa),.027+aa,band))*.027/(.027+aa);
     emission=curious*bright*(.045+1.36*smoothstep(.23,.84,C.y)+.92*(1.-C.z)+.51*stripe);
     if(abs(L.z+.07)<.039)emission*=.15;
     if(length((L.zy-vec2(-.339,.021))*vec2(.91,1.))<.039){base=vec3(.006);emission*=.06;}
-    spec=.74;gloss=55.;
+    spec=.27;gloss=29.;
   }
   vec2 st=solar(P).xy*2.36;
   float light=filteredCaustic(st)*6.3+filteredCaustic(st.yx*1.41+.2)*2.1;
@@ -300,23 +409,45 @@ void main(){
   float shaft=smoothstep(.22,.81,.35*noise(st*5.8)+.65*patchiness);
   vec3 incident=vec3(1.55,1.47,1.16)*(.33+.98*light)*occ*(.12+1.34*shaft);
   if(kind==0)incident*=.58;
+  if(kind==17||kind==21||kind==16||kind==23)incident=min(incident*.47,vec3(1.21));
+  if(kind==15||kind==20||kind==22)incident=min(incident,vec3(kind==22?.98:2.84));
+  if(kind>=12&&kind<=14)incident+=vec3(.59,.49,.35)*sat(dot(n,normalize(vec3(-.36,.71,.83))));
   if(kind==2)incident+=vec3(.73,.42,.19)*(.51+light*.46);
   if(kind==3)incident*=.76;
-  float h=pow(sat(dot(n,normalize(v+l))),gloss);
-  vec3 radiance=base*(skylight*ao+direct*incident)+spec*(incident*h+vec3(.18,.71,.81)*fres*(.68+n.y*.45));
+  float ndh=sat(dot(n,normalize(v+l)));
+  float h=swimmer||kind==23?filteredHighlight(ndh,gloss,variance):pow(ndh,gloss);
+  // Limit only the reflected component of concentrated caustic light.
+  // Diffuse illumination retains the same underwater pattern and colour.
+  vec3 specLight=swimmer?min(incident,vec3(2.3,2.2,1.9)):incident;
+  vec3 rimLight=vec3(.18,.71,.81)*fres*(.68+n.y*.45);
+  if(swimmer){
+    float grazing=1.-smoothstep(.04,.85,sat(dot(v,n)));
+    rimLight=mix(vec3(.045,.135,.19),base*.28,.48)*grazing/(1.+4.*variance);
+  }else if(kind==23)rimLight*=.1;
+  vec3 radiance=base*(skylight*ao+direct*incident)+spec*(specLight*h+rimLight);
   if(kind>=3&&kind<=5){
     vec3 bounce=vec3(.26,.65,.67)*max(0.,dot(n,normalize(vec3(-.82,-.52,.21))));
-    radiance+=vec3(.061,.29,.38)*fres+base*(vec3(.081,.21,.28)+bounce*(.44+.32*light));
+    radiance+=mix(vec3(.022,.08,.105),base*.15,.35)*fres/(1.+3.*variance)+base*(vec3(.081,.21,.28)+bounce*(.44+.32*light));
     if(kind==3)radiance+=vec3(.007,.033,.067)*max(0.,n.y)*(.61+light*.35);
     vec3 rim=normalize(vec3(-.25,1.,-.4));
-    radiance+=vec3(.18,.52,.61)*pow(sat(dot(normalize(v+rim),n)),26.)*(.24+.27*light);
+    radiance+=vec3(.12,.29,.35)*filteredHighlight(dot(normalize(v+rim),n),19.,variance)*(.24+.14*min(light,2.));
     if(kind==3){
       float edge=pow(sat(abs(L.x)/2.86),1.3);
       float pulse=.5+.5*cos(3.4*t-4.*abs(L.x)-L.z*1.8);
-      emission+=edge*vec3(.046,.72,1.)*spot(L.xz*7.1)*(.29+pulse);
+      float detail=1.-smoothstep(.03,.16,length(fwidth(L.xz*7.1)));
+      emission+=edge*vec3(.046,.48,.69)*spot(L.xz*7.1)*(.29+pulse)*detail;
     }
   }
-  if(kind==7)radiance+=vec3(.76,.99,1.)*spec*pow(sat(dot(reflect(-v,n),normalize(vec3(-.17,.25,-.7)))),8.);
+  if(kind==15||kind==20||kind==16){
+    float soft=sat(.5+.5*dot(n,normalize(vec3(-.57,.63,.78))));
+    radiance+=base*vec3(.395,.322,.264)*soft*soft;
+    vec3 rim=normalize(vec3(-.52,.77,-.23));
+    radiance+=vec3(.22,.48,.52)*pow(sat(dot(n,normalize(rim+v))),kind==16?111.:37.)*(.59+.29*light);
+    radiance+=vec3(.021,.068,.083)*fres;
+  }
+  // Broad blue-silver reflection on the flanks. Derivative filtering
+  // suppresses highlights on tiny fins without removing the body sheen.
+  if(kind==7)radiance+=vec3(.49,.75,.84)*spec*filteredHighlight(dot(reflect(-v,n),normalize(vec3(-.17,.25,-.7))),5.,variance*4.);
   vec3 result=radiance+emission;
   color=vec4(any(isnan(result))?vec3(.02,.09,.12):clamp(result,0.,12.),1.);
 }`;
@@ -344,6 +475,7 @@ export const scatter=header+ray+`
 in vec2 uv;
 uniform sampler2D source,depth;
 uniform vec3 forward;
+uniform float waterScale;
 out vec4 color;
 void main(){
   vec3 d=direction(uv);
@@ -352,7 +484,7 @@ void main(){
   float toward=sat(dot(d,normalize(sun)));
   float phase=.103+pow(toward,4.)*1.72;
   vec3 base=texture(source,uv).rgb;
-  vec3 transmission=exp(-vec3(.124,.088,.067)*max(0.,dist-3.15));
+  vec3 transmission=exp(-vec3(.124,.088,.067)*max(0.,dist*waterScale-3.15));
   vec3 fog=mix(vec3(.001,.019,.067),vec3(.006,.18,.31),smoothstep(-.32,.65,d.y));
   fog+=vec3(.009,.056,.069)*phase;
   if(z>.999999)transmission=vec3(.18,.39,.47);
@@ -380,7 +512,7 @@ void main(){
     sum+=max(0.,v-.113)*(.57+.43*sat((eye.y+d.y*float(i)*end/24.)*.5));
     s+=stepUV;
   }
-  col+=vec3(.44,.89,.91)*sum*(end/24.)*phase*.79;
+  col+=vec3(.44,.89,.91)*sum*(end/24.)*phase*.79*waterScale;
   color=vec4(col,1.);
 }`;
 

@@ -1,16 +1,15 @@
 import {pelagia,swimDemo} from './pelagia.js';
 import {parseGallery,createGame,createPlayer,spawn,simulate,clamp} from './game.js';
 import {createOrbit} from './render.js';
-import {soundEngine} from './sound.js';
 import {scaleLayout,validate} from './atlas.js';
-import {tracker,listen} from './tracking.js';
+import {tracker} from './tracking.js';
 import {connectProjection} from './projection-link.js';
 
 const params=new URLSearchParams(location.search),canvas=document.querySelector('canvas');
 const controlRanges={
   smooth:[0,1500],aimMinCm:[0,50],entryWaves:[0,1],forestJumps:[0,1],
   wScale:[1,6],jumpSpeed:[.1,3],beam:[.3,3],freeze:[1,20],blast:[.5,10],
-  goo:[1,9],linger:[1,20],memory:[0,30],spores:[0,2],music:[0,100],sfx:[0,100],era:[1,6],pelagiaNative:[0,1],heartwoodNative:[0,1]
+  goo:[1,9],linger:[1,20],memory:[0,30],spores:[0,2],era:[1,6],pelagiaNative:[0,1]
 };
 function applySettings(target,values){
   for(const [key,[min,max]] of Object.entries(controlRanges)){
@@ -138,7 +137,7 @@ async function main(){
   canvas.width=layout.width;canvas.height=layout.height;
   if(params.get('test')==='1'){test(layout,room);return;}
   const settings={smooth:350,aimMinCm:6,forestJumps:false,entryWaves:true,
-    beam:1.25,freeze:10,blast:3.6,goo:4,linger:5,memory:13,spores:1,music:42,sfx:72,era:clamp(Math.round(+params.get('era')||1),1,6),pelagiaNative:Number(params.get('pelagiaNative')!=='0'),heartwoodNative:Number(params.get('heartwoodNative')==='1')};
+    beam:1.25,freeze:10,blast:3.6,goo:4,linger:5,memory:13,spores:1,era:clamp(Math.round(+params.get('era')||1),1,6),pelagiaNative:Number(params.get('pelagiaNative')!=='0')};
   for(const key of ['smooth','aimMinCm'])if(params.has(key)&&Number.isFinite(+params.get(key)))
     settings[key]=clamp(+params.get(key),0,key==='smooth'?1500:50);
   for(const key of ['forestJumps','entryWaves'])if(params.has(key))settings[key]=params.get(key)==='1';
@@ -151,15 +150,11 @@ async function main(){
   settings.operatorOverrides={};
   applySettings(settings.operatorOverrides,config.overrides);
   Object.assign(settings,settings.operatorOverrides);
-  const gameIds=['forest','bugs','heartwood','pelagia'];
+  const gameIds=['forest','bugs','pelagia'];
   const gameId=gameIds.includes(config.game)?config.game:gameIds.includes(params.get('game'))?params.get('game'):'forest';
-  const audio=soundEngine(settings);
-  const game=gameId==='pelagia'?pelagia(room,audio.cue):gameId==='heartwood'?(await import('./heartwood-room.js')).galleryTree(room,settings,audio.cue):createGame(room,settings,gameId,audio.cue);
-  audio.setGame(game.garden||!!game.tree,!!game.tide);
-  if(config.sound??params.get('audio')==='1'){
-    const enable=()=>audio.enable(true).catch(console.error);
-    enable();window.addEventListener('pointerdown',enable,{once:true});
-  }
+  let link;
+  const cue=key=>link?.cue(key);
+  const game=gameId==='pelagia'?pelagia(room,cue):createGame(room,settings,gameId,cue);
   // The gallery runs one game per page. Let GLSL discard the other game's
   // shading paths. Keep #version first and the simulator's runtime switch intact.
   const shader=fragment.replace('\n','\n#define GALLERY_GARDEN '+Boolean(game.garden)+'\n');
@@ -169,8 +164,8 @@ async function main(){
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();setTimeout(()=>location.reload(),3000);});
   const input=tracker(room,game,settings);
   const demo=Array.from({length:demoCount},(_,i)=>createPlayer(spawn(room,i),i));
-  if(!demoCount)listen(input,clamp(Math.floor(+params.get('port')||9980),1,65535));
-  const link=demoCount?null:connectProjection(room,game,settings,input,audio,command=>{
+  const port=clamp(Math.floor(+params.get('port')||9980),1,65535);
+  link=demoCount?null:connectProjection(room,game,settings,input,port,command=>{
     if(command.resetSettings){
       for(const key of Object.keys(settings.operatorOverrides))delete settings[key];
       Object.assign(settings,baseSettings,{operatorOverrides:{}});
@@ -179,19 +174,13 @@ async function main(){
     Object.assign(settings,settings.operatorOverrides);
     const nextGame=gameIds.includes(command.game)?command.game:gameId;
     if(typeof command.paused==='boolean')config.paused=command.paused;
-    if(typeof command.sound==='boolean'){
-      config.sound=command.sound;
-      audio.enable(command.sound).catch(console.error);
-    }
     config={...config,game:nextGame,overrides:settings.operatorOverrides};
     sessionStorage.setItem(sessionKey,JSON.stringify(config));
-    audio.volumes();audio.pause(!!config.paused);
     settings.paused=!!config.paused;link.setPaused(settings.paused);
     if(command.restart||nextGame!==gameId||Number.isFinite(command.settings?.era)){
       link.close();location.reload();
     }
   });
-  audio.pause(!!config.paused);
   settings.paused=!!config.paused;
   link?.setPaused(settings.paused);
   let previous=0,fence=null,renderFps,sampleStart=0,completedFrames=0;
@@ -206,8 +195,6 @@ async function main(){
     const active=link?link.players(nowMs):demo;
     if(!config.paused)game.tick(dt,active);
     link?.publish(nowMs,active,renderFps);
-    if(game.tide)audio.followWater(game.tide);
-    if(game.garden)audio.follow(game.forest.trees);
     // Poll without blocking. Keep tracking and simulation live, but never
     // queue another atlas behind one the GPU is still drawing.
     if(fence){
@@ -216,7 +203,7 @@ async function main(){
         return;
       }
       gl.deleteSync(fence);
-      if(game.tree||game.tide){
+      if(game.tide){
         sampleStart||=now;
         completedFrames++;
         if(now-sampleStart>=1000){

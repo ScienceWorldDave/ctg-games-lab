@@ -11,6 +11,7 @@ const runtimePaths=
 {
   "server.mjs": "server.mjs",
   "operator-relay.mjs": "operator-relay.mjs",
+  "network.mjs": "network.mjs",
   "gallery.js": "dist/gallery.js",
   "gallery.html": "dist/gallery.html",
   "projection-link.js": "dist/projection-link.js",
@@ -75,9 +76,12 @@ async function main(){
   if(process.argv.slice(2).some(a=>!['--check','--verify'].includes(a)))throw Error('Use --check or --verify');
   const saved=fs.readFileSync(baseline),before=catalog(saved);
   const manifest=await download('release.json',Date.now()),after=catalog(manifest);
-  for(const name of Object.keys(before))if(!Object.hasOwn(after,name))throw Error('Site removed '+name+'. Review the change with Codex.');
   const pending=[],conflicts=[];
-  for(const [name,hash] of Object.entries(after)){
+  for(const name of new Set([...Object.keys(after),...Object.keys(before)])){
+    const hash=after[name]??null;
+    // These two image sets and modules belonged solely to the retired game.
+    if(!hash&&!/^(?:heartwood(?:-[a-z]+)?\.(?:js|css)|maps\/(?:heartwood|hall)\d+\.webp)$/.test(name))
+      throw Error('Site removed '+name+'. Review the change with Codex.');
     const file=dest(name);
     for(const item of [root,path.join(root,'dist'),path.dirname(file),file])
       if(fs.lstatSync(item,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('Unexpected link: '+item);
@@ -99,9 +103,10 @@ async function main(){
     console.log('Verified '+Object.keys(after).length+' published files.');
   }
   if(check||verify)return;
-  const changed=Object.keys(after).some(k=>after[k]!==before[k]);
+  const changed=Object.keys(after).length!==Object.keys(before).length||Object.keys(after).some(k=>after[k]!==before[k]);
   if(!changed&&!pending.length)return;
   for(const item of pending){
+    if(!Object.hasOwn(after,item.name))continue;
     item.bytes=await download(item.name,after[item.name],manifest);
     if(digest(item.name,item.bytes)!==after[item.name])throw Error('Download mismatch: '+item.name+'. Retry after publication completes.');
   }
@@ -120,6 +125,7 @@ async function main(){
   try{
     for(const {name,bytes,old} of pending){
       if(local(name)!==old)throw Error('Concurrent edit: '+name);
+      if(!bytes){fs.unlinkSync(dest(name));written.push({name,old});continue;}
       const fd=fs.openSync(dest(name),old?'w':'wx');
       written.push({name,old});
       try{fs.writeFileSync(fd,bytes)}finally{fs.closeSync(fd)}

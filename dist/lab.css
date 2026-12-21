@@ -23,7 +23,7 @@ main{max-width:1850px;padding:clamp(.75rem,2vw,1.6rem);margin:auto}.workspace{di
 #parameters h3{border-top:1px solid var(--edge);padding-top:.8rem;font-weight:600;font-size:.9rem;margin:.15rem 0 0;color:var(--muted)}
 #parameters h3:first-child{display:none}
 .plan-stage{height:clamp(230px,29vh,350px);background:#0d171c}
-#fire{color:var(--accent);min-width:4rem}#audio[aria-pressed=true]{color:var(--cyan)}
+#fire{color:var(--accent);min-width:4rem}
 body[data-game=forest]{--accent:#96e8ff;--cyan:#b6b2ff}
 body[data-game=forest] .score strong{color:var(--cyan)}
 @media(max-width:900px){.masthead{gap:.6rem;padding:.7rem 1rem}.brand small{display:none}.games button{padding:.45rem}.brand strong{font-size:.96rem}.viewport-footer{flex-wrap:wrap}}
@@ -57,13 +57,12 @@ body.presenting{overflow:hidden}
 .open-editor{display:inline-flex;align-items:center;gap:.5rem;border:1px solid #405550;color:#c3f28e;padding:.48rem .72rem;border-radius:7px;text-decoration:none;font-size:.875rem;white-space:nowrap}
 .open-editor:hover{background:#283b38}
 @media(max-width:630px){.open-editor{order:5;width:100%;justify-content:center}}
-body[data-game=heartwood]{--accent:#96f1de}
-body[data-game=heartwood] .triggers{display:none}
-body[data-game=heartwood] .plan-stage{height:clamp(285px,36vh,435px)}
-body[data-game=heartwood] #legend span:nth-child(2){color:#ffce85}
 @media(max-width:1230px){.masthead{flex-wrap:wrap}.games{flex-wrap:wrap}}
 @media(max-width:620px){.games button{white-space:normal}}
 
 body[data-game=pelagia]{--accent:#89e7e5}
 body[data-game=pelagia] #legend span:first-child{color:#ffbd7c}
 body[data-game=pelagia] .plan-stage{height:clamp(285px,36vh,435px)}
+#frusta{position:absolute;inset:0;pointer-events:none}
+#frusta[hidden]{display:none}
+#guides[aria-pressed=true]{color:var(--accent);border-color:#458e8a;background:#1b3938}

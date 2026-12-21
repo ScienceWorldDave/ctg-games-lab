@@ -165,7 +165,7 @@ export function createGame(room, settings, id, cue=()=>{}) {
     const radius=1.25+.65*strength;
     bursts.push({point:[...p.point],at:time,radius});
     if(c)c.value=0;
-    cue('boost',p.point);
+    cue('jump',p.point);
     for(const target of targets){
       const d=length(sub(target.point,p.point));
       if(!target.pop&&d<radius)schedule(target,time+d*.22,0);

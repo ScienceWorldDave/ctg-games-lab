@@ -1,8 +1,10 @@
 import {clamp,inside} from './game.js';
 import {post} from './projection-link.js';
+import {timings} from './performance.js';
 
 export function createLive(room){
   networkPanel();
+  const performancePanel=createPerformancePanel();
   const id=crypto.randomUUID(), labels=new Map();
   const layer=document.createElement('div');layer.id='labels';
   document.querySelector('.orbit-stage').append(layer);
@@ -35,6 +37,7 @@ export function createLive(room){
   }
   function clear(){
     frame=null;view=null;release();gameGeneration++;
+    performancePanel.clear();
     labels.clear();layer.replaceChildren();panel.replaceChildren();
   }
   function start(requestedGame){
@@ -128,7 +131,7 @@ export function createLive(room){
       }
     }
   }
-  return {start,stop,display,connected,configure,setting,startDrag,moveDrag,
+  return {start,stop,display,connected,configure,setting,startDrag,moveDrag,performancePanel,
     release:event=>{if(event.pointerId===pointer)release();},
     trigger:action=>{if(connected()&&!frame.paused&&point)queue(action);},
     get generation(){return gameGeneration;},get canTrigger(){return connected()&&!!point;},
@@ -169,7 +172,7 @@ function networkPanel(){
           </details>
         </fieldset>
         <div class="actions"><button>Apply input</button><output></output></div>
-        <p></p>
+        <p></p><pre class="udp-diagnostics" hidden></pre>
       </form>
     </details>
     <details><summary>OSC out <span>Checking…</span></summary>
@@ -239,11 +242,24 @@ function networkPanel(){
       source();
       document.body.classList.toggle('direct-input',c.source!=='bridge');
       rx.textContent=c.source==='bridge'?'TouchDesigner':c.source==='mouse'?'Mouse only':
-        s.rxError||(!s.receiving?'Binding…':s.age==null?'Listening':s.age>500?'Stale':s.count+' tracked · '+s.rate+' Hz');
-      input.querySelector('p').textContent=s.saveError||(c.source!=='tuio'?'':s.rxError?
-        'Cannot listen on '+c.bind+' · '+c.port+' · '+s.rxError:
-        [s.from,s.profile,s.age==null?(s.observed?'Unmatched '+s.observed:'Waiting for data'):s.age+' ms ago',s.invalid+' invalid',
+        s.rxError||(!s.receiving?'Binding…':s.age==null?(s.packets?'UDP received · no frame':'Listening'):s.age>500?'Stale':s.count+' tracked · '+s.rate+' Hz');
+      input.querySelector('p').textContent=s.saveError||(c.source!=='tuio'?
+        (s.closing?'Releasing UDP socket…':'UDP socket released'):
+        s.rxError?'Cannot listen on '+c.bind+' · '+c.port+' · '+s.rxError:
+        ['Bound '+(s.bound||c.bind+':'+c.port),s.profile,s.age==null?'Waiting for accepted frame':s.age+' ms since frame',
           s.profile?.startsWith('2D')?'No height data':''].filter(Boolean).join(' · '));
+      const raw=input.querySelector('.udp-diagnostics');
+      raw.hidden=c.source!=='tuio';
+      if(!raw.hidden)raw.textContent=[
+        'UDP packets   '+(s.packets??0)+' ('+(s.packetRate??0)+'/s)',
+        'Accepted      '+(s.accepted??0)+' ('+s.rate+'/s)',
+        'Filtered      '+(s.filtered??0)+'   No frame '+(s.unmatched??0),
+        'Invalid       '+s.invalid,
+        'Last UDP      '+(s.packetAge==null?'Never':s.packetAge+' ms ago · '+s.packetBytes+' bytes'),
+        'Sender        '+(s.peer||'—'),
+        'OSC           '+(s.observed||'—'),
+        s.lastError?'Last error    '+s.lastError:''
+      ].filter(Boolean).join('\n');
       tx.textContent=s.txError?'Send error':c.enabled?s.sent+' pulses sent':'Disabled';
       test.disabled=!c.enabled||!!output.dataset.dirty;
       output.querySelector('p').textContent=s.txError||s.saveError||'1 on trigger, then 0. Listen for rising edges.';
@@ -256,4 +272,86 @@ function networkPanel(){
   }
   refresh();
   setInterval(()=>{if(!document.hidden&&document.body.classList.contains('live-mode'))refresh();},1000);
+}
+
+// Local preview measurements are independent of the authoritative atlas.
+// Render only a small sampled report, never rebuild the UI on every frame.
+function createPerformancePanel(){
+  const panel=document.createElement('section');
+  panel.className='panel network';
+  panel.innerHTML=`<details><summary>Performance <span>Waiting for atlas…</span></summary>
+    <div class="perf-body">
+      <p class="perf-meta">Waiting for the projection.</p>
+      <label class="enable"><input type="checkbox"> Pause operator 3D preview</label>
+      <p>Pausing the preview leaves the gallery and tracking running.</p>
+      <p class="perf-operator"></p>
+      <table class="perf-table"><thead><tr><th>Measured phase</th><th>Avg ms</th><th>Peak ms</th></tr></thead><tbody></tbody></table>
+      <p class="perf-note"></p>
+      <button type="button" disabled>Copy diagnostics</button>
+      <output></output>
+    </div>
+  </details>`;
+  document.querySelector('.network').before(panel);
+  const stat=panel.querySelector('summary span'),meta=panel.querySelector('.perf-meta'),
+    operator=panel.querySelector('.perf-operator'),note=panel.querySelector('.perf-note'),
+    tbody=panel.querySelector('tbody'),button=panel.querySelector('button'),
+    freeze=panel.querySelector('input'),out=panel.querySelector('output');
+  let report=timings(),last=0,latest,copy='',op;
+  const cpuLabels={
+    callbackInterval:'Callback interval',callbackWork:'Total CPU callback',
+    tracking:'Visitor input / demo',simulation:'Game simulation',schools:'  Fish schools',
+    avoidance:'    Avoidance (within schools)',pairForecast:'      Fish pair forecast',rayForecast:'      Ray forecast',contacts:'      Contact checks',contactGrid:'        Contact grid',manta:'  Manta navigation',treasure:'  Treasure interaction',
+    relay:'Operator snapshot / send',renderSubmit:'Render submission (CPU)',cofferMesh:'  Chest / octopus mesh',
+    fishPoses:'  Fish render poses',upload:'  Buffer upload (CPU)',fenceLatency:'Fence observed (wall time)'
+  };
+  const gpuLabels={gpuTotal:'GPU measured passes (total)',gpuUpload:'  Buffer upload',
+    gpuCaustics:'  Caustics',gpuShadows:'  Shadow map',gpuWall1:'  Wall 1',gpuWall2:'  Wall 2',
+    gpuWall3:'  Wall 3',gpuWall4:'  Wall 4',gpuFloor:'  Floor',gpuComposite:'  Atlas composite (all surfaces)',
+    gpuView:'  View',gpuScene:'  Scene'};
+  const fmt=x=>Number.isFinite(x)?x.toFixed(2):'—';
+  function render(){
+    if(!latest)return;
+    const p=latest;
+    stat.textContent=Math.round(p.atlasFps)+' atlas fps';
+    if(!panel.querySelector('details').open)return;
+    meta.textContent=p.width+' × '+p.height+' atlas · '+p.visitors+' visitors'+
+      (p.msaa!=null?' · '+p.msaa+'× MSAA · '+p.caustics+'× caustics · '+(p.native?'native':'half-res'):'')+
+      (p.paused?' · Simulation paused':'')+' · '+p.callbackFps.toFixed(1)+' callbacks/s · '+p.skippedPercent.toFixed(1)+'% GPU-busy skips';
+    operator.textContent=op?'Operator · '+(op.rows.interval?.avg?1000/op.rows.interval.avg:0).toFixed(1)+' callbacks/s · Preview '+(freeze.checked?'paused':fmt(op.rows.preview?.avg)+' ms CPU')+
+      ' · Floor/UI '+fmt(op.rows.ui?.avg)+' ms CPU':'Operator · measuring…';
+    note.textContent=(p.gpuState==='unsupported'?'GPU timer extension unavailable. Use fence latency, skips and CPU times.':
+      p.gpuState==='disjoint'?'GPU clock changed; invalid GPU samples discarded.':
+      !p.gpu.gpuTotal?'Waiting for GPU timer samples.':
+      'GPU timings sampled asynchronously ('+p.gpu.gpuTotal.n+' samples).')+
+      ' CPU phases are nested; do not add parent and child rows. Fence includes callback scheduling. TouchDesigner texture transfer is external and cannot be timed here.';
+    const lines=[];
+    for(const [labels,rows] of [[cpuLabels,p.cpu],[gpuLabels,p.gpu]])for(const [key,label] of Object.entries(labels)){
+      if(!rows[key])continue;
+      lines.push([label,fmt(rows[key].avg),fmt(rows[key].peak)]);
+    }
+    tbody.replaceChildren(...lines.map(values=>{
+      const tr=document.createElement('tr');
+      for(const text of values){const td=document.createElement('td');td.textContent=text;tr.append(td);}
+      return tr;
+    }));
+    copy=['CTG Games Lab · '+stat.textContent,meta.textContent,operator.textContent,
+      'Phase | Avg ms | Peak ms',...lines.map(r=>r.join(' | ')),note.textContent].join('\n');
+    button.disabled=false;
+  }
+  panel.querySelector('details').addEventListener('toggle',render);
+  button.onclick=async()=>{try{await navigator.clipboard.writeText(copy);out.textContent='Copied';}catch{out.textContent='Clipboard unavailable';}};
+  return {
+    get paused(){return freeze.checked;},
+    clear(){latest=null;op=null;last=0;report=timings();button.disabled=true;stat.textContent='Waiting for atlas…';meta.textContent='Waiting for the projection.';operator.textContent=note.textContent=out.textContent='';tbody.replaceChildren();},
+    update(snapshot,now,preview,ui){
+      if(last)report.add('interval',now-last);
+      last=now;report.add('preview',preview);report.add('ui',ui);report.frame();
+      const measured=report.report();
+      if(measured)op=measured;
+      const next=snapshot?.performance;
+      const first=!!next&&!latest;
+      if(next)latest=next;
+      if(latest&&(measured||first))render();
+    }
+  };
 }

@@ -386,6 +386,7 @@ async function main(){
   });
   let lastStatus="",previousGame,previousCount=0;
   function linkedFrame(now){
+    const frameStart=performance.now();
     const snapshot=live.frame;
     const active=live.players();
     let status=snapshot?(snapshot.paused?'Projection paused':snapshot.tracking?'Projection linked · Tracking live':'Projection linked · Waiting for tracking'):'Waiting for projection';
@@ -414,9 +415,12 @@ async function main(){
     $('player-count').textContent=active.filter(p=>p.trackingId!=='Mouse').length+' / '+MAX_PLAYERS;
     $('fire').disabled=!live.canTrigger||paused||game.celebration>0;
     $('jump').disabled=$('fire').disabled||(game.garden&&!settings.forestJumps);
-    drawView(active);
+    const previewStart=performance.now();
+    if(!live.performancePanel.paused)drawView(active);
+    const previewMs=performance.now()-previewStart;
     if(!document.body.classList.contains('presenting'))plan.draw(game,active,-1,settings,orbit?.azimuth);
-    live.display(orbit?.preview||orbit?.world.active?null:orbit,now);
+    live.display(orbit?.preview||orbit?.world.active||live.performancePanel.paused?null:orbit,now);
+    live.performancePanel.update(snapshot,now,previewMs,performance.now()-frameStart-previewMs);
   }
   function frame(now){
     // Pelagia substeps its swimmers. Let a slow CPU preview advance

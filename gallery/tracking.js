@@ -124,16 +124,18 @@ export function listen(tracker,port,status=()=>{}){
 
 // Only one source can write to the tracker. Rebinding clears motion history.
 export function selectSource(stream,input,port){
-  let disconnect;
+  let disconnect,source;
   function clear(){
+    source=null;
     disconnect?.();disconnect=null;
     input.clear();
   }
   stream.addEventListener('source',event=>{
     clear();
-    if(JSON.parse(event.data)==='bridge')disconnect=listen(input,port);
+    source=JSON.parse(event.data);
+    if(source==='bridge')disconnect=listen(input,port);
   });
-  stream.addEventListener('centroids',event=>input.update(JSON.parse(event.data),performance.now()));
+  stream.addEventListener('centroids',event=>{if(source==='tuio')input.update(JSON.parse(event.data),performance.now());});
   stream.addEventListener('error',clear);
   return clear;
 }

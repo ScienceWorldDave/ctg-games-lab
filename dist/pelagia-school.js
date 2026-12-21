@@ -190,7 +190,7 @@ export function shallows(room,tide,navigation){
     f.range=.41+.65*rng();
   }
 
-  function step(dt,t){
+  function step(dt,t,profile){
     for(const p of leaders)course(p,t);
     for(const c of tide.currents)c.visiting=0;
     for(const f of fish){
@@ -202,7 +202,9 @@ export function shallows(room,tide,navigation){
     }
     // Use the previous actual velocities and both rays' future poses.
     for(const f of all){f.oldWX=f.wx;f.oldWY=f.wy;f.oldWZ=f.wz;}
-    avoid.prepare(t-dt,dt);
+    let phase=profile?.now();
+    avoid.prepare(t-dt,dt,profile);
+    profile?.end('avoidance',phase);
     for(let i=0;i<nearCount;i++){
       const f=fish[i],p=f.leader;
       let danger=null,nearest=Infinity;
@@ -296,7 +298,10 @@ export function shallows(room,tide,navigation){
       f.phase=(f.phase+dt*(3.25+1.97*f.temper+f.speed*5.4+min(3,abs(turn))))%tau;
     }
     advanceDeep(dt,t);
-    avoid.separate(t,dt);
+    phase=profile?.now();
+    avoid.separate(t,dt,4,profile);
+    profile?.end('avoidance',phase);
+    profile?.end('contacts',phase);
     for(const f of all){
       const rate=dt?1/dt:0;
       // Measure actual displacement, including the very small final
@@ -308,7 +313,7 @@ export function shallows(room,tide,navigation){
     }
     fish.forEach(toFloor);
   }
-  return function advance(dt,t){
+  return function advance(dt,t,profile){
     now=t;
     for(const r of tide.runs){
       if(r.sent)continue;
@@ -317,7 +322,7 @@ export function shallows(room,tide,navigation){
         startle(f,...r.p,t,r.jump);
     }
     const n=max(1,Math.ceil(dt*40));
-    for(let s=1;s<=n;s++)step(dt/n,t-dt+dt*s/n);
+    for(let s=1;s<=n;s++)step(dt/n,t-dt+dt*s/n,profile);
     for(let i=0;i<fish.length;i++){
       const f=fish[i],k=i*8;
       poses[k]=f.wx;poses[k+1]=f.wy;poses[k+2]=f.wz;poses[k+3]=f.size;

@@ -4,6 +4,7 @@ import {createOrbit} from './render.js';
 import {scaleLayout,validate} from './atlas.js';
 import {tracker} from './tracking.js';
 import {connectProjection} from './projection-link.js';
+import {atlasProfiler} from './performance.js';
 
 const params=new URLSearchParams(location.search),canvas=document.querySelector('canvas');
 const controlRanges={
@@ -183,41 +184,54 @@ async function main(){
   });
   settings.paused=!!config.paused;
   link?.setPaused(settings.paused);
-  let previous=0,fence=null,renderFps,sampleStart=0,completedFrames=0;
+  const profile=atlasProfiler(gl),cpu=profile.cpu;
+  let previous=0,fence=null,lastReport;
   function frame(now){
+    const start=performance.now();
+    profile.start(now);
     const dt=previous?clamp((now-previous)*.001,0,.08):0;
     previous=now;
+    let phase=cpu.now();
     demo.forEach((p,i)=>{
       if(game.tide&&i<2)swimDemo(p,i,room,game.time,dt,now);
       else simulate(p,dt,room,1.25,settings.smooth/1000,now);
     });
     const nowMs=performance.now();
     const active=link?link.players(nowMs):demo;
-    if(!config.paused)game.tick(dt,active);
-    link?.publish(nowMs,active,renderFps);
+    cpu.end('tracking',phase);phase=cpu.now();
+    if(!config.paused)game.tick(dt,active,cpu);
+    cpu.end('simulation',phase);
+    phase=cpu.now();
+    link?.publish(nowMs,active,lastReport?.atlasFps==null?undefined:Math.round(lastReport.atlasFps),lastReport);
+    cpu.end('relay',phase);
+    function finish(){
+      cpu.end('callbackWork',start);
+      lastReport=profile.finish({
+        width:canvas.width,height:canvas.height,
+        msaa:canvas.dataset.pelagiaMsaa,caustics:canvas.dataset.pelagiaCausticMsaa,
+        native:settings.pelagiaNative!==0,visitors:active.length,paused:settings.paused
+      });
+      requestAnimationFrame(frame);
+    }
     // Poll without blocking. Keep tracking and simulation live, but never
     // queue another atlas behind one the GPU is still drawing.
     if(fence){
       if(gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
-        requestAnimationFrame(frame);
-        return;
+        profile.skipped();finish();return;
       }
-      gl.deleteSync(fence);
-      if(game.tide){
-        sampleStart||=now;
-        completedFrames++;
-        if(now-sampleStart>=1000){
-          renderFps=Math.round(completedFrames*1000/(now-sampleStart));
-          completedFrames=0;sampleStart=now;
-        }
-      }
+      gl.deleteSync(fence);profile.completed();
     }
-    renderer.draw(game,active,settings);
+    phase=cpu.now();
+    profile.timer.frame();
+    renderer.draw(game,active,settings,profile);
+    profile.timer.finish();
     fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
     gl.flush();
+    profile.submitted();
+    cpu.end('renderSubmit',phase);
     canvas.dataset.players=String(active.length);
     canvas.dataset.waves=String(game.garden?game.forest.waves.length:game.bursts?.length??0);
-    requestAnimationFrame(frame);
+    finish();
   }
   requestAnimationFrame(frame);
 }

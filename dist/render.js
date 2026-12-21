@@ -302,18 +302,19 @@ export function createOrbit(canvas,room,fragment,layout=null){
     gl.bufferSubData(gl.ARRAY_BUFFER,0,avatarData,0,used);
     gl.drawArrays(gl.TRIANGLES,0,used/6);
   }
-  function draw(game,players,settings){
+  function draw(game,players,settings,profile){
     const {eye,vp,w,h,world}=flat?{w:canvas.width,h:canvas.height,vp:flat[0].vp}:controls.camera();
     view=vp;
     if(game.tide){
       ocean??=pelagiaProjection(gl,room,program,layout);
-      ocean(game,players,settings,{eye,vp,w,h,flat,world},drawPeople);
+      ocean(game,players,settings,{eye,vp,w,h,flat,world},drawPeople,profile);
       for(let unit=1;unit<=4;unit++){
         gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,textures.get(unit));
       }
       gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
       return;
     }
+    profile?.timer.begin('gpuScene');
     gl.viewport(0,0,w,h);
     if(flat)gl.clearColor(0,0,0,1);else gl.clearColor(.049,.067,.089,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -410,6 +411,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
           beams(4);gl.bindVertexArray(floorMesh.vao);gl.drawArrays(gl.TRIANGLES,0,6);
         }else drawWall(panel);
       }
+      profile?.timer.end();
       return;
     }
     gl.uniform1i(location.isFloor,1);gl.bindVertexArray(floorMesh.vao);gl.drawArrays(gl.TRIANGLES,0,6);
@@ -433,6 +435,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
     for(const i of near)drawWall(i);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+    profile?.timer.end();
   }
   return {draw,project,world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;}};
 }

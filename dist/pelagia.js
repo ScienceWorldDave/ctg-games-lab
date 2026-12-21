@@ -34,7 +34,7 @@ export function pelagia(room,cue=()=>{}){
     if(c)c.ready=game.time+1.6;
     return true;
   }
-  function tick(dt,players){
+  function tick(dt,players,profile){
     const now=game.time+=dt;
     for(const c of tide.currents){c.active=false;c.calm=false;}
     for(const [id,last] of alarms)if(now-last>quietTime+1)alarms.delete(id);
@@ -106,9 +106,13 @@ export function pelagia(room,cue=()=>{}){
     tide.pearl+=(pearl-tide.pearl)*(1-Math.exp(-4*dt));
     if(!open&&tide.pearl>.67){cue('pearl',room.center);open=true;}
     if(tide.pearl<.14)open=false;
+    let phase=profile?.now();
     tide.rays=navigation.poses(now,tide.rays);
+    profile?.end('manta',phase);phase=profile?.now();
     encounter(now);
-    advance(dt,now);
+    profile?.end('treasure',phase);phase=profile?.now();
+    advance(dt,now,profile);
+    profile?.end('schools',phase);
     for(const c of tide.currents){
       if(c.visiting&&!c.investigated)cue('curious',c.p);
       if(c.visiting)c.investigated=true;

@@ -21,3 +21,10 @@ body:not(.live-mode) .network,.direct-input .bridge-heading,.direct-input .param
 .network p{font-size:.8rem;margin:0;color:var(--muted);overflow-wrap:anywhere}
 .network ol{margin:0;list-style:none;padding:0;max-height:9rem;overflow:auto;font:.75rem/1.8 ui-monospace,monospace;color:var(--cyan)}
 .network p:empty,.network ol:empty{display:none}
+.network .udp-diagnostics{white-space:pre-wrap;overflow-wrap:anywhere;padding:.65rem;margin:0;background:var(--base);border:1px solid var(--edge);border-radius:6px;color:var(--text);font:.76rem/1.65 ui-monospace,monospace}
+.perf-body{padding:0 1rem 1rem;display:grid;gap:.65rem}
+.perf-table{border-collapse:collapse;width:100%;font-size:.76rem;font-variant-numeric:tabular-nums}
+.perf-table th,.perf-table td{padding:.32rem .22rem;text-align:right;border-bottom:1px solid var(--edge)}
+.perf-table th:first-child,.perf-table td:first-child{text-align:left;white-space:pre-wrap}
+.perf-table th{color:var(--muted);font-weight:500}
+.perf-body button{justify-self:start}

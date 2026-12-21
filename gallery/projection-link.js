@@ -64,7 +64,7 @@ export function connectProjection(room,game,settings,input,port,configure){
     if(now>expires||visitors.length>=MAX_PLAYERS)release();
     return mouse?[...visitors,mouse]:visitors;
   }
-  function publish(now,active,renderFps){
+  function publish(now,active,renderFps,performanceReport){
     if(posting||relay.readyState!==EventSource.OPEN||now-sent<(viewers?40:750))return;
     sent=now;
     const frame={};
@@ -74,7 +74,8 @@ export function connectProjection(room,game,settings,input,port,configure){
       const {operatorOverrides,...values}=settings;
       frame.settings={...values,...input.controls};
       frame.paused=paused;
-      if(game.tide)frame.renderFps=renderFps;
+      frame.renderFps=renderFps;
+      frame.performance=performanceReport;
       frame.forestJumps=input.controls?.forestJumps??settings.forestJumps;
       frame.players=active.map(({id,trackingId,point,aim,travel,height,w,slope,jumpUntil})=>({
         id,trackingId,point,aim,travel,height,w,slope,jumpMs:Math.max(0,(jumpUntil??0)-now)

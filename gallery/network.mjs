@@ -34,7 +34,7 @@ function validate(input){
 }
 
 // OSC messages and nested bundles. Reject the whole datagram on a bad boundary.
-export function decode(packet){
+export function decode(packet,describe){
   const messages=[];
   function parse(b,depth){
     if(depth>6||!b.length||b.length%4||messages.length>=512)throw Error('OSC size');
@@ -70,6 +70,7 @@ export function decode(packet){
     }
     if(i!==b.length)throw Error('OSC payload');
     messages.push({address,args});
+    describe?.(address,tags,args[0]);
   }
   parse(packet,0);
   return messages;
@@ -137,6 +138,8 @@ function osc(address,value){
 export function network(file){
   let config={...defaults},rx,tx,receiving=false,rxError='',txError='',saveError='';
   let latest,last=-Infinity,invalid=0,rate=[],from='',observed='',sent=0;
+  let packets=0,filtered=0,unmatched=0,accepted=0,packetTimes=[],packetLast=-Infinity,
+    peerLabel='',packetBytes=0,lastError='',bound='',closing=false,closed=false,revision=0;
   const clients=new Set(),pending=new Map(),recent=[];
   try{config=validate(JSON.parse(readFileSync(file,'utf8')));}
   catch(e){if(e.code!=='ENOENT')saveError='Settings unreadable. Using defaults.';}
@@ -145,30 +148,67 @@ export function network(file){
     res.write('event: '+event+'\ndata: '+JSON.stringify(data)+'\n\n');
   }
   const broadcast=(event,data)=>{for(const res of clients)write(res,event,data);};
-  function receive(){
-    rx?.close();rx=null;receiving=false;rxError='';latest=null;last=-Infinity;
-    invalid=0;rate=[];from='';observed='';
-    broadcast('source',config.source);
-    if(config.source!=='tuio')return;
-    const socket=rx=createSocket('udp4'),read=tuioReader(config);
+  // Serialize bind / close. On a source change immediately stop delivering
+  // the old data, then wait for the OS to release the socket before rebinding.
+  function release(socket,at){
+    closing=true;
+    const done=()=>{
+      closing=false;
+      if(!closed&&revision!==at)open();
+    };
+    try{socket.close(done);}catch(e){
+      if(e.code!=='ERR_SOCKET_DGRAM_NOT_RUNNING')throw e;
+      done();
+    }
+  }
+  function open(){
+    if(closed||closing||config.source!=='tuio'||rx)return;
+    const socket=rx=createSocket({type:'udp4',reuseAddr:false}),read=tuioReader(config);
+    const at=revision;
     socket.on('error',e=>{
       if(rx!==socket)return;
-      rxError=e.code||e.message;receiving=false;rx=null;socket.close();
+      rxError=e.code||e.message;receiving=false;bound='';rx=null;
+      release(socket,at);
     });
     socket.on('message',(packet,peer)=>{
-      if(rx!==socket||config.sender&&peer.address!==config.sender)return;
+      if(rx!==socket)return;
       const now=performance.now();
+      // These counters run before any filtering or decoding. Report transport
+      // separately from protocol acceptance; never retain visitor coordinates.
+      packets++;packetLast=now;peerLabel=peer.address+':'+peer.port;packetBytes=packet.length;
+      packetTimes.push(now);if(packetTimes.length>2000)packetTimes.shift();
+      if(config.sender&&peer.address!==config.sender){filtered++;return;}
       try{
-        const messages=decode(packet);
-        observed=messages[0]?.address.slice(0,64)||'';
+        const descriptions=[];
+        const messages=decode(packet,(address,tags,action)=>{
+          if(descriptions.length>=6)return;
+          descriptions.push(address.slice(0,64)+(['set','alive','fseq','source'].includes(action)?' '+action:'')+' ('+tags.slice(0,32)+')');
+        });
+        observed=descriptions.join(' · ').slice(0,420);
         const frame=read(messages,now);
-        if(!frame)return;
-        last=now;from=peer.address;latest=frame;
+        if(!frame){unmatched++;return;}
+        accepted++;last=now;from=peer.address;latest=frame;
         rate.push(now);if(rate.length>2000)rate.shift();
         broadcast('centroids',frame);
-      }catch{invalid++;}
+      }catch(e){invalid++;lastError=String(e.message||e).slice(0,160);}
     });
-    socket.bind(config.port,config.bind,()=>{if(socket===rx)receiving=true;});
+    socket.bind({port:config.port,address:config.bind,exclusive:true},()=>{
+      if(socket!==rx)return;
+      receiving=true;
+      const addr=socket.address();bound=addr.address+':'+addr.port;
+    });
+  }
+  function receive(){
+    revision++;receiving=false;rxError='';bound='';latest=null;last=-Infinity;
+    invalid=0;rate=[];from='';observed='';
+    packets=filtered=unmatched=accepted=packetBytes=0;packetTimes=[];packetLast=-Infinity;
+    peerLabel=lastError='';
+    broadcast('source',config.source);
+    if(rx){
+      const old=rx;rx=null;
+      // A successful close is allowed to open the newly selected source.
+      release(old,revision-1);
+    }else if(!closing)open();
   }
   function send(address,value){
     if(!tx){
@@ -212,7 +252,10 @@ export function network(file){
     status(){
       const now=performance.now(),age=Math.round(now-last);
       rate=rate.filter(t=>now-t<1000);
-      return {config,saveError,receiving,rxError,txError,invalid,from,observed,age:Number.isFinite(age)?age:null,
+      packetTimes=packetTimes.filter(t=>now-t<1000);
+      return {config,saveError,receiving,closing,bound,rxError,txError,invalid,from,observed,age:Number.isFinite(age)?age:null,
+        packets,packetRate:packetTimes.length,accepted,filtered,unmatched,peer:peerLabel,packetBytes,lastError,
+        packetAge:Number.isFinite(packetLast)?Math.round(now-packetLast):null,
         profile:latest?.profile,count:age<500?latest.players.length:0,rate:rate.length,sent,recent};
     },
     event(game,key){
@@ -220,6 +263,6 @@ export function network(file){
       return pulse('/ctg/'+game+'/'+channels[game][key]);
     },
     test:()=>pulse('/ctg/test'),
-    close(){rx?.close();rx=null;reset();}
+    close(){closed=true;revision++;receiving=false;bound='';if(rx){const old=rx;rx=null;release(old,revision);}reset();}
   };
 }

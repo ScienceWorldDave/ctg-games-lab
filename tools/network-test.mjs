@@ -40,7 +40,7 @@ for(const table of Object.values(channels))assert.equal(new Set(Object.values(ta
 
 const folder=mkdtempSync(join(tmpdir(),'ctg-test-')),root=pathToFileURL(folder+'/');
 const tx=createSocket('udp4'),sink=createSocket('udp4'),packets=[];
-let link,io,server;
+let link,io,server,view;
 async function until(check){
   for(let i=0;i<200;i++){if(check())return;await wait(10);}
   throw Error('Timed out: '+check+' '+JSON.stringify(packets));
@@ -86,11 +86,17 @@ try{
   const input=tracker(room,game,settings);
   link=connectProjection(room,game,settings,input,9980,()=>{});
   tx.send(Buffer.from('junk'),port,ip);
+  tx.send(msg('/unknown','i',123),port,ip);
   tx.send(frame(1,.2),port,ip);
   await until(()=>input.players(performance.now()).length);
   const p=input.players(performance.now())[0];
   assert.equal(p.trackingId,'44');assert(Math.abs(p.height-1.6)<.001);
-  assert.equal((await status()).invalid,1);
+  const received=await status();
+  assert.equal(received.invalid,1);assert.equal(received.packets,3);
+  assert.equal(received.unmatched,1);assert.equal(received.accepted,1);
+  assert.equal(received.filtered,0);assert(received.packetAge>=0&&received.packetBytes>0);
+  assert.match(received.peer,/^127\.0\.0\.1:/);assert.match(received.observed,/set \(,sifffffff\)/);
+  assert(received.lastError);assert.equal(received.bound,ip+':'+port);
   game.tick(.4,[p]);game.tick(.4,[p]);
   tx.send(frame(1,.2),port,ip);
   await wait(45);tx.send(frame(2,.25),port,ip);
@@ -111,16 +117,44 @@ try{
   await until(()=>count('chest/close').length===2);
   for(const key of ['school/scare','flounder/scurry','chest/open','octopus/reach','chest/close'])
     assert.deepEqual(count(key),[1,0],key);
+  let diagnostic;
+  view=new EventSource('/operator/view');
+  view.addEventListener('frame',e=>{diagnostic=JSON.parse(e.data);});
+  const sample={atlasFps:32,callbackFps:60,cpu:{simulation:{avg:9,peak:15,n:60}},gpu:{},gpuState:'unsupported'};
+  await until(()=>{
+    link.publish(performance.now(),[p],32,sample);
+    return diagnostic?.performance?.atlasFps===32;
+  });
+  assert.equal(diagnostic.renderFps,32);
+  assert.deepEqual(diagnostic.performance,sample);
+  view.close();view=null;
   assert.equal(input.players(performance.now()+510).length,0);
   assert.equal((await post('network',{source:'mouse'})).status,204);
   await until(()=>input.received===-Infinity);
   assert.equal((await status()).receiving,false);
-  link.close();link=null;io.close();
+  link.close();link=null;
+  assert.equal((await post('network',{source:'tuio',sender:'127.0.0.2'})).status,204);
+  await until(()=>io.status().receiving);
+  tx.send(frame(1,.2),port,ip);
+  await until(()=>io.status().filtered===1);
+  assert.equal(io.status().packets,1);assert.equal(io.status().accepted,0);
+  // Switching back to TD must release the port for another receiver.
+  assert.equal((await post('network',{source:'bridge'})).status,204);
+  await until(()=>!io.status().closing);
+  const takeover=createSocket('udp4');takeover.bind(port,ip);await once(takeover,'listening');
+  takeover.close();await once(takeover,'close');
+  // Rapid saves during socket teardown must land on the final source.
+  io.save({source:'tuio'});io.save({source:'bridge'});io.save({source:'tuio',sender:''});
+  await until(()=>io.status().receiving);
+  tx.send(frame(1,.2),port,ip);
+  await until(()=>io.status().accepted===1);
+  io.save({source:'mouse'});await until(()=>!io.status().closing);
+  io.close();
   install();io=network(file);
   assert.equal(io.status().config.outPort,sink.address().port);
   assert.equal(io.status().config.source,'mouse');
   console.log('Installed gallery passed TUIO, relay, height, jump, treasure, pulse edges, bind recovery, source switch and persistence checks.');
 }finally{
-  link?.close();server?.close();server?.closeAllConnections();io?.close();sink.close();tx.close();
+  view?.close();link?.close();server?.close();server?.closeAllConnections();io?.close();sink.close();tx.close();
   rmSync(folder,{recursive:true,force:true});
 }

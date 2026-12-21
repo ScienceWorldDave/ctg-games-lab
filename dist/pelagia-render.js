@@ -202,14 +202,18 @@ export function pelagiaProjection(gl,room,program,layout){
   }
   const buildCoffer=cofferRig(room);
   let previousScale,coffer;
-  return function project(game,players,settings,view,drawPeople){
+  return function project(game,players,settings,view,drawPeople,profile){
     const {flat,w,h,eye:observer,vp,world}=view;
     renderEye=world?.eye??eye;
     frameTime=game.time;
     const scale=flat?(settings.pelagiaNative===0?.5:1):.62;
     const size=world?w+'x'+h:scale;
     if(previousScale!==size){release();previousScale=size;}
+    let phase=profile?.cpu.now();
     const batch=buildCoffer(game);
+    profile?.cpu.end('cofferMesh',phase);
+    profile?.timer.begin('gpuUpload');
+    phase=profile?.cpu.now();
     if(!coffer){
       coffer=upload(batch);
       const rest=gl.createBuffer();
@@ -225,15 +229,21 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[2]);
     gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.rest);
     coffer.n=batch.opaque;
+    profile?.cpu.end('upload',phase);profile?.timer.end();phase=profile?.cpu.now();
     const {data,count,overhead}=updateFish(game);
+    profile?.cpu.end('fishPoses',phase);profile?.timer.begin('gpuUpload');phase=profile?.cpu.now();
     gl.bindBuffer(gl.ARRAY_BUFFER,biases);gl.bufferSubData(gl.ARRAY_BUFFER,0,overhead,0,count);
     gl.bindBuffer(gl.ARRAY_BUFFER,instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,count*8);
+    profile?.cpu.end('upload',phase);
+    profile?.timer.end();
+    profile?.timer.begin('gpuCaustics');
     gl.disable(gl.CULL_FACE);gl.disable(gl.SCISSOR_TEST);gl.disable(gl.DEPTH_TEST);
     gl.clearColor(0,0,0,1);
     select(flux);gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);use('light');draw(wave);
     gl.disable(gl.BLEND);resolve(flux);bind(flux.rgb);
     gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    profile?.timer.end();
     const eddies=new Float32Array(80);
     const {currents,pass}=game.tide;
     currents.forEach((c,i)=>eddies.set([...c.p,c.fade*(c.shy?0:1),c.link],4*i));
@@ -269,11 +279,13 @@ export function pelagiaProjection(gl,room,program,layout){
         gl.disable(gl.BLEND);gl.depthMask(true);
       }
     }
+    profile?.timer.begin('gpuShadows');
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);select(sun);gl.clear(gl.DEPTH_BUFFER_BIT);
     objects(null);
     gl.bindFramebuffer(F,null);gl.viewport(0,0,w,h);
     if(!flat)gl.clearColor(.023,.048,.068,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    profile?.timer.end();
     const views=world?[{frame:world,vp,reefs:colonies.filter(p=>visible(p,vp))}]:cameras;
     for(const cam of views){
       const s=cam.frame;
@@ -282,6 +294,8 @@ export function pelagiaProjection(gl,room,program,layout){
       const ref=world?null:referenceLayout.surfaces.find(v=>v.panel===s.panel);
       const width=world?w:Math.round((rect?.viewport[2]??ref.w)*scale);
       const height=world?h:Math.round((rect?.viewport[3]??ref.h)*scale);
+      const name=rect?'gpu'+referenceLayout.surfaces.find(v=>v.panel===s.panel).name.replace('CTG_',''):'gpuView';
+      profile?.timer.begin(name);
       const {scene,lit,bloom}=buffers(width,height);
       select(scene);gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);
@@ -301,6 +315,8 @@ export function pelagiaProjection(gl,room,program,layout){
         select(b);u=use('reduce');sample(u.source,prev.rgb,0);gl.uniform1i(u.first,prev===lit?1:0);
         gl.uniform2f(u.pixel,1/prev.w,1/prev.h);fullscreen();prev=b;
       }
+      profile?.timer.end();
+      profile?.timer.begin('gpuComposite');
       gl.bindFramebuffer(F,null);
       if(rect)gl.viewport(...rect.viewport);
       else gl.viewport(0,0,w,h);
@@ -313,6 +329,7 @@ export function pelagiaProjection(gl,room,program,layout){
       }
       sample(u.source,lit.rgb,0);sample(u.halo,bloom[1].rgb,1);sample(u.haze,bloom[3].rgb,2);
       if(world)fullscreen();else draw(cam.mesh);
+      profile?.timer.end();
     }
     if(!world&&!flat&&!game.tide.hidePeople)drawPeople(players,vp);
     gl.activeTexture(gl.TEXTURE0);

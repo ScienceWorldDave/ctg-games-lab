@@ -194,10 +194,11 @@ function pushRay(a,shape){
 
 export function traffic(fish,navigation,flounder){
   let lastPairs=-Infinity;
-  function prepare(t,dt){
+  function prepare(t,dt,profile){
     for(const a of fish){body(a);a.rayWeight??=0;}
     // Pair forecasts are stable over two projection frames. The tighter
     // actual-contact grid below still updates with every integration.
+    let phase=profile?.now();
     if(t-lastPairs>=1/30-1e-6){
       lastPairs=t;
       for(const a of fish){a.pairX=0;a.pairY=0;a.pairZ=0;}
@@ -231,10 +232,12 @@ export function traffic(fish,navigation,flounder){
       a.pairX+=nx;a.pairY+=ny;a.pairZ+=nz;b.pairX-=nx;b.pairY-=ny;b.pairZ-=nz;
       });
     }
+    profile?.end('pairForecast',phase);
     for(const a of fish){a.ax=a.pairX;a.ay=a.pairY;a.az=a.pairZ;}
     // Stagger the 24Hz forecasts across swimmers rather than making
     // every fish search candidate velocities on the same render frame.
     // Contact checks and integration still operate every substep.
+    phase=profile?.now();
     let frames;
     for(let i=0;i<fish.length;i++){
       const a=fish[i];
@@ -245,6 +248,7 @@ export function traffic(fish,navigation,flounder){
       frames??=[0,.38,.82,1.27,1.76,2.25].map(lead=>({lead,shapes:[rayShape(navigation.pose(t+lead,0)),rayShape(navigation.pose(t+lead,1))]}));
       rayCourse(a,frames,elapsed);
     }
+    profile?.end('rayForecast',phase);
     if(flounder)for(const lead of [0,.32,.7]){
       const r=flounder(t+lead);if(!r?.visible||r.buried>.75)continue;
       for(const a of fish){
@@ -264,12 +268,13 @@ export function traffic(fish,navigation,flounder){
       a.avoidZ+=(a.az/n-a.avoidZ)*k;
     }
   }
-  function separate(t,dt,iterations=4){
+  function separate(t,dt,iterations=4,profile){
     for(const a of fish)a.budget=dt>.1?.16:(a.near?.009:.055)*min(1.5,dt*60);
     const shapes=[rayShape(navigation.pose(t,0)),rayShape(navigation.pose(t,1))];
     let rayContact=false;
     for(const a of fish)for(const shape of shapes)if(pushRay(a,shape))rayContact=true;
     const pairs=[];
+    const phase=profile?.now();
     // Gather a conservative shortlist once. Subsequent small overlap
     // corrections revisit these possible contacts, not the entire ocean.
     makeGrid(fish,0,.54,(a,b,i,j)=>{
@@ -277,6 +282,7 @@ export function traffic(fish,navigation,flounder){
       const reach=a.radius+b.radius+a.half+b.half+.075;
       if(x*x+y*y+z*z<reach*reach)pairs.push(i,j);
     });
+    profile?.end('contactGrid',phase);
     for(let it=0;it<iterations;it++){
       let changed=it===0&&rayContact;
       if(it)for(const a of fish)for(const shape of shapes)if(pushRay(a,shape))changed=true;

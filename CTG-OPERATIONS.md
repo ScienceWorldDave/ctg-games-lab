@@ -103,7 +103,7 @@ and OSC output disabled until the endpoints are configured.
 
 1. On Augmenta, send TUIO over UDP to the IPv4 address of VisVis. Use an unused port such as 3333. If TouchDesigner already owns that port, disable its TUIO In DAT or use a second destination port. Allow inbound UDP on the gallery network. Leave the Web Render TOP and projection mapping running.
 2. Expand **TUIO in**, choose **Augmenta · TUIO**, and enter the same port. Local IP is the VisVis network interface or `0.0.0.0` for all interfaces. Sender IP is an optional filter for the Augmenta machine. Choose **Auto · TUIO** and **Apply input**.
-3. Check the detected profile, update rate, last packet age and count. Walk to known corners and check the Live floor view. Floor mapping defaults to the full bounding rectangle. If the old TouchDesigner chain used custom `math_x` and `math_y` output ranges, copy their endpoints in metres. Reverse endpoints to flip an axis. The game still excludes the exit and limits play to 20 visitors. The TUIO count is before that mask.
+3. Check the detected profile, update rate, last packet age and count. The UDP diagnostics count raw datagrams before sender filtering and OSC decoding. Zero UDP packets indicates a delivery, bind or firewall issue. Filtered packets indicate a sender mismatch. Invalid packets show the decoder error. Packets with no frame show OSC addresses and argument tags to help select the correct profile. Switching away from direct TUIO releases the UDP socket. Walk to known corners and check the Live floor view. Floor mapping defaults to the full bounding rectangle. If the old TouchDesigner chain used custom `math_x` and `math_y` output ranges, copy their endpoints in metres. Reverse endpoints to flip an axis. The game still excludes the exit and limits play to 20 visitors. The TUIO count is before that mask.
 4. Check a stationary visitor's displayed height. The estimate is twice the centroid height. Default scale is 4 metres per unit of w. Jump speed starts at 0.65 m/s and uses the existing spike filter and cooldown. If no w appears, select a height-bearing output in Augmenta. The jump pulse uses Pelagia's existing accepted jump interaction, including its cooldown. This release adds no new shockwave visuals.
 5. To revert, choose **TouchDesigner bridge** and apply. Enable the previous TUIO In DAT and sender again. **Mouse only** disables external tracking. Drag in Live and use Space to test interactions.
 
@@ -120,6 +120,24 @@ start with Auto. Select **OSC · 5 fields** only for a dedicated stream of OSC
 messages with exactly `ID u v w timecode` per message. Bundle simultaneous
 rows together when possible. This mode accepts any address on that port.
 Timecode is ignored. Motion timing uses local packet arrival.
+
+### Performance
+
+Expand **Performance** on the Live operator. Let the projection run for a few
+seconds, then **Copy diagnostics** or take a screenshot. It shows one-second
+average and peak measurements for CPU simulation (including collision avoidance),
+render submission, GPU passes, atlas completion, and the operator preview.
+For a 60 Hz output the budget is 16.67 ms. CPU rows are nested; GPU readings are
+sampled, asynchronous and may be unavailable on some embedded browsers.
+The observed fence duration includes callback scheduling and is not a pure
+GPU execution time. GPU-busy skips show callbacks that could not submit a new
+atlas. TouchDesigner TOP texture transfer and its own GPU work must be measured
+in TouchDesigner.
+
+Use the preview pause checkbox to isolate the operator's 3D drawing without
+interrupting the projection. Capture both readings. Keep the atlas resolution,
+MSAA and fish population unchanged for the baseline. The existing global Pause
+button can separately isolate simulation while leaving the renderer running.
 
 ### OSC out
 

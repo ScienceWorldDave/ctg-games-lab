@@ -28,9 +28,8 @@ function deepPopulation(){
 }
 export const nearCount=pods*perPod;
 
-// Coordinates for the shallow shoals are measured on the floor, so the
-// avoidance distance is the same in metres under each off-axis camera.
-// Each shoal crosses the shallows and climbs into open water on the far side.
+// Lay out the reef routes relative to the gallery. Swimmers follow them
+// in world metres. Only visitor interactions need a floor footprint.
 function course(p,t){
   const a=t*p.rate+p.phase,b=2*a+p.bend;
   const x=5.93*sin(a),z=p.offset+1.52*cos(b)+.65*sin(a*3);
@@ -38,6 +37,45 @@ function course(p,t){
   p.x=p.cx+x*p.c-z*p.s;p.z=p.cz+x*p.s+z*p.c;
   p.vx=dx*p.c-dz*p.s;p.vz=dx*p.s+dz*p.c;
 }
+const reefScale=1.30;
+function cruiseDepth(f,r){
+  return f.depth+1.84*smooth((r-3.95)/3.15);
+}
+
+// Turn the nose, then swim along the spine. A change in depth costs forward
+// travel, even when a swimmer is squeezed between two passing schools.
+function swim(f,dt,yaw,speed,climb,rate,accel,eye){
+  const turn=angle(yaw-f.yaw);
+  const urgent=rate>4;
+  const yawLimit=rate*dt;
+  f.yaw+=clamp(turn*(1-exp(-(urgent?16:8)*dt)),-yawLimit,yawLimit);
+  speed*=1-.83*smooth((abs(turn)-.42)/1.95);
+  f.speed+=(speed-f.speed)*(1-exp(-accel*dt));
+  // Leave space to level out above the sand. At low speed the fins can
+  // hold station without pitching the nose straight up or down.
+  const clearance=clamp((f.wy+1.24)/.30);
+  const pitch=clamp(atan2(climb,max(.54,speed)),-.63*clearance,.63);
+  const pitchRate=urgent?2.15:1.05;
+  const target=clamp((pitch-f.pitch)*(urgent?9:5.5),-pitchRate,pitchRate);
+  f.tilt+=(target-f.tilt)*(1-exp(-(urgent?15:9)*dt));
+  f.pitch+=f.tilt*dt;
+  body(f);
+  // Near the edge of the floor even a gentle climb can sweep a long
+  // distance across the projection. Ease the pace along the same heading
+  // using the projected speed, fading the constraint out above the seam.
+  if(eye&&f.wy<.45){
+    const h=1.54-min(0,f.wy),up=f.fy/h;
+    const projected=f.speed*(1.54/h)*hypot(f.fx+(f.wx-eye[0])*up,f.fz+(f.wz-eye[1])*up);
+    if(projected>2.8){
+      const pace=2.8+.42*Math.tanh((projected-2.8)/.42);
+      f.speed*=1-(1-pace/projected)*(1-smooth(f.wy/.45));
+    }
+  }
+  const distance=f.speed*dt;
+  f.wx+=f.fx*distance;f.wz+=f.fz*distance;f.wy+=f.fy*distance;
+  return turn;
+}
+
 export function shallows(room,tide,navigation){
   const [cx,cz]=room.center,rng=randomStream(86511);
   const leaders=Array.from({length:pods},(_,i)=>{
@@ -51,9 +89,9 @@ export function shallows(room,tide,navigation){
     const [along,cross,high]=scatter(rng,1.35,.87,.30);
     const yaw=atan2(leader.vx,-leader.vz),ox=along*sin(yaw)+cross*cos(yaw),oz=-along*cos(yaw)+cross*sin(yaw);
     const depth=-.69+high;
-    return {leader,ox,oz,x:leader.x+ox,z:leader.z+oz,y:depth,pitch:0,
+    return {leader,ox,oz,x:leader.x+ox,z:leader.z+oz,pitch:0,
       size:.235+.167*rng(),depth,yaw,
-      bearing:atan2(leader.vx,-leader.vz),speed:hypot(leader.vx,leader.vz),phase:tau*rng(),temper:rng(),seed:tau*rng(),
+      speed:reefScale*hypot(leader.vx,leader.vz),phase:tau*rng(),temper:rng(),seed:tau*rng(),
       next:.28+rng()*1.35,until:0,flee:0,escape:0,veer:0,detour:0,guest:null,
       side:0,watch:0,interest:0,link:0,home:leader===leaders[4]||leader===leaders[7]?1:0};
   });
@@ -77,22 +115,24 @@ export function shallows(room,tide,navigation){
     f.ty=p.y+f.high+.16*sin(t*.63+f.seed);
   }
   const all=fish.concat(deep);
-  function toWorld(f){
-    const m=1-min(0,f.y)/1.54;f.wx=cx+(f.x-cx)*m;f.wy=f.y;f.wz=cz+(f.z-cz)*m;
-  }
   function toFloor(f){
-    f.y=f.wy;const m=1-min(0,f.y)/1.54;
+    const m=1-min(0,f.wy)/1.54;
     f.x=cx+(f.wx-cx)/m;f.z=cz+(f.wz-cz)/m;
   }
   deepCourse(0);
-  for(const f of fish){f.near=true;toWorld(f);f.vx=sin(f.yaw)*f.speed;f.vy=0;f.vz=-cos(f.yaw)*f.speed;}
+  for(const f of fish){
+    f.near=true;
+    f.wx=cx+(f.x-cx)*reefScale;f.wz=cz+(f.z-cz)*reefScale;
+    f.wy=cruiseDepth(f,hypot(f.x-cx,f.z-cz));
+    f.vx=sin(f.yaw)*f.speed;f.vy=0;f.vz=-cos(f.yaw)*f.speed;
+  }
   for(const f of deep){
     f.seed=f.phase;homeDeep(f,0);const p=leadersDeep[f.pod];
     f.wx=f.tx;f.wy=f.ty;f.wz=f.tz;f.vx=p.vx;f.vz=p.vz;f.vy=p.vy;
     f.yaw=atan2(p.vx,-p.vz);f.pitch=0;f.speed=hypot(f.vx,f.vz);
   }
   for(const f of all){
-    f.avoidX=0;f.avoidY=0;f.avoidZ=0;body(f);
+    f.tilt=0;f.avoidX=0;f.avoidY=0;f.avoidZ=0;body(f);
   }
   const site=treasureSite(room);
   let now=0;
@@ -112,15 +152,8 @@ export function shallows(room,tide,navigation){
       if(f.rayWeight>.005){
         dx+=(f.safeX-dx)*f.rayWeight;dy+=(f.safeY-dy)*f.rayWeight;dz+=(f.safeZ-dz)*f.rayWeight;
       }
-      const yaw=atan2(dx,-dz),pitch=atan2(dy,hypot(dx,dz)),turn=angle(yaw-f.yaw);
-      f.yaw+=clamp(turn,-3*dt,3*dt);f.pitch+=clamp(pitch-f.pitch,-2.6*dt,2.6*dt);
-      const speed=min(2.15,hypot(dx,dy,dz))*(1-.64*smooth((abs(turn)-.5)/2.2));
-      f.speed+=(speed-f.speed)*(1-exp(-3.2*dt));
-      const c=cos(f.pitch);
-      f.wx+=sin(f.yaw)*c*f.speed*dt;f.wz-=cos(f.yaw)*c*f.speed*dt;
-      f.wy+=sin(f.pitch)*f.speed*dt;
+      swim(f,dt,atan2(dx,-dz),min(2.15,hypot(dx,dy,dz)),dy,f.rayWeight>.1?4.8:3,3.2);
       f.phase=(f.phase+dt*(5.6+f.temper*3+f.speed*3.4))%tau;
-      body(f);
     }
   }
   // Only these render poses go over the operator link. No integration on
@@ -187,9 +220,16 @@ export function shallows(room,tide,navigation){
       const guest=f.guest,burst=t<f.flee;
       const wave=sin(t*1.62+f.seed),sway=sin(t*.79+f.seed*3);
       let rate=2.95,accel=2.7;
-      let dx=p.x+f.ox+.10*wave-f.x,dz=p.z+f.oz+.12*sway-f.z;
+      const homeX=p.x+f.ox+.10*wave-cx,homeZ=p.z+f.oz+.12*sway-cz;
+      // The horizontal target has no dependency on the current height.
+      // Climbing through y=0 must never reverse a swimmer's direction.
+      let dx=cx+homeX*reefScale-f.wx,dz=cz+homeZ*reefScale-f.wz;
+      let depth=cruiseDepth(f,hypot(homeX,homeZ));
+      const close=guest?1-smooth((hypot(f.x-guest.p[0],f.z-guest.p[1])-1.15)/1.9):0;
+      f.interest+=(close-f.interest)*(1-exp(-(guest?2.6:1.32)*dt));
+      f.link+=((guest?.link||0)-f.link)*(1-exp(-1.6*dt));
       const catchup=min(1,1.15/(hypot(dx,dz)+.001));
-      let vx=p.vx+dx*catchup,vz=p.vz+dz*catchup;
+      let vx=p.vx*reefScale+dx*catchup,vz=p.vz*reefScale+dz*catchup;
       let facing,hold=0;
       if(guest){
         const [x,z]=guest.p;
@@ -199,11 +239,13 @@ export function shallows(room,tide,navigation){
           f.side=atan2(f.z-z,f.x-x)+(rng()-.5)*2.65;
         }
         const lag=.32+.7*f.temper;
-        dx=x+cos(f.side)*f.range-.83*guest.v[0]*lag+.09*wave-f.x;
-        dz=z+sin(f.side)*f.range-.83*guest.v[1]*lag+.09*sway-f.z;
+        depth=min(-.27,f.depth+.41);
+        const m=1-depth/1.54;
+        dx=cx+(x-cx+cos(f.side)*f.range-.83*guest.v[0]*lag+.09*wave)*m-f.wx;
+        dz=cz+(z-cz+sin(f.side)*f.range-.83*guest.v[1]*lag+.09*sway)*m-f.wz;
         const d=hypot(dx,dz);
         const k=min(1.6,(.97+.43*f.temper)/(d+.001));
-        vx=dx*k+guest.v[0]*.87;vz=dz*k+guest.v[1]*.87;
+        vx=dx*k+guest.v[0]*.87*m;vz=dz*k+guest.v[1]*.87*m;
         hold=(1-smooth((d-.13)/.45))*(1-smooth(guest.speed/.55));
         facing=atan2(x-f.x,f.z-z)+.25*wave;
         rate=3.9;
@@ -240,55 +282,18 @@ export function shallows(room,tide,navigation){
       }
       // Steering from collision forecasting combines with the desired
       // guest/leader course; escape from active visitors still has priority.
-      const scale=1-min(0,f.y)/1.54;
-      const ax=f.avoidX/scale,az=f.avoidZ/scale;
-      if(hypot(ax,az)>.008){
-        const weight=danger?.44:1;
-        const X=sin(yaw)*speed+ax*weight,Z=-cos(yaw)*speed+az*weight;
-        yaw=atan2(X,-Z);speed=min(burst?3.15:danger?2.8:1.78,hypot(X,Z));
-      }
+      const weight=danger?.44:1;
+      let X=sin(yaw)*speed+f.avoidX*weight,Z=-cos(yaw)*speed+f.avoidZ*weight;
+      let climb=clamp((depth+.055*wave-f.wy)*1.25,-.64,.64)+f.avoidY*weight;
+      if(burst||danger)climb*=.32;
       if(f.rayWeight>.005){
-        const k=f.rayWeight*(danger?.66:1),vertical=f.y<0?f.safeY/1.54:0;
-        // Correct for the changing floor projection as a swimmer climbs:
-        // the planned candidate is a world velocity, not a floor velocity.
-        const dx=(f.safeX+(f.x-cx)*vertical)/scale,dz=(f.safeZ+(f.z-cz)*vertical)/scale;
-        const X=(1-k)*sin(yaw)*speed+k*dx,Z=-(1-k)*cos(yaw)*speed+k*dz;
-        yaw=atan2(X,-Z);speed=min(2.8,hypot(X,Z));rate=max(rate,4.8);accel=max(accel,5.1);
+        const k=f.rayWeight*(danger?.66:1);
+        X+=(f.safeX-X)*k;Z+=(f.safeZ-Z)*k;climb+=(f.safeY-climb)*k;
+        rate=max(rate,4.8);accel=max(accel,5.1);
       }
-      const turn=angle(yaw-f.yaw);
-      f.yaw+=clamp(turn,-rate*dt,rate*dt);
-      // Brake before turning, then accelerate with a burst of tailbeats.
-      speed*=1-.86*smooth((abs(turn)-.42)/1.95);
-      f.speed+=(speed-f.speed)*(1-exp(-accel*dt));
-      const oldX=f.x,oldZ=f.z;
-      f.x+=sin(f.yaw)*f.speed*dt;f.z-=cos(f.yaw)*f.speed*dt;
-      const close=guest?1-smooth((hypot(f.x-guest.p[0],f.z-guest.p[1])-1.15)/1.9):0;
-      f.interest+=(close-f.interest)*(1-exp(-(guest?2.6:1.32)*dt));
-      f.link+=((guest?.link||0)-f.link)*(1-exp(-1.6*dt));
-      const offshore=smooth((hypot(f.x-cx,f.z-cz)-4.2)/3);
-      // A visitor is a floor target even at the edge of the reef.
-      // Don't let the offshore climbing envelope fight the approach to
-      // their feet. Blend by continuous interest, not guest acquisition.
-      const roaming=f.depth+1.84*offshore;
-      const visiting=min(-.27,f.depth+.41);
-      const depth=roaming+(visiting-roaming)*smooth(f.interest)+.055*wave;
-      const y=f.y;
-      let vertical=(depth-y)*(1-exp(-2.1*dt))+f.avoidY*dt*1.65;
-      if(f.rayWeight>.005)vertical+=(f.safeY*dt-vertical)*f.rayWeight;
-      f.y+=clamp(vertical,-1.48*dt,1.72*dt);
-      f.y=max(-1.24,min(4.7,f.y));
-      const m=1-min(0,f.y)/1.54,prev=1-min(0,y)/1.54;
-      const X=cx+(f.x-cx)*m,Z=cz+(f.z-cz)*m;
-      const dx3=X-(cx+(oldX-cx)*prev),dz3=Z-(cz+(oldZ-cz)*prev);
-      const swim=dt?hypot(dx3,dz3,f.y-y)/dt:0;
-      const pitch=atan2(f.y-y,.19*dt+hypot(dx3,dz3));
-      // Slow vertical movements change parallax. At a hover the head
-      // follows the visitor rather than flipping with that tiny drift.
-      const correction=clamp(angle(atan2(dx3,-dz3)-f.yaw),-.8,.8)*smooth((f.speed-.3)/.75);
-      f.bearing+=clamp(angle(f.yaw+correction-f.bearing),-rate*dt,rate*dt);
-      f.pitch+=(clamp(pitch,-.78,.78)-f.pitch)*(1-exp(-6*dt));
-      f.phase=(f.phase+dt*(3.25+1.97*f.temper+min(18,swim*5.4)+min(3,abs(turn))))%tau;
-      toWorld(f);body(f);
+      const cap=burst?3.15:danger||f.rayWeight>.1?2.8:1.85;
+      const turn=swim(f,dt,atan2(X,-Z),min(cap,hypot(X,climb,Z)),climb,rate,accel,room.center);
+      f.phase=(f.phase+dt*(3.25+1.97*f.temper+f.speed*5.4+min(3,abs(turn))))%tau;
     }
     advanceDeep(dt,t);
     avoid.separate(t,dt);
@@ -316,7 +321,7 @@ export function shallows(room,tide,navigation){
     for(let i=0;i<fish.length;i++){
       const f=fish[i],k=i*8;
       poses[k]=f.wx;poses[k+1]=f.wy;poses[k+2]=f.wz;poses[k+3]=f.size;
-      poses[k+4]=f.bearing;poses[k+5]=f.pitch;
+      poses[k+4]=f.yaw;poses[k+5]=f.pitch;
       poses[k+6]=f.home+(2+f.link-f.home)*f.interest;poses[k+7]=f.phase;
     }
     for(let i=0;i<deep.length;i++){

@@ -163,10 +163,10 @@ void main(){
       }else if(hinge.w>1.5)v=hinge.xyz+(v-hinge.xyz)*fins.y;
       v*=scale;n=normalize(n/scale);
     }
-    v.x+=amplitude*sin(arg)*scale.x;
+    v.x+=amplitude*sin(arg);
     v.z-=.031*span*span*sq(sin(arg))*scale.z;
     if(tint.z<.1&&abs(pos.x)>.03)v.z+=abs(pos.x)*.35*cos(2.*theta)*scale.z;
-    float slope=(.326*span*sin(arg)-5.6*amplitude*cos(arg))*scale.x/scale.z;
+    float slope=(.326*span*sin(arg)-5.6*amplitude*cos(arg))/scale.z;
     mat3 m=orientation(swim.x+.041*sin(theta),swim.y,.17*sin(theta)+.092*sin(theta*2.));
     P=instance.xyz+instance.w*(m*v);
     N=m*normalize(vec3(n.xy,n.z-n.x*slope));
@@ -432,7 +432,7 @@ void main(){
     float aa=clamp(fwidth(band),.002,.06);
     float stripe=(1.-smoothstep(max(0.,.013-aa),.027+aa,band))*.027/(.027+aa);
     emission=curious*bright*(.045+1.36*smoothstep(.23,.84,C.y)+.92*(1.-C.z)+.51*stripe);
-    if(abs(L.z+.07)<.039)emission*=.15;
+    
     if(length((L.zy-vec2(-.339,.021))*vec2(.91,1.))<.039*eyeScale){base=vec3(.006);emission*=.06;}
     spec=.27;gloss=29.;
   }

@@ -16,7 +16,7 @@ const copy=(from,to)=>{
 mkdirSync(path.join(app,'dist'),{recursive:true});
 writeFileSync(path.join(root,'.pelagia-room2'),'Pelagia Room 2\n');
 rmSync(path.join(runtime,'resources/default_app.asar'),{force:true});
-for(const name of ['index.html','style.css','app.js','preload.cjs','main.mjs','transfer.mjs','package.json'])
+for(const name of ['index.html','style.css','app.js','tank.js','preload.cjs','main.mjs','transfer.mjs','package.json'])
  copy('room2/'+name,path.join(app,name));
 for(const name of ['Start Room 2.cmd','Preview on one screen.cmd','Enable startup.cmd','Disable startup.cmd'])
  copy('room2/'+name,path.join(root,name));

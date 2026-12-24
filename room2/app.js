@@ -1,3 +1,4 @@
+import {advanceTank} from './tank.js';
 import {chart,W,H,member,population as countFor,extent} from './dist/school-design.js';
 import {pilchard,randomStream} from './dist/pelagia-mesh.js';
 const bridge=window.kiosk,role=new URLSearchParams(location.search).get('role')||'editor';
@@ -6,7 +7,7 @@ document.body.className=role;
 document.oncontextmenu=e=>e.preventDefault();
 const root=document.getElementById('pelagia-contour-design'),$=id=>root.querySelector('#'+id);
 const state={length:1,height:1,width:1,tail:1,fins:1,eye:1,size:1,cohesion:.8,species:3};
-const definitions=[['length','Length',.4,2.6,1,.05],['height','Height',.35,2.8,1,.05],['width','Width',.3,3,1,.05],['tail','Tail',.2,3.1,1,.05],['fins','Fins',.25,3.4,1,.05],['eye','Eyes',.3,2.6,1,.05],['size','Fish size',.5,2.1,1,.05],['cohesion','Cohesion',0,1,.8,.05]];
+const definitions=[['length','Length',.4,2.6,1,.05],['height','Height',.35,2.8,1,.05],['width','Width',.3,3,1,.05],['tail','Tail',.2,3.1,1,.05],['fins','Fins',.25,3.4,1,.05],['eye','Eyes',.3,2.6,1,.05],['cohesion','Cohesion',0,1,.8,.05]];
 const population=()=>countFor(state);
 const defaults={...state};
 function fill(input){
@@ -17,6 +18,7 @@ const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),mix=(a,b,t)=>a+(b-a)*t,smooth
 const {triangles,geometry}=chart(pilchard());
 // Project each atlas texel back onto the visible, morphed fish silhouette.
 // A depth map prevents a stroke on the near flank from painting the far flank.
+const side=1,brush=38;
 const pixels=W*H,texelTri=new Int16Array(pixels).fill(-1),weights=new Float32Array(pixels*2),activeTexels=[];
 function raster(a,b,c,w,h,fn){
  const den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);if(Math.abs(den)<1e-7)return;
@@ -31,7 +33,7 @@ triangles.forEach((tr,ti)=>raster(...tr,W,H,(i,a,b)=>{texelTri[i]=ti;weights[2*i
 for(let i=0;i<pixels;i++)if(texelTri[i]>=0)activeTexels.push(i);
 const canvasPaint=$('pf-paint'),paint=document.createElement('canvas');paint.width=W;paint.height=H;
 const pc=paint.getContext('2d',{willReadFrequently:true});
-let image=pc.createImageData(W,H),textureVersion=1,side=1,brush=38,active='#e66c44',drawing=false,last=null,undo=[];
+let image=pc.createImageData(W,H),textureVersion=1,active='#e66c44',drawing=false,last=null,undo=[];
 const projX=new Float32Array(pixels),projY=new Float32Array(pixels),visible=new Uint8Array(pixels);
 let mappedKey='';
 function morph(v){
@@ -55,7 +57,7 @@ function ensureProjection(){
  if(key===mappedKey)return;
  mappedKey=key;
  const fit=paintFit(w,h),k=fit*h*.5,depth=new Float32Array(w*h).fill(-Infinity);
- const screen=triangles.map(tr=>tr.map(v=>{const p=morph(v);return {x:w*.5-side*p[2]*k,y:h*.5-p[1]*k,d:side*p[0]};}));
+ const screen=triangles.map(tr=>tr.map(v=>{const p=morph(v);return {x:w*.5-side*p[2]*k,y:h*.5-p[1]*k,d:Math.abs(p[0])};}));
  screen.forEach(tr=>raster(...tr,w,h,(i,a,b,c)=>{const d=tr[0].d*a+tr[1].d*b+tr[2].d*c;if(d>depth[i])depth[i]=d;}));
  for(const i of activeTexels){
   const tr=screen[texelTri[i]],a=weights[2*i],b=weights[2*i+1],c=1-a-b;
@@ -70,7 +72,7 @@ function ensureProjection(){
 }
 const palette=['#ed584d','#ff8c36','#ffd54b','#9cdc55','#19c398','#34c9eb','#407dea','#a279ed','#f076bf','#f8f9ec','#202436'];
 function setColor(color){
- active=color;
+ active=color;root.style.setProperty('--ink',color);
  for(const b of root.querySelectorAll('.swatch'))b.setAttribute('aria-pressed',String(color===b.dataset.color));
 }
 for(const c of palette){
@@ -79,16 +81,10 @@ for(const c of palette){
  b.setAttribute('aria-label','Brush '+c);b.onclick=()=>setColor(c);$('pf-colors').append(b);
 }
 setColor(palette[0]);
-const radius=$('pf-brush');
-radius.oninput=()=>{brush=+radius.value;$('pf-radius').textContent=brush;fill(radius);};
-radius.oninput();
+
 for(const b of root.querySelectorAll('[data-species]'))b.onclick=()=>{
  state.species=Number(b.dataset.species);
  for(const btn of root.querySelectorAll('[data-species]'))btn.setAttribute('aria-pressed',String(btn===b));
-};
-for(const b of root.querySelectorAll('[data-side]'))b.onclick=()=>{
- side=Number(b.dataset.side);mappedKey='';
- for(const btn of root.querySelectorAll('[data-side]'))btn.setAttribute('aria-pressed',String(btn===b));
 };
 function remember(){undo.push(new Uint8ClampedArray(image.data));if(undo.length>10)undo.shift();}
 function getPoint(e){const r=canvasPaint.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
@@ -107,7 +103,7 @@ function stroke(a,b){
   for(let k=0;k<3;k++)image.data[j+k]=(rgb[k]*alpha+image.data[j+k]*old*(1-alpha))/newAlpha;
   image.data[j+3]=newAlpha*255;changed++;
  }
- if(changed){pc.putImageData(image,0,0);textureVersion++;}
+ if(changed){root.classList.add('painted');pc.putImageData(image,0,0);textureVersion++;}
 }
 const cursor=$('pf-brush-cursor');
 canvasPaint.onpointerdown=e=>{if(e.button!==0||drawing)return;e.preventDefault();canvasPaint.setPointerCapture(e.pointerId);remember();drawing=e.pointerId;last=getPoint(e);stroke(last,last);};
@@ -118,7 +114,7 @@ canvasPaint.onpointermove=e=>{
 canvasPaint.onpointerleave=()=>{cursor.style.display='none';};
 canvasPaint.onpointerup=canvasPaint.onpointercancel=e=>{if(drawing!==e.pointerId)return;drawing=false;last=null;cursor.style.display='none';};
 $('pf-undo').onclick=()=>{if(undo.length){image.data.set(undo.pop());pc.putImageData(image,0,0);textureVersion++;}};
-$('pf-clear').onclick=()=>{remember();image.data.fill(0);pc.putImageData(image,0,0);textureVersion++;};
+$('pf-clear').onclick=()=>{root.classList.remove('painted');remember();image.data.fill(0);pc.putImageData(image,0,0);textureVersion++;};
 // Preserve Pelagia's local-space skin equations and travelling-wave locomotion.
 // Render in an isolated black studio rather than the original gallery's underwater light field.
 const vertexShader=`#version 300 es
@@ -152,10 +148,10 @@ void main(){
  p*=shape;n=normalize(n/shape);
  float theta=swim.w,span=pos.z+.48,arg=theta-span*5.6;
  float amplitude=.013+.163*span*span;
- if(still==0){p.x+=amplitude*sin(arg)*shape.x;
+ if(still==0){p.x+=amplitude*sin(arg);
  p.z-=.031*span*span*sin(arg)*sin(arg)*shape.z;
  if(tint.z<.1&&abs(pos.x)>.03)p.z+=abs(pos.x)*.35*cos(2.*theta)*shape.z;}
- float slope=still==1?0.:(.326*span*sin(arg)-5.6*amplitude*cos(arg))*shape.x/shape.z;
+ float slope=still==1?0.:(.326*span*sin(arg)-5.6*amplitude*cos(arg))/shape.z;
  mat3 m=still==1?orientation(swim.x,0.,0.):orientation(swim.x+.041*sin(theta),swim.y,.17*sin(theta)+.092*sin(theta*2.)+swim.z);
  P=instance.xyz+instance.w*(m*p);N=m*normalize(vec3(n.xy,n.z-n.x*slope));
  float d=view.x-P.z,near=.15,far=60.;
@@ -212,9 +208,9 @@ void main(){
  float band=abs(L.y-.039+.096*L.z*L.z);
  float aa=clamp(fwidth(band),.002,.06);
  float stripe=(1.-smoothstep(max(0.,.013-aa),.027+aa,band))*.027/(.027+aa);
- // Keep the original luminous lateral stripe and dark gill interruption.
+ // Keep the original luminous lateral stripe.
  vec3 emission=curious*bright*(.045+1.36*smoothstep(.23,.84,C.y)+.92*(1.-C.z)+.51*stripe);
- if(abs(L.z+.07)<.039)emission*=.15;
+ 
  float eyeDist=length((L.zy-vec2(-.339,.021))*vec2(.91,1.));
  float eyeAA=clamp(fwidth(eyeDist),.0005,.016);
  float eyeMask=1.-smoothstep(.039*eyeSize-eyeAA,.039*eyeSize+eyeAA,eyeDist);
@@ -320,7 +316,7 @@ const data=new Float32Array(164*8),solo=new Float32Array(8),paintPose=new Float3
 let prev=performance.now(),time=0;
 let idle=120,lastAction=performance.now(),dirty=false,release=null,departures=null;
 let initialized=false,busy=false,pulse=-Infinity,lastEdit=-Infinity,lastSent='',sentVersion=-1;
-const projectedSize=()=>Math.min(state.size*1.04,1.62/extent(state));
+const projectedSize=()=>Math.min(1.04,2.35/extent(state));
 const touch=root.querySelector('.touch'),submit=$('release');
 const controls=[...root.querySelectorAll('.sliders input')];
 function snapshot(withPaint){
@@ -336,9 +332,9 @@ function sendEdits(now){
 function reset(){
  lastAction=performance.now();dirty=drawing=drag=false;
  undo.length=0;image.data.fill(0);pc.putImageData(image,0,0);textureVersion++;
- setColor(palette[0]);radius.value=38;radius.oninput();
+ setColor(palette[0]);root.classList.remove('painted');
  yaw=Math.PI/2;manualUntil=0;
- root.querySelector('[data-side="1"]').click();root.querySelector('[data-species="3"]').click();
+ root.querySelector('[data-species="3"]').click();
  controls.forEach((input,i)=>{input.value=defaults[definitions[i][0]];input.oninput();});
 }
 $('reset').onclick=reset;
@@ -406,31 +402,13 @@ function swimLeft(t,n,plan){
 function step(now){
  if(!root.isConnected)return;
  const dt=clamp((now-prev)/1000,0,.045);prev=now;time+=dt;
- const count=population(),coh=state.cohesion;
+ const count=population();
  if(renderSchool){
  const displaySize=projectedSize();
- const cx=2.2*Math.sin(time*.29),cz=1.25*Math.sin(time*.22+.5),cy=.35*Math.sin(time*.41);
- const dx=2.2*.29*Math.cos(time*.29),dz=1.25*.22*Math.cos(time*.22+.5);
+ const aspect=$('pf-school').clientWidth/Math.max(1,$('pf-school').clientHeight);
+ advanceTank(fish,count,state,displaySize,aspect,time,dt,next);
  for(let i=0;i<count;i++){
-  const f=fish[i];let ax=0,ay=0,az=0,alx=0,aly=0,alz=0,n=0,sx=0,sy=0,sz=0;
-  const close=.68*state.size,close2=close*close;
-  for(let j=0;j<count;j++)if(i!==j){let g=fish[j],x=g.x-f.x,y=g.y-f.y,z=g.z-f.z,d2=x*x+y*y+z*z;
-   if(d2<4.2){ax+=x;ay+=y;az+=z;alx+=g.vx;aly+=g.vy;alz+=g.vz;n++;}
-   if(d2<close2&&d2>.0001){let q=(1-Math.sqrt(d2)/close)/(d2+.04);sx-=x*q;sy-=y*q;sz-=z*q;}
-  }
-  const spread=1.25-.45*coh;
-  let targetX=dx+(.22+.36*coh)*(cx+f.ox*spread-f.x)+Math.sin(time*.8+f.phase)*(.08+.32*(1-coh));
-  let targetY=(.28+.26*coh)*(cy+f.oy*spread-f.y)+.14*Math.sin(time*.7+f.phase);
-  let targetZ=dz+(.22+.36*coh)*(cz+f.oz*spread-f.z)+Math.cos(time*.9+f.phase)*(.08+.34*(1-coh));
-  if(n){targetX+=coh*(ax/n*.27+alx/n*.48);targetY+=coh*(ay/n*.27+aly/n*.48);targetZ+=coh*(az/n*.27+alz/n*.48);}
-  targetX+=sx*.95;targetY+=sy*.95;targetZ+=sz*.95;
-  const speed=Math.hypot(targetX,targetY,targetZ),wanted=clamp(speed,.40,1.75);if(speed>.0001){targetX*=wanted/speed;targetY*=wanted/speed;targetZ*=wanted/speed;}
-  const a=1-Math.exp(-dt*2.2);next[i*3]=mix(f.vx,targetX,a);next[i*3+1]=mix(f.vy,targetY,a);next[i*3+2]=mix(f.vz,targetZ,a);
- }
- for(let i=0;i<count;i++){
-  const f=fish[i];f.vx=next[i*3];f.vy=next[i*3+1];f.vz=next[i*3+2];f.x+=f.vx*dt;f.y+=f.vy*dt;f.z+=f.vz*dt;
-  let targetYaw=Math.atan2(f.vx,-f.vz),turn=Math.atan2(Math.sin(targetYaw-f.yaw),Math.cos(targetYaw-f.yaw));
-  f.yaw+=clamp(turn,-dt*2.1,dt*2.1);f.pitch=mix(f.pitch,Math.atan2(f.vy,Math.hypot(f.vx,f.vz)),1-Math.exp(-dt*4));f.bank=mix(f.bank,clamp(turn*.19,-.35,.35),1-Math.exp(-dt*3));f.phase+=dt*(5.7+3.1*Math.hypot(f.vx,f.vy,f.vz));
+  const f=fish[i];
   const k=i*8;data[k]=f.x;data[k+1]=f.y;data[k+2]=f.z;data[k+3]=displaySize*f.scale;data[k+4]=f.yaw;data[k+5]=f.pitch;data[k+6]=f.bank;data[k+7]=f.phase;
  }
  const elapsed=release?(Date.now()-release.start)/1000:-1;

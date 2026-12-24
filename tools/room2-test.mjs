@@ -34,7 +34,7 @@ const jobs=[];
 let maxSeen=0;
 for(let s=0;s<8;s++){
  const start=1700000000000+s*30000;
- const style=s<6?{...hi,size:.5}:s===6?hi:lo;
+ const style=s<6?lo:s===6?hi:lo;
  const job={id:(s+1).toString(16).padStart(32,'0'),slot:s%6+1,style,start,plan};
  jobs.push(job);game.acceptSchool(job);game.acceptSchool(job);
  let entry=0,departure=0,first=Infinity,last=0;

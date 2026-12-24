@@ -3,7 +3,7 @@ import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 rmSync('_site',{recursive:true,force:true});
 mkdirSync('_site/room2',{recursive:true});
-for(const name of ['index.html','app.js','style.css'])cpSync('room2/'+name,'_site/room2/'+name);
+for(const name of ['index.html','app.js','tank.js','style.css'])cpSync('room2/'+name,'_site/room2/'+name);
 cpSync('preview','_site/room2',{recursive:true});
 cpSync('dist','_site',{recursive:true,filter:p=>!/(release|layout)\.json$/.test(p)});
 function inject(file,marker,replacement){

@@ -22,19 +22,22 @@
  </section>
  <section class="skin">
   <div class="head"><h2>Paint your fish</h2>
-    <div class="sides"><button data-side="1" aria-pressed="true">Side A</button><button data-side="-1" aria-pressed="false">Side B</button></div>
+    <small>Both sides match</small>
   </div>
   <div class="atlas">
    <canvas id="pf-paint" aria-label="Paint on the fish"></canvas>
    <div id="pf-brush-cursor"></div><div class="error" id="pf-paint-error">Painting unavailable</div>
-   <div class="hint">Draw directly on the fish</div>
+   <div class="demo" aria-hidden="true">
+    <svg viewBox="0 0 180 80"><path class="trail" pathLength="100" d="M24 41 Q54 5 87 36 T152 32"/>
+    <g class="finger"><circle r="10"/><path d="M-4 20V1a4 4 0 0 1 8 0v12q4-3 8 1 5-2 8 2 7-1 7 6v7q0 8-6 13H1l-15-17q-3-6 3-7z"/></g></svg>
+   </div>
   </div>
   <div class="base"><span>Base</span><div id="pf-species">
    <button data-species="0">Silver</button><button data-species="1">Gold</button><button data-species="2">Amber glow</button><button data-species="3" aria-pressed="true">Cyan glow</button>
   </div></div>
   <div id="pf-colors" aria-label="Brush colours"></div>
   <div class="brush">
-   <label><span class="lab">Brush size <output id="pf-radius">38</output></span><input id="pf-brush" type="range" min="6" max="145" value="38" aria-label="Brush size"></label>
+   <strong>Pick a colour and drag on the fish</strong>
    <button id="pf-undo"><svg viewBox="0 0 24 24"><path d="M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
    <button id="pf-clear">Clear paint</button>
   </div>

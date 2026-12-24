@@ -19,7 +19,7 @@ export function receiver(config,now=Date.now){
   const {bind,port,key,sender}=config;
   endpoint(bind,port,key);
   if(!isIPv4(sender))throw Error('Set Room 2 sender IPv4');
-  const plan=timing(config.metresPerSecond,config.gapMetres);
+  const plan=timing(config.metresPerSecond,config.gapMetres,config.transitSeconds);
   const textures=new Map(),commits=[],seen=new Map(),nonces=new Map();
   let pending,owner,last=-Infinity,busyUntil=0,failed=false;
   function discard(){if(pending)textures.delete(pending.id);pending=null;}

@@ -41,7 +41,7 @@ try{
    }
  }
  const key=randomBytes(32).toString('hex'),port=8787;
- write('school-receiver.json',{enabled:true,bind,sender,port,key,metresPerSecond:1.7,gapMetres:6.096});
+ write('school-receiver.json',{enabled:true,bind,sender,port,key,metresPerSecond:1.7,gapMetres:6.096,transitSeconds:null});
  write('station.json',{host:bind,port,key,editorDisplay:'primary',projectorDisplay:'secondary',idleSeconds:120,preview:false});
  console.log('Copy',file('station.json'),'to the Room 2 folder beside Start Room 2.cmd.');
  console.log('On VisVis allow inbound TCP',port,'only from',sender,'on the exhibit network.');

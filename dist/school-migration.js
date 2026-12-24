@@ -62,7 +62,7 @@ export function arrivals(room,tide,fish,leaders,rng,toFloor){
     const {style,plan}=job,leader=old.leader,n=population(style),template=old.group[0];
     const group=Array.from({length:n},(_,i)=>{
       const m=member(i,n,plan),source=old.group[i%old.group.length]||template;
-      const a=rng()*2*PI,r=Math.sqrt(rng())*(1.75-1.06*style.cohesion)*Math.sqrt(n/30);
+      const a=i*2.399963,r=Math.sqrt((i+.5)/n)*(1.75-1.06*style.cohesion)*Math.sqrt(Math.max(n,36)/30);
       const f={...source,leader,ox:1.18*cos(a)*r,oz:.84*sin(a)*r,depth:-.69+.49*(rng()-.5),
         size:bodySize(style)*m.scale,seed:rng()*6.283,temper:rng(),home:style.species,
         guest:null,link:0,interest:0,until:0,flee:0,veer:0,next:0,tilt:0,speed:1,gate:-1,

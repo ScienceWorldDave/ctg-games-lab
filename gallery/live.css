@@ -28,3 +28,10 @@ body:not(.live-mode) .network,.direct-input .bridge-heading,.direct-input .param
 .perf-table th:first-child,.perf-table td:first-child{text-align:left;white-space:pre-wrap}
 .perf-table th{color:var(--muted);font-weight:500}
 .perf-body button{justify-self:start}
+
+.network .calibration{padding:0 1rem 1rem;display:grid;gap:.8rem}
+.network .calibration small{color:var(--muted)}
+.network .axes{display:grid;gap:.7rem}
+.network .axes label{grid-template-columns:1fr auto;align-items:center}
+.network .axes span{color:var(--text);font-variant-numeric:tabular-nums}
+.network .axes input[type=range]{grid-column:1/-1;padding:0;accent-color:var(--cyan);cursor:pointer}

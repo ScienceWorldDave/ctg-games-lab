@@ -609,7 +609,7 @@ export function createPlan(canvas,room){
       }
       circle(p.point,6.5,tint);
       ctx.fillStyle='#142029';ctx.font='bold 9px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
-      ctx.fillText(p.trackingId??String(i+1),...map(p.point),12);
+      if(p.trackingId==null)ctx.fillText(String(i+1),...map(p.point),12);
     });
   }
   return {draw,fromPointer,hitRadius:()=>13/k};

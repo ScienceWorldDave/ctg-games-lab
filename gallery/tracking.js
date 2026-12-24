@@ -36,7 +36,10 @@ function vertical(p,w,t,scale,threshold){
 // A frame is a complete snapshot, including an empty array when the room is empty.
 export function tracker(room,game,settings){
   const people=new Map(),lastSeen=new Map();
-  const [width,depth]=room.extent;
+  // The atlas includes the exit, the normalized visitor feed does not.
+  const xs=room.floor.map(p=>p[0]),zs=room.floor.map(p=>p[1]);
+  let bounds={x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs)};
+  function setMapping(next){bounds=next;}
   let received=-Infinity,serial=0,lastControls;
   function update(frame,now){
     if(!Array.isArray(frame?.players))return;
@@ -58,7 +61,9 @@ export function tracker(room,game,settings){
       if(!row||!(typeof row.id==='string'||Number.isSafeInteger(row.id)))continue;
       const key=String(row.id);
       const uv=[row.u,row.v].every(n=>Number.isFinite(n)&&n>=0&&n<=1);
-      const pos=uv&&row.x==null&&row.z==null?[row.u*width,row.v*depth]:[row.x,row.z];
+      const {x0,x1,z0,z1}=bounds;
+      // TD may supply both raw UV and a legacy Math CHOP conversion.
+      const pos=uv?[x0+row.u*(x1-x0),z0+row.v*(z1-z0)]:[row.x,row.z];
       if(!key||seen.has(key)||!pos.every(Number.isFinite)||!inside(pos,room,0))continue;
       seen.add(key);
       let p=people.get(key);
@@ -97,7 +102,7 @@ export function tracker(room,game,settings){
     update({players:[]},performance.now());
     lastSeen.clear();lastControls=undefined;received=-Infinity;
   }
-  return {update,players,clear,get received(){return received;},
+  return {update,players,clear,setMapping,get received(){return received;},
     get controls(){return {...lastControls,...settings.operatorOverrides};}};
 }
 export function listen(tracker,port,status=()=>{}){
@@ -130,6 +135,7 @@ export function selectSource(stream,input,port){
     disconnect?.();disconnect=null;
     input.clear();
   }
+  stream.addEventListener('mapping',event=>input.setMapping(JSON.parse(event.data)));
   stream.addEventListener('source',event=>{
     clear();
     source=JSON.parse(event.data);
@@ -145,7 +151,7 @@ export function observeTracking(room,port,callback){
   const input=tracker(room,{charge:new Map()},{paused:true,smooth:0});
   let timeout;
   const stream=new EventSource('./operator/tracking');
-  const close=selectSource(stream,{clear(){input.clear();callback([],false);},update(frame,now){
+  const close=selectSource(stream,{setMapping:input.setMapping,clear(){input.clear();callback([],false);},update(frame,now){
     input.update(frame,now);
     clearTimeout(timeout);
     timeout=setTimeout(()=>callback([],false),510);

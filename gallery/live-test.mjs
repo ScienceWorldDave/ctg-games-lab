@@ -17,7 +17,7 @@ for(const rate of [15,30,60,120]){
   }
   let p=send(.21);
   assert.equal(p.height,1.68);assert.equal(p.trackingId,a.id);
-  assert(Math.abs(p.point[0]-9.938725*.4)<1e-5&&Math.abs(p.point[1]-10.287333*.5)<1e-5);
+  assert(Math.abs(p.point[0]-9.938725*.4)<1e-5&&Math.abs(p.point[1]-room.floor[3][1]*.5)<1e-5);
   for(let j=0;j<rate;j++)send(.21+.002*Math.sin(j));
   send(.45);send(.21);send(.21);
   assert.equal(game.shots.length,0);
@@ -33,7 +33,7 @@ for(const rate of [15,30,60,120]){
   assert.equal(t.players(i*2+501).length,0);
 }
 const game=createGame(room,settings,'forest'),t=tracker(room,game,settings);
-const feed=(timeMs,w,controls={})=>t.update({players:[{...a,x:4.3,z:3,w}],timeMs,controls},timeMs);
+const feed=(timeMs,w,controls={})=>t.update({players:[{id:a.id,x:4.3,z:3,w}],timeMs,controls},timeMs);
 feed(0,.2);feed(45,.24);feed(90,.25);
 assert.equal(game.forest.waves.length,1);
 const p=t.players(90)[0];
@@ -48,7 +48,16 @@ feed(1530,.18);assert.equal(p.height,1.44);
 t.update({players:[]},1550);assert.equal(t.players(1550).length,0);
 console.log('Live UVW, calibrated positions, height scale, spikes, rising/falling jumps, cooldown, controls and dropouts passed.');
 const mask=tracker(room,createGame(room,settings,'bugs'),settings);
-mask.update({players:[{id:1,x:1.2,z:8.63},{id:2,u:1.2/9.938725,v:8.63/10.287333},{id:3,u:.4,v:.5}]},0);
+mask.update({players:[{id:1,x:1.2,z:8.63},{id:2,u:.95,v:.95},{id:3,u:.4,v:.5}]},0);
 assert.deepEqual(mask.players(0).map(p=>p.trackingId),['3']);
-assert(Math.abs(mask.players(0)[0].point[1]-5.1436665)<1e-6);
-console.log('Exit excluded in both metric and UV tracking, raster scale preserved.');
+assert(Math.abs(mask.players(0)[0].point[1]-3.92038549)<1e-6);
+console.log('Exit excluded in both metric and UV tracking, floor bounds applied.');
+
+const dual={id:3,u:.4,v:.5,x:3.97549,z:5.1436665};
+mask.update({players:[dual]},1);
+assert.equal(mask.players(1)[0].point[1],room.floor[3][1]/2);
+mask.setMapping({x0:9,x1:1,z0:1,z1:6});
+mask.update({players:[dual]},2);
+assert.deepEqual(mask.players(2)[0].point,[5.8,3.5]);
+mask.update({players:[{id:3,x:4,z:3}]},3);
+assert.deepEqual(mask.players(3)[0].point,[4,3]);

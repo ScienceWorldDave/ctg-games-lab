@@ -8,7 +8,7 @@ import {atlasProfiler,atlasQueue,localHistory} from './performance.js';
 
 const params=new URLSearchParams(location.search),canvas=document.querySelector('canvas');
 const controlRanges={
-  smooth:[0,1500],aimMinCm:[0,50],entryWaves:[0,1],forestJumps:[0,1],
+  markers:[0,1],smooth:[0,1500],aimMinCm:[0,50],entryWaves:[0,1],forestJumps:[0,1],
   wScale:[1,6],jumpSpeed:[.1,3],beam:[.3,3],freeze:[1,20],blast:[.5,10],
   goo:[1,9],linger:[1,20],memory:[0,30],spores:[0,2],era:[1,6],pelagiaNative:[0,1]
 };
@@ -69,6 +69,39 @@ async function followOutput(onChange){
       resolve({mode:'games'});
     };
   });
+}
+// Overlay in the original raster coordinate system, clipped to the floor.
+function floorMarkers(layout,room){
+  const {x,y,w,h}=layout.surfaces.find(s=>s.panel===4);
+  const [width,depth]=room.extent;
+  let layer;
+  return people=>{
+    if(!people){
+      layer?.remove();layer=null;return;
+    }
+    if(!layer){
+      layer=document.createElement('canvas');
+      layer.width=w;layer.height=h;
+      Object.assign(layer.style,{position:'absolute',pointerEvents:'none',
+        left:100*x/layout.width+'%',top:100*y/layout.height+'%',
+        width:100*w/layout.width+'%',height:100*h/layout.height+'%'});
+      document.body.append(layer);
+      const ctx=layer.getContext('2d');
+      ctx.scale(w/width,h/depth);
+      ctx.beginPath();
+      for(const p of room.floor)ctx.lineTo(...p);
+      ctx.closePath();ctx.clip();
+    }
+    const ctx=layer.getContext('2d');
+    ctx.clearRect(0,0,width,depth);
+    for(const {point:[a,b]} of people){
+      ctx.beginPath();ctx.arc(a,b,.22,0,2*Math.PI);
+      ctx.moveTo(a-.10,b);ctx.lineTo(a+.10,b);
+      ctx.moveTo(a,b-.10);ctx.lineTo(a,b+.10);
+      ctx.lineWidth=.05;ctx.strokeStyle='#071622';ctx.stroke();
+      ctx.lineWidth=.023;ctx.strokeStyle='#fff95a';ctx.stroke();
+    }
+  };
 }
 async function main(){
   const [obj,raw,fragment]=await Promise.all(['CTGWalls.obj','layout.json','laser.frag'].map(asset));
@@ -168,6 +201,7 @@ async function main(){
   if(gl.drawingBufferWidth!==layout.width||gl.drawingBufferHeight!==layout.height)throw Error('GPU reduced canvas size. Check maximum framebuffer dimensions.');
   canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();setTimeout(()=>location.reload(),3000);});
   const input=tracker(room,game,settings);
+  const markers=floorMarkers(layout,room);
   const demo=Array.from({length:demoCount},(_,i)=>createPlayer(spawn(room,i),i));
   const port=clamp(Math.floor(+params.get('port')||9980),1,65535);
   link=demoCount?null:connectProjection(room,game,settings,input,port,command=>{
@@ -179,7 +213,8 @@ async function main(){
     Object.assign(settings,settings.operatorOverrides);
     const nextGame=gameIds.includes(command.game)?command.game:gameId;
     if(typeof command.paused==='boolean')config.paused=command.paused;
-    config={...config,game:nextGame,overrides:settings.operatorOverrides};
+    const {markers:temporary,...overrides}=settings.operatorOverrides;
+    config={...config,game:nextGame,overrides};
     sessionStorage.setItem(sessionKey,JSON.stringify(config));
     settings.paused=!!config.paused;link.setPaused(settings.paused);
     if(command.restart||nextGame!==gameId||Number.isFinite(command.settings?.era)){
@@ -234,6 +269,7 @@ async function main(){
     phase=cpu.now();
     profile.timer.frame();
     renderer.draw(game,active,settings,profile);
+    markers(settings.markers?input.players(nowMs):null);
     link?.rendered(gl);
     profile.timer.finish();
     queue.submit();

@@ -17,9 +17,11 @@ export const channels={
 };
 const defaults={
   source:'bridge',bind:'0.0.0.0',port:3333,sender:'',profile:'auto',
-  x0:0,x1:9.938725,z0:0,z1:10.287333,wScale:4,jumpSpeed:.65,
+  x0:0,x1:9.938725,z0:0,z1:7.840770979201356,wScale:4,jumpSpeed:.65,
   enabled:false,host:'127.0.0.1',outPort:9000,pulse:60
 };
+const axes=['x0','x1','z0','z1'];
+const mapping=c=>Object.fromEntries(axes.map(k=>[k,c[k]]));
 const profiles=['3Dcur','25Dcur','2.5Dcur','3Dblb','25Dblb','2.5Dblb','2Dcur','2Dblb'];
 function validate(input){
   const c=Object.fromEntries(Object.keys(defaults).map(k=>[k,input[k]]));
@@ -141,7 +143,12 @@ export function network(file){
   let packets=0,filtered=0,unmatched=0,accepted=0,packetTimes=[],packetLast=-Infinity,
     peerLabel='',packetBytes=0,lastError='',bound='',closing=false,closed=false,revision=0;
   const clients=new Set(),pending=new Map(),recent=[];
-  try{config=validate(JSON.parse(readFileSync(file,'utf8')));}
+  try{
+    const saved=JSON.parse(readFileSync(file,'utf8'));
+    // Migrate the old full-raster preset once. Keep deliberately custom spans.
+    if(!saved.floorVersion&&saved.z0===0&&saved.z1===10.287333)saved.z1=defaults.z1;
+    config=validate(saved);
+  }
   catch(e){if(e.code!=='ENOENT')saveError='Settings unreadable. Using defaults.';}
   function write(res,event,data){
     if(res.writableLength>65536){res.destroy();return;}
@@ -235,19 +242,22 @@ export function network(file){
   return {
     attach(res){
       clients.add(res);res.on('close',()=>clients.delete(res));
+      write(res,'mapping',mapping(config));
       write(res,'source',config.source);
       if(latest&&performance.now()-last<500)write(res,'centroids',latest);
     },
     save(input){
       const next=validate({...config,...input});
       const temporary=new URL(file.href+'.tmp');
-      writeFileSync(temporary,JSON.stringify(next,null,2)+'\n');
+      writeFileSync(temporary,JSON.stringify({...next,floorVersion:1},null,2)+'\n');
       renameSync(temporary,file);
       const changed=Object.keys(next).filter(k=>next[k]!==config[k]);
       const output=['enabled','outPort','host','pulse'];
       if(changed.some(k=>output.includes(k))){reset();txError='';}
-      config=next;saveError='';
-      if((rxError&&Object.hasOwn(input,'source'))||changed.some(k=>!output.includes(k)))receive();
+      // The UDP decoder closes over this object. Range edits do not rebind it.
+      Object.assign(config,next);saveError='';
+      if(changed.some(k=>axes.includes(k)))broadcast('mapping',mapping(config));
+      if((rxError&&Object.hasOwn(input,'source'))||changed.some(k=>!output.includes(k)&&!axes.includes(k)))receive();
     },
     status(){
       const now=performance.now(),age=Math.round(now-last);

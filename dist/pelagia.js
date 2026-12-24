@@ -15,7 +15,7 @@ export function pelagia(room,cue=()=>{}){
   const advance=shallows(room,tide,navigation),alarms=new Map();
   tide.pearl=0;
   let nextCall=1.7,open=false;
-  const game={id:'pelagia',garden:false,era:0,level:1,time:0,tide,charge:new Map(),tick,jump,fire:()=>false};
+  const game={acceptSchool:advance.enqueue,id:'pelagia',garden:false,era:0,level:1,time:0,tide,charge:new Map(),tick,jump,fire:()=>false};
   function shoal(p,dx,dz,jump=false){
     const time=game.time;
     const dir=unit([dx,dz]);
@@ -34,7 +34,7 @@ export function pelagia(room,cue=()=>{}){
     if(c)c.ready=game.time+1.6;
     return true;
   }
-  function tick(dt,players,profile){
+  function tick(dt,players,profile,ms=Date.now()){
     const now=game.time+=dt;
     for(const c of tide.currents){c.active=false;c.calm=false;}
     for(const [id,last] of alarms)if(now-last>quietTime+1)alarms.delete(id);
@@ -111,7 +111,7 @@ export function pelagia(room,cue=()=>{}){
     profile?.end('manta',phase);phase=profile?.now();
     encounter(now);
     profile?.end('treasure',phase);phase=profile?.now();
-    advance(dt,now,profile);
+    advance(dt,now,profile,ms);
     profile?.end('schools',phase);
     for(const c of tide.currents){
       if(c.visiting&&!c.investigated)cue('curious',c.p);

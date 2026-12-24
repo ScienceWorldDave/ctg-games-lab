@@ -1,0 +1,11 @@
+body{grid-template-rows:48px 1fr;background:#060d10}
+nav{display:flex;width:100%;align-items:center;justify-content:space-between;background:#101b20;padding:0 2vw;height:48px;font-size:clamp(11px,1.35vw,15px)}
+nav a,nav button{min-height:0;font:inherit;color:var(--accent);text-decoration:none;padding:6px;background:none;border:none;cursor:pointer}
+.preview main{width:min(100vw,calc((100vh - 48px)*.8421))}
+.preview .projection{cursor:auto}
+.preview.solo main{width:min(100vw,calc((100vh - 48px)*1.7777))}
+.preview.solo .projection{display:none}
+@media(min-aspect-ratio:6/5){
+.preview:not(.solo) main{position:relative;width:min(60vw,calc((100vh - 48px)*1.7777));transform:translateX(33.33333%)}
+.preview:not(.solo) .projection{position:absolute;right:100%;top:50%;transform:translateY(-50%);width:66.66667%;height:41.66667cqw}
+}

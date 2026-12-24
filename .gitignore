@@ -1,0 +1,5 @@
+# Machine-local pairing material and kiosk logs
+station.json
+school-receiver.json
+station.log
+_site/

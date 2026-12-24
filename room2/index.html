@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+<title>Pelagia · School of fish</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<main id="pelagia-contour-design">
+<div class="projection">
+<canvas id="pf-school" aria-label="School of fish swimming"></canvas>
+<div class="error" hidden id="pf-school-error"></div>
+</div>
+<section class="touch" aria-label="Design your school">
+ <section class="edit">
+  <div class="head"><h2>Shape your fish</h2><small id="pf-count">72 fish</small></div>
+  <div class="single"><canvas id="pf-fish" aria-label="Live preview. Drag to rotate."></canvas><div class="hint">Drag to rotate</div><div class="error" id="pf-fish-error">Preview unavailable</div></div>
+  <div class="sliders" id="pf-shapes"></div>
+ </section>
+ <section class="skin">
+  <div class="head"><h2>Paint your fish</h2>
+    <div class="sides"><button data-side="1" aria-pressed="true">Side A</button><button data-side="-1" aria-pressed="false">Side B</button></div>
+  </div>
+  <div class="atlas">
+   <canvas id="pf-paint" aria-label="Paint on the fish"></canvas>
+   <div id="pf-brush-cursor"></div><div class="error" id="pf-paint-error">Painting unavailable</div>
+   <div class="hint">Draw directly on the fish</div>
+  </div>
+  <div class="base"><span>Base</span><div id="pf-species">
+   <button data-species="0">Silver</button><button data-species="1">Gold</button><button data-species="2">Amber glow</button><button data-species="3" aria-pressed="true">Cyan glow</button>
+  </div></div>
+  <div id="pf-colors" aria-label="Brush colours"></div>
+  <div class="brush">
+   <label><span class="lab">Brush size <output id="pf-radius">38</output></span><input id="pf-brush" type="range" min="6" max="145" value="38" aria-label="Brush size"></label>
+   <button id="pf-undo"><svg viewBox="0 0 24 24"><path d="M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
+   <button id="pf-clear">Clear paint</button>
+  </div>
+ </section>
+ <footer>
+  <button id="reset"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M4 10a8.6 8.6 0 1 1 1 7"/></svg>Start over</button>
+  <div id="status" role="status">Checking Room 3</div>
+  <button id="release" disabled>Release school<svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg></button>
+ </footer>
+</section>
+</main>
+</body>
+</html>

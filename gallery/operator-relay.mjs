@@ -1,5 +1,5 @@
 // Loopback relay. Only the gallery page advances the game.
-export function operatorRelay(io) {
+export function operatorRelay(io,hub) {
   const operators=new Set();
   const outputs=new Set();
   let output={mode:'games'};
@@ -118,6 +118,11 @@ export function operatorRelay(io) {
       lastFrame=Date.now();
       snapshot=operators.size&&data.frame.time!=null?JSON.stringify(data.frame):null;
       if(snapshot)broadcast('frame',snapshot);
+      const state=hub?.frame(data.id,output.mode==='games'?data.school:null);
+      if(state){
+        res.writeHead(200,{'Content-Type':'application/json'});
+        res.end(JSON.stringify(state));return true;
+      }
       return end(204);
     }
     if(!active())return end(503);

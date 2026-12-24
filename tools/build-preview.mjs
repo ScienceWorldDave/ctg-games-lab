@@ -1,0 +1,23 @@
+import {cpSync,readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+process.chdir(fileURLToPath(new URL('../',import.meta.url)));
+rmSync('_site',{recursive:true,force:true});
+mkdirSync('_site/room2',{recursive:true});
+for(const name of ['index.html','app.js','style.css'])cpSync('room2/'+name,'_site/room2/'+name);
+cpSync('preview','_site/room2',{recursive:true});
+cpSync('dist','_site',{recursive:true,filter:p=>!/(release|layout)\.json$/.test(p)});
+function inject(file,marker,replacement){
+ const html=readFileSync(file,'utf8');
+ if(!html.includes(marker))throw Error('Missing preview hook '+marker);
+ writeFileSync(file,html.replace(marker,replacement));
+}
+inject('_site/index.html','</header>','<a class="open-editor" href="./room2/">Room 2 kiosk</a></header>');
+inject('_site/index.html','</head>','<style>.masthead{flex-wrap:wrap}</style></head>');
+inject('_site/room2/index.html','<script type="module" src="./app.js"></script>',`
+<link rel="stylesheet" href="./preview.css">
+<script type="module" src="./preview.js"></script>`);
+inject('_site/room2/index.html','<body>',`<body><nav><a href="../">← Games Lab</a><strong>Room 2 · Simulation</strong><button id="view">Touchscreen only</button></nav>`);
+inject('_site/room2/index.html','Checking Room 3','Starting preview');
+inject('_site/room2/app.js',"new URLSearchParams(location.search).get('role')||'editor'","'preview'");
+const app='_site/room2/app.js';
+writeFileSync(app,readFileSync(app,'utf8').replaceAll("'./dist/","'../"));

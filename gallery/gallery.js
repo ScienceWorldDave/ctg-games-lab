@@ -234,6 +234,7 @@ async function main(){
     phase=cpu.now();
     profile.timer.frame();
     renderer.draw(game,active,settings,profile);
+    link?.rendered(gl);
     profile.timer.finish();
     queue.submit();
     cpu.end('renderSubmit',phase);

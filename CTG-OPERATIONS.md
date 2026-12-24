@@ -10,9 +10,9 @@ In Pelagia Live, **Native projection resolution** renders the five surfaces at 3
 
 ## Cloud development and Windows production
 
-The Site source is the development copy. Publish each production release with the regenerated `dist/release.json`. The catalog records hashes for the shared web assets and includes the gallery runtime scripts from `gallery/`.
+GitHub main is the development copy. The following Site catalog instructions apply only to legacy installs. Publish each production release with the regenerated `dist/release.json`. The catalog records hashes for the shared web assets and includes the gallery runtime scripts from `gallery/`.
 
-On a production PC, run `Pull Games.cmd` between shows. It downloads and verifies the release, backs up replaced files, and stops on conflicting local edits. Use `Stop.cmd` then `Start.cmd` after a pull, and refresh both the operator view and the Web Render TOP. Node.js runs the updater and local server. TouchDesigner runs the show. Development and publishing take place in the Site.
+On a production PC, run `Pull Games.cmd` between shows. It downloads and verifies the release, backs up replaced files, and stops on conflicting local edits. Use `Stop.cmd` then `Start.cmd` after a pull, and refresh both the operator view and the Web Render TOP. Node.js runs the updater and local server. TouchDesigner runs the show. Use the GitHub workflow in README.md for new deployments.
 
 Older installations using the hosted catalog stop if a file disappears. For the first update after the retired game was removed, copy the updated `gallery/pull-games.mjs` from this checkout to `tools/pull-games.mjs` in that installation before running `Pull Games.cmd`. This applies only to installations with `.games-release.json`. The Git installer handles the change directly. Both methods back up unmodified retired assets in `Game backups`.
 

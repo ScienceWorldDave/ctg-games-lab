@@ -1,3 +1,5 @@
+import {arrivals} from './school-migration.js';
+import {maxCount,slots} from './school-design.js';
 import {randomStream} from './pelagia-mesh.js';
 import {clamp} from './game.js';
 import {reefLane,guideShoals} from './pelagia-avoidance.js';
@@ -26,7 +28,7 @@ function deepPopulation(){
       along,across,high};
   });
 }
-export const nearCount=pods*perPod;
+export const nearCount=pods*perPod,maxNear=slots*maxCount;
 
 // Lay out the reef routes relative to the gallery. Swimmers follow them
 // in world metres. Only visitor interactions need a floor footprint.
@@ -135,6 +137,7 @@ export function shallows(room,tide,navigation){
     f.wy=cruiseDepth(f,hypot(f.x-cx,f.z-cz));
     toFloor(f);
   }
+  const migration=arrivals(room,tide,fish,leaders,rng,toFloor);
   for(const f of deep)f.seed=f.phase;
   // The background is an analytic trajectory. Evaluate it once at the
   // final display time even if a long callback took several visitor steps.
@@ -199,8 +202,9 @@ export function shallows(room,tide,navigation){
         else c.visiting++;
       }
     }
-    for(let i=0;i<nearCount;i++){
+    for(let i=0;i<fish.length;i++){
       const f=fish[i],p=f.leader;
+      if(f.stage||f.retiring)continue;
       let danger=null,nearest=Infinity;
       for(const c of tide.currents){
         if(!c.shy||!c.active)continue;
@@ -282,25 +286,30 @@ export function shallows(room,tide,navigation){
       f.phase=(f.phase+dt*(3.25+1.97*f.temper+f.speed*5.4+min(3,abs(turn))))%tau;
     }
   }
-  return function advance(dt,t,profile){
+  function advance(dt,t,profile,ms){
+    migration.update(ms,dt,t);
     for(const r of tide.runs){
       if(r.sent)continue;
       r.sent=true;
-      for(const f of fish)if(hypot(f.x-r.p[0],f.z-r.p[1])<(r.jump?2.5:2.14)+f.temper*.72)
+      for(const f of fish)if(!f.stage&&!f.retiring&&hypot(f.x-r.p[0],f.z-r.p[1])<(r.jump?2.5:2.14)+f.temper*.72)
         startle(f,...r.p,t,r.jump);
     }
     const n=max(1,Math.ceil(dt*40));
     for(let s=1;s<=n;s++)step(dt/n,t-dt+dt*s/n,profile);
+    let used=0;
     for(let i=0;i<fish.length;i++){
-      const f=fish[i],k=i*8;
+      const f=fish[i];if(f.hidden)continue;
+      const k=used++*8;
       poses[k]=f.wx;poses[k+1]=f.wy;poses[k+2]=f.wz;poses[k+3]=f.size;
       poses[k+4]=f.yaw;poses[k+5]=f.pitch;
-      poses[k+6]=f.home+(2+f.link-f.home)*f.interest;poses[k+7]=f.phase;
+      poses[k+6]=f.home>=2?f.home:f.home+(2+f.link-f.home)*f.interest;poses[k+7]=f.phase;
     }
+    poses.length=used*8;migration.describe();
     const begin=profile?.now();
     advanceDeep(dt,t);
     profile?.end('background',begin);
-  };
+  }
+  advance.enqueue=migration.enqueue;return advance;
 }
 
 // A single projection correction per swimmer, shared by every gallery
@@ -328,7 +337,7 @@ export function floorOrientation({floor,center:[cx,cz]}){
 }
 
 export function schools(room){
-  const capacity=nearCount+deepCount,orientation=floorOrientation(room),overhead=new Float32Array(capacity);
+  const capacity=maxNear+deepCount,orientation=floorOrientation(room),overhead=new Float32Array(capacity);
   const samples=deepPopulation(),data=new Float32Array(8*capacity);
   // Consume simulation-owned poses for both shallow and distant schools.
   // No local integration: a newly connected operator sees the same fish.

@@ -10,6 +10,8 @@ const baseline=path.join(root,'.games-release.json');
 const runtimePaths=
 {
   "server.mjs": "server.mjs",
+  "school-link.mjs": "school-link.mjs",
+  "school-receiver.mjs": "school-receiver.mjs",
   "operator-relay.mjs": "operator-relay.mjs",
   "network.mjs": "network.mjs",
   "gallery.js": "dist/gallery.js",

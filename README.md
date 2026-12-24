@@ -1,4 +1,19 @@
 # CTG Games Lab
+## Shared development and updates
+
+[Games Lab](https://scienceworlddave.github.io/ctg-games-lab/) · [Room 2 kiosk](https://scienceworlddave.github.io/ctg-games-lab/room2/)
+
+Use this repository from either account. A push to main publishes the static preview through GitHub Actions. The previous ChatGPT Sites and Pull Games.cmd catalog are independent legacy copies. Do not use them for Git-based updates.
+
+Run node tools/build-preview.mjs and serve _site over HTTP to test both modes. The preview stages room2/ with shared dist/ modules and a browser-only bridge. Release animates locally and resets. No room connection or Electron required. Keep pairing files and runtimes outside Git.
+
+Clone once on each computer into a separate source folder, e.g. from C:\CTG run
+`git clone https://github.com/ScienceWorldDave/ctg-games-lab.git ctg-games-lab`.
+
+* Room 2 — exit the kiosk first. In the checkout run **Update Room 2.cmd**. It pulls main and uses the installed Electron runtime to refresh C:\CTG\Pelagia-Room2. Pass another installation path as the first argument if needed. Start Room 2.cmd from the installation. Preserve the runtime and station.json. See ROOM2.md for first-time setup.
+* VisVis — stop playback, run `git pull --ff-only origin main` on main and `node tools/install-gallery.mjs C:\CTG\Pelagia-VisVis` for a Git-managed installation. The installer refuses an unmarked nonempty destination. For a ZIP installation without .ctg-github-install, install to a fresh sibling folder and transfer local calibration, ctg-network.json and school-receiver.json before starting. Preserve any optional Control patches separately. Restart and reload the Web Render TOP.
+* Compare `git rev-parse --short HEAD` on both PCs when updating the protocol. No push restarts exhibit hardware.
+
 
 Serve dist over HTTP. The static lab uses WebGL 2 and the supplied metric gallery mesh. No build or remote asset services are required.
 

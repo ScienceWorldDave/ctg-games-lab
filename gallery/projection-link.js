@@ -1,3 +1,4 @@
+import {prepareSkin} from './school-skins.js';
 import {selectSource} from './tracking.js';
 import {createPlayer,move,inside,MAX_PLAYERS} from './game.js';
 
@@ -64,9 +65,35 @@ export function connectProjection(room,game,settings,input,port,configure){
     if(now>expires||visitors.length>=MAX_PLAYERS)release();
     return mouse?[...visitors,mouse]:visitors;
   }
+  let gl,drawn=-Infinity,ready,failed,scheduled,staging,fast=false;
+  const accepted=new Set();
+  async function stateUpdate(frame){
+    const playing=!!gl&&!paused&&game.id==='pelagia'&&!gl.isContextLost()&&performance.now()-drawn<2200;
+    const school={playing,version:'pilchard-1',ready,failed,scheduled};
+    const response=await fetch('./operator/state',{
+      method:'POST',headers:{'Content-Type':'application/json','X-CTG-Operator':'1'},
+      body:JSON.stringify({id,frame,school}),signal:AbortSignal.timeout(3000)
+    });
+    if(!playing||response.status!==200){fast=false;return;}
+    const packet=await response.json(),p=packet.pending;
+    fast=!!p;
+    if(p&&ready!==p.id&&staging!==p.id&&failed!==p.id){
+      staging=p.id;
+      prepareSkin(gl,p).then(()=>{ready=p.id;},error=>{
+        console.warn('School not staged',error);failed=p.id;
+      }).finally(()=>{staging=null;});
+    }
+    if(p?.start&&ready===p.id)scheduled=p.id;
+    for(const job of packet.schools){
+      if(accepted.has(job.id))continue;
+      accepted.add(job.id);
+      if(accepted.size>32)accepted.delete(accepted.values().next().value);
+      game.acceptSchool(job,scheduled!==job.id&&job.start<packet.now);
+    }
+  }
   let sentHistory;
   function publish(now,active,renderFps,performanceReport,history){
-    if(posting||relay.readyState!==EventSource.OPEN||now-sent<(viewers?40:750))return;
+    if(posting||relay.readyState!==EventSource.OPEN||now-sent<(viewers||fast?40:game.id==='pelagia'?320:750))return;
     sent=now;
     const frame={};
     if(viewers){
@@ -93,9 +120,10 @@ export function connectProjection(room,game,settings,input,port,configure){
       }
     }
     posting=true;
-    post('state',{id,frame}).finally(()=>{posting=false;});
+    stateUpdate(frame).catch(()=>{fast=false;}).finally(()=>{posting=false;});
   }
   return {players,publish,cue,
+    rendered(context){gl=context;drawn=performance.now();},
     get connection(){return relay.readyState===EventSource.OPEN?(viewers?'operator':'online'):'offline';},
     setPaused(value){paused=value;if(value)release();},
     close(){enabled=false;release();disconnect();relay.close();}};

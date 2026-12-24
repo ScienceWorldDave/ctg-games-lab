@@ -1,3 +1,4 @@
+import {configuredReceiver} from './school-receiver.mjs';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {extname} from 'node:path';
@@ -6,7 +7,8 @@ import {network} from './network.mjs';
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.webp':'image/webp','.obj':'text/plain','.frag':'text/plain'};
 const port=Number(process.argv[2]||8080);
 const io=network(new URL('./ctg-network.json',import.meta.url));
-const relay=operatorRelay(io);
+const hub=configuredReceiver();
+const relay=operatorRelay(io,hub);
 const server=http.createServer(async(req,res)=>{
   try{
     if(req.url==='/__ctg/stop'){
@@ -24,7 +26,7 @@ const server=http.createServer(async(req,res)=>{
       });
       return;
     }
-    if(await relay(req,res))return;
+    if(hub?.local(req,res)||await relay(req,res))return;
     const requested=req.url.split('?')[0].replace(/^\//,'')||'index.html';
     const file=requested==='operator.html'?'index.html':requested;
     const type=types[extname(file)];
@@ -35,7 +37,7 @@ const server=http.createServer(async(req,res)=>{
     res.end(body);
   }catch{res.writeHead(404);res.end('Not found');}
 });
-server.on('close',()=>io.close());
+server.on('close',()=>{io.close();hub?.close();});
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,()=>{
   server.close();
   server.closeAllConnections();

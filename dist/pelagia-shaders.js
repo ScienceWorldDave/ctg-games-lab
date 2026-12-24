@@ -93,6 +93,12 @@ layout(location=4) in vec4 instance;
 layout(location=5) in vec4 swim;
 layout(location=6) in float floorBias;
 layout(location=7) in vec3 rest;
+layout(location=8) in vec2 chart;
+layout(location=9) in vec4 hinge;
+layout(location=10) in float schoolIndex;
+uniform vec3 schoolShape[6],schoolFins[6];
+flat out int school;
+out vec2 paintUV;
 uniform int depthOnly,galleryView;
 flat out float overhead;
 uniform vec4 animal,pose;
@@ -122,7 +128,7 @@ vec3 flap(vec3 p){
   return p;
 }
 void main(){
-  kind=int(material+.5);P=pos;N=normal;C=tint;L=kind>=15?rest:pos;species=0.;overhead=0.;
+  school=0;paintUV=chart;kind=int(material+.5);P=pos;N=normal;C=tint;L=kind>=15?rest:pos;species=0.;overhead=0.;
   if(kind>=3&&kind<=6){
     mat3 m=orientation(pose.x,pose.y,pose.z);
     vec3 deformed=flap(pos);
@@ -146,14 +152,24 @@ void main(){
     // Phase is integrated per fish so accelerating never resets the beat.
     float theta=swim.w,span=pos.z+.48,arg=theta-span*5.6;
     float amplitude=.013+.163*span*span;
-    vec3 v=pos;
-    v.x+=amplitude*sin(arg);
-    v.z-=.031*span*span*sq(sin(arg));
-    if(tint.z<.1&&abs(pos.x)>.03)v.z+=abs(pos.x)*.35*cos(2.*theta);
-    float slope=.326*span*sin(arg)-5.6*amplitude*cos(arg);
+    vec3 v=pos,n=normal,scale=vec3(1.);
+    school=int(schoolIndex+.5);
+    if(school>0){
+      scale=schoolShape[school-1];
+      vec3 fins=schoolFins[school-1];
+      if(hinge.w>.5&&hinge.w<1.5){
+        v=hinge.xyz+(v-hinge.xyz)*vec3(1.,fins.x,fins.x);
+        n=normalize(n/vec3(1.,fins.x,fins.x));
+      }else if(hinge.w>1.5)v=hinge.xyz+(v-hinge.xyz)*fins.y;
+      v*=scale;n=normalize(n/scale);
+    }
+    v.x+=amplitude*sin(arg)*scale.x;
+    v.z-=.031*span*span*sq(sin(arg))*scale.z;
+    if(tint.z<.1&&abs(pos.x)>.03)v.z+=abs(pos.x)*.35*cos(2.*theta)*scale.z;
+    float slope=(.326*span*sin(arg)-5.6*amplitude*cos(arg))*scale.x/scale.z;
     mat3 m=orientation(swim.x+.041*sin(theta),swim.y,.17*sin(theta)+.092*sin(theta*2.));
     P=instance.xyz+instance.w*(m*v);
-    N=m*normalize(vec3(normal.xy,normal.z-normal.x*slope));
+    N=m*normalize(vec3(n.xy,n.z-n.x*slope));
     species=swim.z;
     if(galleryView==1&&depthOnly==0)overhead=floorBias;
   }
@@ -172,6 +188,10 @@ export const material=header+`
 in vec3 P,N,C,L;
 flat in int kind;
 flat in float species,overhead;
+flat in int school;
+in vec2 paintUV;
+uniform highp sampler2DArray schoolPaint;
+uniform vec3 schoolFins[6];
 uniform sampler2D rock,sand,skin,flux;
 uniform sampler2DShadow shade;
 uniform vec4 eddy[20];
@@ -399,13 +419,21 @@ void main(){
     vec3 bright=mix(vec3(1.,.32,.014),vec3(.032,.86,1.),smoothstep(2.,3.,species));
     base=mix(silver,gold,smoothstep(0.,1.,species));
     if(C.z<.5)base=vec3(1.,.56,.04);
+    float eyeScale=1.;
+    if(school>0){
+      vec4 paint=texture(schoolPaint,vec3(paintUV,float(school-1)));
+      vec3 pigment=pow(paint.rgb,vec3(2.2));
+      base=mix(base,pigment,paint.a*.94);
+      bright=mix(bright,pigment,paint.a*.98);
+      eyeScale=schoolFins[school-1].z;
+    }
     base=mix(base,base*vec3(.095,.17,.32),curious);
     float band=abs(L.y-.039+.096*L.z*L.z);
     float aa=clamp(fwidth(band),.002,.06);
     float stripe=(1.-smoothstep(max(0.,.013-aa),.027+aa,band))*.027/(.027+aa);
     emission=curious*bright*(.045+1.36*smoothstep(.23,.84,C.y)+.92*(1.-C.z)+.51*stripe);
     if(abs(L.z+.07)<.039)emission*=.15;
-    if(length((L.zy-vec2(-.339,.021))*vec2(.91,1.))<.039){base=vec3(.006);emission*=.06;}
+    if(length((L.zy-vec2(-.339,.021))*vec2(.91,1.))<.039*eyeScale){base=vec3(.006);emission*=.06;}
     spec=.27;gloss=29.;
   }
   vec2 st=solar(P).xy*2.36;

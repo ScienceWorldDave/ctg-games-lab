@@ -4,10 +4,10 @@ body,html{margin:0;width:100%;height:100%;background:#000;overflow:hidden}
 body{display:grid;place-items:center;color:#f0f6f6;font-family:"Segoe UI Variable", "Segoe UI",Arial,sans-serif}
 main{width:min(100vw,177.77778vh);container-type:inline-size}
 .touch,.projection{display:none}
-.projector main{width:100vw}
-.projector .projection,.preview .projection{display:block;width:100%;position:relative;height:100vh;cursor:none;background:black;overflow:hidden}
-.preview main{width:min(100vw,84.21052vh)}
-.preview .projection{height:62.5cqw}
+.projector main{width:min(100vw,177.777778vh)}
+.projector .projection,.preview .projection{display:block;width:100%;position:relative;height:56.25cqw;cursor:none;background:black;overflow:hidden}
+.preview main{width:min(100vw,88.888889vh)}
+
 .editor .touch,.preview .touch{display:grid;width:100%;height:56.25cqw;grid-template-columns:40fr 60fr;grid-template-rows:minmax(0,1fr) 6.45cqw;padding:1.45cqw var(--pad) 0;gap:1.4cqw var(--pad);background:var(--bg);font-size:1.24cqw}
 .edit,.skin{display:flex;flex-direction:column;min-height:0;min-width:0;gap:1.18cqw}
 .skin{border-left:1px solid var(--line);padding-left:var(--pad)}

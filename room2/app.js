@@ -1,5 +1,5 @@
-import {advanceTank} from './tank.js';
-import {chart,W,H,member,population as countFor,extent} from './dist/school-design.js';
+import {advanceTank,departure} from './tank.js';
+import {ribbonGLSL,chart,W,H,member,population as countFor,extent} from './dist/school-design.js';
 import {pilchard,randomStream} from './dist/pelagia-mesh.js';
 const bridge=window.kiosk,role=new URLSearchParams(location.search).get('role')||'editor';
 const editor=role!=='projector',projector=role!=='editor',tau=2*Math.PI;
@@ -127,6 +127,8 @@ layout(location=4) in vec3 anchor;
 layout(location=5) in float part;
 layout(location=6) in vec4 instance;
 layout(location=7) in vec4 swim;
+layout(location=8) in vec2 curvature;
+${ribbonGLSL}
 uniform vec3 shape;uniform vec2 finShape;
 uniform vec3 view;uniform int still;
 out vec3 L,C,N,P;
@@ -146,14 +148,13 @@ void main(){
    p=anchor+(p-anchor)*finShape.y;
  }
  p*=shape;n=normalize(n/shape);
- float theta=swim.w,span=pos.z+.48,arg=theta-span*5.6;
- float amplitude=.013+.163*span*span;
- if(still==0){p.x+=amplitude*sin(arg);
- p.z-=.031*span*span*sin(arg)*sin(arg)*shape.z;
- if(tint.z<.1&&abs(pos.x)>.03)p.z+=abs(pos.x)*.35*cos(2.*theta)*shape.z;}
- float slope=still==1?0.:(.326*span*sin(arg)-5.6*amplitude*cos(arg))/shape.z;
+ float theta=swim.w;
+ if(still==0){
+   swimSpine(p,n,pos,shape.z,theta,curvature*instance.w);
+   if(tint.z<.1&&abs(pos.x)>.03)p.z+=abs(pos.x)*.35*cos(2.*theta)*shape.z;
+ }
  mat3 m=still==1?orientation(swim.x,0.,0.):orientation(swim.x+.041*sin(theta),swim.y,.17*sin(theta)+.092*sin(theta*2.)+swim.z);
- P=instance.xyz+instance.w*(m*p);N=m*normalize(vec3(n.xy,n.z-n.x*slope));
+ P=instance.xyz+instance.w*(m*p);N=m*n;
  float d=view.x-P.z,near=.15,far=60.;
  if(view.y<0.)gl_Position=vec4(P.x*(-view.y)/view.z,P.y*(-view.y),-P.z/10.,1.);
  else gl_Position=vec4(P.x*view.y/view.z,P.y*view.y,(far+near)*d/(far-near)-2.*far*near/(far-near),d);
@@ -265,6 +266,9 @@ function createRenderer(canvas,error,isPaint=false){
  for(const [loc,size,off] of [[0,3,0],[1,3,3],[2,3,6],[3,2,9],[4,3,11],[5,1,14]]){gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,60,off*4);}
  const instances=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,instances);gl.bufferData(gl.ARRAY_BUFFER,164*8*4,gl.DYNAMIC_DRAW);
  for(const [loc,off] of [[6,0],[7,16]]){gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,4,gl.FLOAT,false,32,off);gl.vertexAttribDivisor(loc,1);}
+ const bends=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,bends);
+ gl.bufferData(gl.ARRAY_BUFFER,164*8,gl.DYNAMIC_DRAW);
+ gl.enableVertexAttribArray(8);gl.vertexAttribPointer(8,2,gl.FLOAT,false,8,0);gl.vertexAttribDivisor(8,1);
  const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
  // A live caustic light map using Pelagia's actual wave deformation and additive flux.
  const lp=gl.createProgram();gl.attachShader(lp,compile(gl.VERTEX_SHADER,fluxVS));gl.attachShader(lp,compile(gl.FRAGMENT_SHADER,fluxFS));gl.linkProgram(lp);if(!gl.getProgramParameter(lp,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(lp));
@@ -287,7 +291,8 @@ function createRenderer(canvas,error,isPaint=false){
  gl.uniform1i(u.paintMap,0);gl.uniform1i(u.flux,1);
  let lastVersion=-1,lastFrameKey='';
  return (data,count,cam,fov,time=0)=>{
-  const r=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,1.6),w=Math.max(1,Math.round(r.width*dpr)),h=Math.max(1,Math.round(r.height*dpr));
+  const wall=canvas.id==='pf-school'&&role==='projector';
+  const r=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,1.6),w=wall?1920:Math.max(1,Math.round(r.width*dpr)),h=wall?1080:Math.max(1,Math.round(r.height*dpr));
   const frameKey=[w,h,state.width,state.height,state.length,state.tail,state.fins,state.eye,state.species,textureVersion,data[4]].join(',');
   if(isPaint&&frameKey===lastFrameKey)return;lastFrameKey=frameKey;
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
@@ -296,6 +301,9 @@ function createRenderer(canvas,error,isPaint=false){
   if(lastVersion!==textureVersion){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,paint);gl.generateMipmap(gl.TEXTURE_2D);lastVersion=textureVersion;}
   gl.uniform3f(u.shape,state.width,state.height,state.length);gl.uniform2f(u.finShape,state.tail,state.fins);gl.uniform3f(u.view,cam,fov,w/h);gl.uniform1f(u.species,state.species);gl.uniform1f(u.eyeSize,state.eye);gl.uniform1f(u.cameraZ,cam);gl.uniform1f(u.t,lightT);gl.uniform1f(u.waterScale,isPaint?0.:fov<0?0.:.55);gl.uniform1i(u.still,isPaint?1:0);
   gl.bindBuffer(gl.ARRAY_BUFFER,instances);gl.bufferSubData(gl.ARRAY_BUFFER,0,data.subarray(0,count*8));
+  if(canvas.id==='pf-school'){
+   gl.bindBuffer(gl.ARRAY_BUFFER,bends);gl.bufferSubData(gl.ARRAY_BUFFER,0,curves.subarray(0,count*2));
+  }
   gl.drawArraysInstanced(gl.TRIANGLES,0,geometry.length/15,count);
  };
  }catch(e){fail(e);return null;}
@@ -312,7 +320,7 @@ const one=$('pf-fish');
 one.onpointerdown=e=>{e.preventDefault();one.setPointerCapture(e.pointerId);drag=true;lastX=e.clientX;};
 one.onpointermove=e=>{if(!drag)return;yaw+=(e.clientX-lastX)*.012;lastX=e.clientX;manualUntil=performance.now()+4500;};
 one.onpointerup=one.onpointercancel=()=>{drag=false;manualUntil=performance.now()+4500;};
-const data=new Float32Array(164*8),solo=new Float32Array(8),paintPose=new Float32Array([0,0,0,1,Math.PI/2,0,0,0]),next=new Float32Array(164*3);
+const curves=new Float32Array(164*2),data=new Float32Array(164*8),solo=new Float32Array(8),paintPose=new Float32Array([0,0,0,1,Math.PI/2,0,0,0]),next=new Float32Array(164*3);
 let prev=performance.now(),time=0;
 let idle=120,lastAction=performance.now(),dirty=false,release=null,departures=null;
 let initialized=false,busy=false,pulse=-Infinity,lastEdit=-Infinity,lastSent='',sentVersion=-1;
@@ -377,25 +385,23 @@ for(const canvas of root.querySelectorAll('canvas'))canvas.addEventListener('web
 // Sort from left to right at the cue. Each member has the same crossing
 // time and vertical lane on both machines, separated by the wall transit.
 function swimLeft(t,n,plan){
- const aspect=$('pf-school').clientWidth/$('pf-school').clientHeight;
- if(!departures)departures=fish.slice(0,n).map(f=>({...f})).sort((a,b)=>a.x/(10.5-a.z)-b.x/(10.5-b.z));
+ if(!departures){
+  const len=projectedSize()*state.length*(.742+.292*state.tail);
+  departures=fish.slice(0,n).map(f=>({...f})).sort((a,b)=>a.x/(10.5-a.z)-b.x/(10.5-b.z));
+  departures.forEach((f,i)=>{
+   f.member=member(i,n,plan);
+   f.route=departure(f,f.member,plan,len);
+  });
+ }
  for(let i=0;i<n;i++){
-  const f=departures[i],m=member(i,n,plan),k=i*8,half=(10.5-f.z)/2.15;
-  const edge=-aspect*half,delay=.58*i/(n-1),u=Math.max(0,t-delay);
-  const duration=m.leave-delay,q=Math.min(1,u/duration),turn=smooth(0,.96,u);
-  const delta=-Math.PI/2-f.yaw,bank=Math.sin(turn*Math.PI);
-  // Ease into the turn, accelerating to the exit. The final tangent
-  // continues beyond the visible edge until even the longest tail clears.
-  const span=Math.max(0,f.x-edge),speed=Math.min(2.7*span/duration,2*aspect*half*plan.speed/6.096);
-  const x=mix(f.x,edge,q*q*(3-2*q))+speed*duration*q*q*(1-q);
-  data[k]=x+f.vx*u*(1-q)**4-Math.max(0,t-m.leave)*Math.max(speed,2.2);
-  data[k+1]=mix(f.y,(2*m.level-1)*half,smooth(0,.83,q))+.095*Math.sin(2*u+f.phase)*turn;
-  data[k+2]=f.z;
-  data[k+3]=projectedSize()*mix(f.scale,m.scale,turn);
-  data[k+4]=f.yaw+Math.atan2(Math.sin(delta),Math.cos(delta))*turn;
-  data[k+5]=mix(f.pitch,0,turn)+.09*bank;
-  data[k+6]=f.bank*(1-turn)+bank*.29;
-  data[k+7]=f.phase+t*(7.8+m.scale*2.2);
+  const f=departures[i],p=f.route(t),k=i*8,blend=smooth(0,1.1,t);
+  const follow=1-Math.exp(-Math.max(0,t-(f.lastT||0))*7);
+  f.lastT=t;f.curve=mix(f.curve,p.curve,follow);
+  curves[2*i]=f.curve;curves[2*i+1]=f.rise*(1-blend);
+  data[k]=p.x;data[k+1]=p.y;data[k+2]=p.z;
+  data[k+3]=projectedSize()*mix(f.scale,f.member.scale,blend);
+  data[k+4]=p.yaw;data[k+5]=p.pitch;data[k+6]=mix(f.bank,clamp(f.curve*.18,-.26,.26),blend);
+  data[k+7]=f.phase+t*(7.8+f.member.scale*2.2);
  }
 }
 
@@ -405,10 +411,11 @@ function step(now){
  const count=population();
  if(renderSchool){
  const displaySize=projectedSize();
- const aspect=$('pf-school').clientWidth/Math.max(1,$('pf-school').clientHeight);
+ const aspect=16/9;
  advanceTank(fish,count,state,displaySize,aspect,time,dt,next);
  for(let i=0;i<count;i++){
   const f=fish[i];
+  curves[i*2]=f.curve;curves[i*2+1]=f.rise;
   const k=i*8;data[k]=f.x;data[k+1]=f.y;data[k+2]=f.z;data[k+3]=displaySize*f.scale;data[k+4]=f.yaw;data[k+5]=f.pitch;data[k+6]=f.bank;data[k+7]=f.phase;
  }
  const elapsed=release?(Date.now()-release.start)/1000:-1;

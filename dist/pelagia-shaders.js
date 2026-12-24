@@ -1,3 +1,4 @@
+import {ribbonGLSL} from './school-design.js';
 // All five cameras share world-space light coordinates, the sun's depth
 // map, the refracted light field and the same swimming poses.
 const header=`#version 300 es
@@ -84,7 +85,7 @@ void main(){
   color=vec4(sea,1.);
 }`;
 
-export const creatures=header+`
+export const creatures=header+ribbonGLSL+`
 layout(location=0) in vec3 pos;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 tint;
@@ -163,13 +164,18 @@ void main(){
       }else if(hinge.w>1.5)v=hinge.xyz+(v-hinge.xyz)*fins.y;
       v*=scale;n=normalize(n/scale);
     }
+    if(school>0&&scale.z>1.){
+      swimSpine(v,n,pos,scale.z,theta,vec2(0.));
+    }else{
     v.x+=amplitude*sin(arg);
     v.z-=.031*span*span*sq(sin(arg))*scale.z;
     if(tint.z<.1&&abs(pos.x)>.03)v.z+=abs(pos.x)*.35*cos(2.*theta)*scale.z;
     float slope=(.326*span*sin(arg)-5.6*amplitude*cos(arg))/scale.z;
+    n=normalize(vec3(n.xy,n.z-n.x*slope));
+    }
     mat3 m=orientation(swim.x+.041*sin(theta),swim.y,.17*sin(theta)+.092*sin(theta*2.));
     P=instance.xyz+instance.w*(m*v);
-    N=m*normalize(vec3(n.xy,n.z-n.x*slope));
+    N=m*n;
     species=swim.z;
     if(galleryView==1&&depthOnly==0)overhead=floorBias;
   }

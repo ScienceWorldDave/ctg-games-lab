@@ -1,4 +1,4 @@
-import {cpSync,readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
+import {readdirSync,cpSync,readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 rmSync('_site',{recursive:true,force:true});
@@ -21,3 +21,13 @@ inject('_site/room2/index.html','Checking Room 3','Starting preview');
 inject('_site/room2/app.js',"new URLSearchParams(location.search).get('role')||'editor'","'preview'");
 const app='_site/room2/app.js';
 writeFileSync(app,readFileSync(app,'utf8').replaceAll("'./dist/","'../"));
+
+// Keep returning visitors on one revision across HTML, styles and module imports.
+const revision=process.env.GITHUB_SHA||'local';
+for(const file of readdirSync('_site',{recursive:true})){
+ if(!/\.(html|js)$/.test(file))continue;
+ const path='_site/'+file;
+ const code=readFileSync(path,'utf8');
+ writeFileSync(path,code.replace(/(["'])(\.{1,2}\/[^"'\s?]+\.(?:css|js))\1/g,
+  (_,quote,url)=>quote+url+'?v='+revision+quote));
+}

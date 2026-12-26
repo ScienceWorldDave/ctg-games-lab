@@ -1,3 +1,5 @@
+import {crab,crabShelters,previewCrab} from './pelagia-crabs.js';
+import {whaleShark,whalePass,previewWhale} from './pelagia-whale.js';
 import {rayLift} from './pelagia-navigation.js';
 import {cofferRig} from './pelagia-coffer.js';
 // Interactive CPU path for the operator/simulator only. The static habitat
@@ -61,10 +63,23 @@ export function reefPreview(canvas,room,controls){
   const atlas=new Uint32Array(W*H),depth=new Float32Array(W*H);
   const {vertices:verts,indices}=manta(true),world=new Float32Array(verts.length/10*4);
   const screen=new Float32Array(world.length);
+  const shark=whaleShark(true),crawler=crab(true);
+  const rockDepth=[];
   const source=new Image(),school=schools(room);
   source.onload=()=>{
     const plate=document.createElement('canvas');plate.width=W;plate.height=H;
     const g=plate.getContext('2d');g.drawImage(source,0,0,W,H);
+    // Recover only the depth of the hiding places on the baked reef.
+    // Cache occupied spans once, without another full-size depth atlas.
+    depth.fill(0);
+    for(const mesh of environment(crabShelters(room)))
+      for(const view of views)animal(view,mesh);
+    for(let i=0;i<depth.length;){
+      if(!depth[i]){i++;continue;}
+      const start=i;
+      while(depth[i])i++;
+      rockDepth.push([start,depth.slice(start,i)]);
+    }
     backdrop=new Uint32Array(g.getImageData(0,0,W,H).data.buffer);
   };
   source.src=new URL('maps/pelagia-reef.webp',import.meta.url);
@@ -93,8 +108,8 @@ export function reefPreview(canvas,room,controls){
   // The gallery plate is tied to its five cameras. World view instead
   // rasterizes lower-detail geometry and caches it until the camera moves.
   let habitat,plate,plateDepth;
-  function environment(){
-    return [seabed(room.center,true),scallop(room.center,true),...reefs(room.center,true)].map(({vertices,indices})=>{
+  function environment(meshes){
+    return meshes.map(({vertices,indices})=>{
       const points=new Float32Array(vertices.length/10*4);
       for(let i=0,j=0;i<vertices.length;i+=10,j+=4){
         points[j]=vertices[i];points[j+1]=vertices[i+1];points[j+2]=vertices[i+2];
@@ -167,7 +182,18 @@ export function reefPreview(canvas,room,controls){
         depth[idx]=f;
         if(mesh){
           const col=projected[a+3],fog=min(1,12*f);
-          if(mesh.opaque===undefined){
+          if(mesh.paint){
+            const {uv,paint,fade}=mesh;
+            const u=A*uv[a]+B*uv[b]+C*uv[c],v=A*uv[a+1]+B*uv[b+1]+C*uv[c+1];
+            const mark=u<0?0:paint.bytes[(u|0)+(v|0)*paint.width]/255;
+            const d=projected[b+3],e=projected[c+3],prev=atlas[idx];
+            const weight=fade*min(1,8.7*f+.18);
+            const dark=weight*(1-mark),pale=weight*mark;
+            atlas[idx]=rgb(
+              (1-weight)*(prev&255)+dark*(A*(col&255)+B*(d&255)+C*(e&255))+183*pale,
+              (1-weight)*((prev>>8)&255)+dark*(A*((col>>8)&255)+B*((d>>8)&255)+C*((e>>8)&255))+220*pale,
+              (1-weight)*((prev>>16)&255)+dark*(A*(col>>16)+B*(d>>16)+C*(e>>16))+213*pale);
+          }else if(mesh.opaque===undefined){
             atlas[idx]=rgb(4+fog*((col&255)-4),62+fog*(((col>>>8)&255)-62),86+fog*((col>>>16)-86));
           }else{
             // Smooth shading for the fine folds and fins. Keep the habitat
@@ -251,6 +277,17 @@ export function reefPreview(canvas,room,controls){
       atlas[k]=rgb((v&255)+84*g,((v>>8)&255)+112*g,((v>>16)&255)+134*g);
     }
   }
+  function wildlife(game,panels){
+    const pass=whalePass(room.center,game.time);
+    if(pass){
+      const body=previewWhale(shark,pass);
+      for(const view of panels)if(view.s?.panel!==4)animal(view,body);
+    }
+    for(const c of game.tide.crabs||[]){
+      const body=previewCrab(crawler,c);
+      for(const view of panels)if(!view.s||view.s.panel===c.panel)animal(view,body);
+    }
+  }
   return function draw(game,players){
     const camera=controls.camera(),{w,h,vp}=camera;
     if(camera.world){
@@ -258,7 +295,7 @@ export function reefPreview(canvas,room,controls){
       const id='world/'+[w,h,...vp].join('/');
       if(key!==id){
         key=id;
-        habitat??=environment();
+        habitat??=environment([seabed(room.center,true),scallop(room.center,true),...reefs(room.center,true),...crabShelters(room,true)]);
         if(image?.width!==w||image?.height!==h||!plate||plate.length!==w*h){
           image=ctx.createImageData(w,h);pixels=new Uint32Array(image.data.buffer);
           plate=new Uint32Array(w*h);plateDepth=new Float32Array(w*h);
@@ -268,6 +305,7 @@ export function reefPreview(canvas,room,controls){
         for(const mesh of habitat)animal(view,mesh);
         plate.set(atlas.subarray(0,w*h));plateDepth.set(depth.subarray(0,w*h));
       }else{atlas.set(plate);depth.set(plateDepth);}
+      wildlife(game,[view]);
       animal(view,treasureMesh(game));
       for(const ray of game.tide.rays){pose(ray);animal(view);}
       fish(view,school(game));
@@ -283,6 +321,8 @@ export function reefPreview(canvas,room,controls){
       image=ctx.createImageData(w,h);pixels=new Uint32Array(image.data.buffer);
     }
     atlas.set(backdrop);depth.fill(0);pearl(game.tide,game.time);
+    for(const [start,span] of rockDepth)depth.set(span,start);
+    wildlife(game,map.panels);
     const prop=treasureMesh(game);
     for(const view of map.panels)animal(view,prop);
     for(const a of game.tide.rays){pose(a);for(const view of map.panels)animal(view);}

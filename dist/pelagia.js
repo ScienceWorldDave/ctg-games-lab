@@ -1,4 +1,5 @@
 // The operator receives the shallow shoals' poses from the projection.
+import {createCrabs} from './pelagia-crabs.js';
 import {treasure} from './pelagia-treasure.js';
 import {shallows} from './pelagia-school.js';
 import {mantaNavigation} from './pelagia-navigation.js';
@@ -10,6 +11,7 @@ const blend=(a,b,s)=>a.map((x,i)=>x+(b[i]-x)*s);
 export function pelagia(room,cue=()=>{}){
   const [cx,cz]=room.center;
   const tide={currents:[],runs:[],rays:[],pass:null,status:'Open water'};
+  const crabs=createCrabs(room);
   const encounter=treasure(room,tide,cue);
   const navigation=mantaNavigation(room,tide);
   const advance=shallows(room,tide,navigation),alarms=new Map();
@@ -109,6 +111,7 @@ export function pelagia(room,cue=()=>{}){
     let phase=profile?.now();
     tide.rays=navigation.poses(now,tide.rays);
     profile?.end('manta',phase);phase=profile?.now();
+    tide.crabs=crabs(dt,now,tide.currents);
     encounter(now);
     profile?.end('treasure',phase);phase=profile?.now();
     advance(dt,now,profile,ms);

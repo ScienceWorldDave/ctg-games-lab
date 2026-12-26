@@ -108,8 +108,12 @@ export function shallows(room,tide,navigation){
       p.x=cx+r*p.s;p.z=cz-r*p.c;
       const dr=.60*cos(3*a+p.lane)*p.rate;
       p.vx=dr*p.s+r*p.c*p.rate;p.vz=-dr*p.c+r*p.s*p.rate;
-      p.y=p.height+.10*sin(2*a+.42*p.lane);
-      p.vy=.20*cos(2*a+.42*p.lane)*p.rate;
+      // One brief descent per school per circuit, seven seconds apart.
+      // Use the derivative of the same envelope to pitch into the dive.
+      const q=t*abs(p.rate)+p.divePhase,dip=.5+.5*cos(q);
+      const drop=(p.height-1.45)*dip**11;
+      p.y=p.height-drop*dip+.10*sin(2*a+.42*p.lane);
+      p.vy=6*drop*sin(q)*abs(p.rate)+.20*cos(2*a+.42*p.lane)*p.rate;
       p.longScale=1+.07*sin(t*.24+p.j);p.longRate=.0168*cos(t*.24+p.j);
       p.sideScale=1+.07*cos(t*.18+p.j);p.sideRate=-.0126*sin(t*.18+p.j);
       p.highScale=1+.045*sin(t*.31+p.j);p.highRate=.01395*cos(t*.31+p.j);

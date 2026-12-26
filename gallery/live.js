@@ -472,8 +472,16 @@ export function previewClock(){
       for(const key of ['yaw','pitch','bank','phase','lift'])result[key]=mix(r[key],q[key]);
       return result;
     });
+    // Match by refuge, since hidden crabs drop out of the pose list.
+    const crabs=(x.crabs||[]).map(c=>{
+      const q=y.crabs?.find(r=>r.panel===c.panel);
+      if(!q)return c;
+      const result={...c,p:c.p.map((v,j)=>mix(v,q.p[j]))};
+      for(const key of ['yaw','phase','stride','idle'])result[key]=mix(c[key],q[key]);
+      return result;
+    });
     const age=x.treasure.age<0||y.treasure.age<0?x.treasure.age:mix(x.treasure.age,y.treasure.age);
-    view.tide={...x,rays,treasure:{...x.treasure,age},pearl:mix(x.pearl,y.pearl),
+    view.tide={...x,rays,crabs,treasure:{...x.treasure,age},pearl:mix(x.pearl,y.pearl),
       fish:blend(x.fish,y.fish,t,fish,8,1),deep:blend(x.deep,y.deep,t,deep,6,1000)};
   }
   return {clear,push,display};

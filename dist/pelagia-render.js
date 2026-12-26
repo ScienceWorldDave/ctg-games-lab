@@ -1,3 +1,5 @@
+import {crab,crabShelters} from './pelagia-crabs.js';
+import {whaleShark,whalePass,whalePaint,whaleRadius} from './pelagia-whale.js';
 import {schoolMesh,extent} from './school-design.js';
 import {skinLibrary} from './school-skins.js';
 import {cofferRig} from './pelagia-coffer.js';
@@ -140,12 +142,13 @@ export function pelagiaProjection(gl,room,program,layout){
     return {vao,n:ids.length};
   }
   const ground=seabed(room.center),floor=upload(ground),shell=upload(scallop(room.center));
+  const swimmer=upload(whaleShark()),crawler=upload(crab());
   const ray=upload(manta()),wave=upload(field(),[2]);
   for(const cam of cameras){
     cam.reefs=[];
     cam.ground=perView(floor,ground,cam);
   }
-  const colonies=reefs(room.center).map(p=>{
+  const colonies=reefs(room.center).concat(crabShelters(room)).map(p=>{
     const mesh=upload(p);
     for(const cam of cameras)if(visible(p,cam.vp)){
       const part=perView(mesh,p,cam);
@@ -223,6 +226,13 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,filter);gl.texParameteri(T,gl.TEXTURE_MAG_FILTER,filter);
     gl.texParameteri(T,gl.TEXTURE_WRAP_S,wrap);gl.texParameteri(T,gl.TEXTURE_WRAP_T,wrap);
     return tex;
+  }
+  const whaleSkin=texture(gl.LINEAR);
+  {
+    const {width,height,bytes}=whalePaint();
+    gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texImage2D(T,0,gl.R8,width,height,0,gl.RED,gl.UNSIGNED_BYTE,bytes);
+    gl.generateMipmap(T);
   }
   let ready=0;
   const maps=['reefsand','reefrock','pelagicskin'].map((name,i)=>{
@@ -388,6 +398,7 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.disable(gl.BLEND);resolve(flux);bind(flux.rgb);
     gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     profile?.timer.end();
+    const whale=whalePass(room.center,frameTime);
     const {currents,pass}=game.tide;
     for(let i=0;i<currents.length;i++){
       const c=currents[i],k=i*4;
@@ -409,6 +420,7 @@ export function pelagiaProjection(gl,room,program,layout){
         gl.uniform1i(u.visitors,currents.length);gl.uniform4fv(u.eddy,eddies);
         if(pass)gl.uniform4f(u.dance,...pass.focus,game.tide.pearl,Math.min(1,(game.time-pass.time)*.63,(pass.time+pass.duration-game.time)*.46));
         else gl.uniform4f(u.dance,0,0,game.tide.pearl,0);
+        sample(u.whaleSkin,whaleSkin,6);
         sample(u.shade,sun.depth,4);sample(u.flux,flux.rgb,3);
         sample(u.sand,maps[0],0);sample(u.rock,maps[1],1);sample(u.skin,maps[2],2);
       }
@@ -416,6 +428,22 @@ export function pelagiaProjection(gl,room,program,layout){
         if(cam?.contains&&!cam.contains(...a.p,6*a.size))continue;
         gl.uniform4f(u.animal,...a.p,a.size);gl.uniform4f(u.pose,a.yaw,a.pitch,a.bank,a.phase);
         draw(ray);
+      }
+      // New wildlife never draws into the calibrated floor. World view
+      // and the shared shadow pass still see each complete animal.
+      if(cam?.frame.panel!==4){
+        if(whale&&(!cam?.contains||cam.contains(...whale.p,whaleRadius))){
+          gl.uniform4f(u.animal,...whale.p,whale.fade);
+          gl.uniform4f(u.pose,whale.yaw,whale.pitch,whale.bank,whale.phase);
+          gl.uniform4fv(u.spine,whale.spine);
+          draw(swimmer);
+        }
+        for(const c of game.tide.crabs||[]){
+          if(cam?.contains&&!cam.contains(...c.p,1.2*c.size))continue;
+          gl.uniform4f(u.animal,...c.p,c.size);
+          gl.uniform4f(u.pose,c.yaw,c.phase,c.stride,c.idle);
+          draw(crawler);
+        }
       }
       if(cam)segment(name,'gpuFish');
       const school=cam?.batch??full;

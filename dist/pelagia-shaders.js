@@ -1,3 +1,5 @@
+import {crabVertexGLSL,crabMaterialGLSL} from './pelagia-crabs.js';
+import {whaleVertexGLSL,whaleMaterialGLSL} from './pelagia-whale.js';
 import {ribbonGLSL} from './school-design.js';
 // All five cameras share world-space light coordinates, the sun's depth
 // map, the refracted light field and the same swimming poses.
@@ -103,6 +105,7 @@ out vec2 paintUV;
 uniform int depthOnly,galleryView;
 flat out float overhead;
 uniform vec4 animal,pose;
+uniform vec4 spine[33];
 uniform vec2 restingYaw;
 out vec3 P,N,C,L;
 flat out int kind;
@@ -137,6 +140,10 @@ void main(){
     vec3 bitangent=cross(normal,tangent);
     N=m*normalize(cross(flap(pos+tangent*.004)-deformed,flap(pos+bitangent*.004)-deformed));
     P=animal.xyz+animal.w*(m*deformed);
+  }else if(kind==24||kind==25){
+    ${crabVertexGLSL}
+  }else if(kind==26||kind==27){
+    ${whaleVertexGLSL}
   }else if((kind==17||kind==21||kind==23)&&dot(restingYaw,restingYaw)>.5){
     // The buried fish has fixed roll/pitch and zero swim power. Apply the
     // same fin flutter, gill motion and normal shear to its static pose.
@@ -198,7 +205,7 @@ flat in int school;
 in vec2 paintUV;
 uniform highp sampler2DArray schoolPaint;
 uniform vec3 schoolFins[6];
-uniform sampler2D rock,sand,skin,flux;
+uniform sampler2D rock,sand,skin,flux,whaleSkin;
 uniform sampler2DShadow shade;
 uniform vec4 eddy[20];
 uniform int visitors;
@@ -246,7 +253,7 @@ void main(){
   vec3 v=normalize((eye-P)*vec3(1.-overhead,1.,1.-overhead)),n=normalize(N),l=normalize(sun);
   vec3 dxN=dFdx(n),dyN=dFdy(n);
   float variance=clamp(.24*(dot(dxN,dxN)+dot(dyN,dyN)),0.,1.);
-  bool swimmer=(kind>=3&&kind<=7);
+  bool swimmer=(kind>=3&&kind<=7)||kind>=26;
   if(dot(n,v)<0.)n=-n;
   vec3 base=C,emission=vec3(0.);
   float gloss=18.,spec=.064,ao=1.;
@@ -339,6 +346,10 @@ void main(){
     spec=.116;gloss=35.;
   }else if(kind==5||kind==6){
     base=C*C;spec=kind==6?.34:.105;gloss=kind==6?48.:24.;
+  }else if(kind==24||kind==25){
+    ${crabMaterialGLSL}
+  }else if(kind==26||kind==27){
+    ${whaleMaterialGLSL}
   }else if(kind==12){
     // Water-darkened grain and worn seams in the curved timber.
     vec2 board=vec2(P.x+.36*P.z,P.y+.45*P.z);
@@ -457,6 +468,7 @@ void main(){
   if(kind>=12&&kind<=14)incident+=vec3(.59,.49,.35)*sat(dot(n,normalize(vec3(-.36,.71,.83))));
   if(kind==2)incident+=vec3(.73,.42,.19)*(.51+light*.46);
   if(kind==3)incident*=.76;
+  if(kind>=24)incident=min(incident*.71,vec3(1.62));
   float ndh=sat(dot(n,normalize(v+l)));
   float h=swimmer||kind==23?filteredHighlight(ndh,gloss,variance):pow(ndh,gloss);
   // Limit only the reflected component of concentrated caustic light.

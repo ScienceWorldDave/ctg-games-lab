@@ -3,10 +3,16 @@ import {circuit} from './pelagia-navigation.js';
 // Phase offsets in degrees, chosen against both edited manta paths over
 // one complete circuit. Lock the three lanes to that clock so the gaps
 // at the reef crossings don't drift shut after several minutes.
-const phases=[17,30,40,125,170,194,265,278,296];
+const phases=[89,30,45,154,170,194,301,278,296];
+// Space the lower passes around the room as well as around the clock.
+// Without this order most descents coincide with the same wall.
+const diveOrder=[0,5,1,3,2,7,6,8,4];
 export function reefLane(j){
   const lane=j%3;
-  return {j,lane,r:lane===1?10.55:lane===2?9.4:6.3,height:lane===2?2.64:.92,
+  // The outer lanes need a larger rise to clear the same physical height
+  // on a wall when viewed from the common eye at 1.54 m.
+  return {j,lane,r:lane===1?10.55:lane===2?9.4:6.3,height:[2.84,4.48,3.64][lane],
+    divePhase:diveOrder[j]*2*Math.PI/diveOrder.length,
     rate:(lane?1:-1)*2*Math.PI/circuit,phase:phases[j]*Math.PI/180};
 }
 

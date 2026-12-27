@@ -48,11 +48,22 @@ function flank(t,a,offset=0){
 // Chart v=0.32 is the midline of the back. The seam runs under the belly.
 // Fins use separate rectangles in the bottom third of the chart.
 const sideUV=(t,a)=>[.013+.083*t,.32+.30*a/PI];
+// Fin islands: UV rectangle, fore and aft stations, span in metres.
+// Use the rest surface's fore-aft coordinate instead of the cosine-spaced
+// mesh parameter. Pigment keeps its shape across the swept, tapered tips.
+const fins={
+  pectoral:[.012,.66,.35,.321,2.88,5.42,2.24],
+  pelvic:[.388,.66,.121,.144,6.8,8.09,.72],
+  dorsal:[.391,.827,.238,.155,4.82,7.09,1.26],
+  second:[.532,.66,.104,.144,8.46,9.73,.6],
+  top:[.665,.8,.313,.18,10.71,12.85,2.24],
+  bottom:[.665,.66,.225,.11,10.71,12.25,1.37]
+};
 export function whaleShark(reduced=false){
   const g=new Mesh(reduced);
   g.grid(92,136,26,(u,v)=>{
     const a=(2*u-1)*PI,t=11.6*v*v*(2-v);
-    return [...sideUV(t,a),smooth((-.30-cos(a)+.034*sin(4*t)+.12*bell(t*.81))/.22)];
+    return [...sideUV(t,a),smooth((-.25-cos(a)+.041*sin(3.6*t)+.029*sin(7*t+a)+.12*bell(t*.81))/.33)];
   },(u,v)=>flank(11.6*v*v*(2-v),(2*u-1)*PI),-1);
 
   // A recessed, elliptical terminal mouth with a raised lower lip.
@@ -84,9 +95,9 @@ export function whaleShark(reduced=false){
 
   // Hydrofoil cross sections. Leading and trailing edges meet on both
   // sides. The thickness drops rapidly near the trailing margin.
-  function foil(rows,point,rect,lower){
+  function foil(rows,point,[x,y,w,h,fore,aft],lower){
     for(const face of [-1,1]){
-      g.grid(20,32,26,(u,v)=>[rect[0]+rect[2]*u,rect[1]+rect[3]*v,lower(face,u,v)],(u,v)=>{
+      g.grid(20,32,26,(u,v,p)=>[x+w*clamp((p[2]+half-fore)/(aft-fore)),y+h*v,lower(face,u,v)],(u,v)=>{
         const [span,fore,aft,thick,drop]=section(rows,v);
         const chord=.5-.5*cos(PI*u);
         const r=thick*sin(PI*u)*(1.28-.74*chord);
@@ -100,28 +111,28 @@ export function whaleShark(reduced=false){
           [.5,3.71,4.79,.101,-.775],[.8,4.47,5.24,.059,-1.16],
           [.95,5.01,5.35,.026,-1.479],[1,5.262,5.262,0,-1.581]],
       (r,z,d,y,u)=>[s*(.81+1.9*r),y+d+.11*u*r,z],
-      [.012,.66,.35,.321],(face,u,v)=>face<0?.88-.32*v:.04);
+      fins.pectoral,(face,u,v)=>face<0?.88-.32*v:.04);
     foil([[0,6.85,7.95,.104,-.358],[.55,7.31,7.91,.082,-.559],
           [.88,7.72,8.04,.039,-.596],[1,8.02,8.02,0,-.62]],
-      (r,z,d,y)=>[s*(.291+.68*r),y+d,z],[.388,.66,.121,.144],f=>f<0?.88:.24);
+      (r,z,d,y)=>[s*(.291+.68*r),y+d,z],fins.pelvic,f=>f<0?.88:.24);
   }
   // First and second dorsals, anal fin and the two unequal caudal lobes.
   const upright=(rows,rect,s=1,white=0)=>foil(rows,(v,z,d,y)=>[d,s*y,z],rect,()=>white);
   upright([[0,4.87,7.04,.137,.56],[.24,5.18,6.76,.125,.915],
            [.54,5.62,6.695,.082,1.30],[.83,6.04,6.669,.053,1.65],
            [.95,6.33,6.58,.035,1.791],[1,6.478,6.478,0,1.818]],
-           [.391,.827,.238,.155]);
+           fins.dorsal);
   upright([[0,8.51,9.64,.087,.251],[.61,8.99,9.435,.049,.643],
-           [.92,9.23,9.432,.017,.821],[1,9.37,9.37,0,.849]],[.532,.66,.104,.144]);
+           [.92,9.23,9.432,.017,.821],[1,9.37,9.37,0,.849]],fins.second);
   upright([[0,8.76,9.68,.069,.195],[.71,9.19,9.487,.037,.54],
-           [1,9.5,9.5,0,.686]],[.532,.66,.104,.144],-1,.22);
+           [1,9.5,9.5,0,.686]],fins.second,-1,.22);
   upright([[0,10.76,11.68,.135,0],[.17,10.93,11.769,.14,.38],
            [.44,11.291,12.015,.108,1.029],[.76,12.027,12.482,.066,1.791],
            [.88,12.379,12.599,.046,2.007],[.92,12.477,12.704,.032,2.102],
-           [1,12.8,12.8,0,2.244]],[.665,.66,.313,.318]);
+           [1,12.8,12.8,0,2.244]],fins.top);
   upright([[0,10.76,11.68,.135,0],[.25,10.99,11.752,.12,.363],
            [.58,11.384,11.987,.077,.842],[.89,11.899,12.205,.042,1.25],
-           [1,12.187,12.187,0,1.365]],[.665,.66,.313,.223],-1);
+           [1,12.187,12.187,0,1.365]],fins.bottom,-1);
   return g.finish();
 }
 
@@ -130,40 +141,60 @@ export function whaleShark(reduced=false){
 export function whalePaint(){
   const width=1024,height=512,bytes=new Uint8Array(width*height);
   const rng=randomStream(72116),rand=(a,b)=>a+(b-a)*rng();
+  // A tilted, slightly lobed stain with a diffuse edge and denser core.
   function mark(u,v,rx,ry,value){
-    const x=u*width,y=v*height;
-    for(let j=max(0,floor(y-ry));j<=min(height-1,y+ry);j++)
-      for(let i=max(0,floor(x-rx));i<=min(width-1,x+rx);i++){
-        const d=((i+.5-x)/rx)**2+((j+.5-y)/ry)**2;
+    const x=u*width,y=v*height,tilt=rand(-.24,.24),bow=rand(-.18,.18);
+    const right=min(width-1,x+1.3*rx),bottom=min(height-1,y+ry);
+    for(let j=max(0,floor(y-ry));j<=bottom;j++){
+      const b=(j+.5-y)/ry,shift=tilt*b+bow*(b*b-.3);
+      for(let i=max(0,floor(x-1.3*rx));i<=right;i++){
+        const a=(i+.5-x)/rx+shift;
+        const d=a*a+b*b+.085*a*(a*a-3*b*b);
         const k=j*width+i;
-        if(d<1)bytes[k]=max(bytes[k],value*(1-smooth((d-.28)*1.42)));
+        if(d<1)bytes[k]=max(bytes[k],value*(1-smooth((d-.23)/.77)));
       }
+    }
   }
+  // Small, closely scattered head markings give way to larger flank spots.
+  // The faint transverse bands weave between uneven columns, narrow at
+  // the back and fade out at the belly and along the tail stock.
   for(let j=0;j<38;j++){
-    const t=j<13?.11+j*.16:2.19+(j-13)*.378;
-    const [,w]=section(hull,t),density=j<13?.157:.291;
-    const step=density/max(.32,w),bend=rand(.058,.161),phase=rand(-.7,.7);
-    const stripe=a=>bend*cos(2.9*a+phase)+.017*sin(7*a+j);
-    if(j>=14)for(let n=-104;n<=104;n++){
-      const a=n*.0185;
-      mark(...sideUV(t+stripe(a)-.194,a),rand(2.2,4.1),2.05,
-        (36+21*sin(3*a+j)+rand(6,26))*smooth((2-abs(a))*3));
+    const head=j<13,t=head?.11+j*.16:2.19+(j-13)*.378+rand(-.052,.052);
+    const [,w,h]=section(hull,t);
+    const step=(head?.16:.293)/max(.31,w),phase=rand(-1.5,1.5);
+    const bend=rand(.032,.116),ripple=rand(4,7);
+    const stripe=a=>.065*cos(2.45*a+.74*t)+bend*sin(2.7*a+phase)+.02*sin(ripple*a+.53*j);
+    if(j>=14){
+      const intensity=rand(45,90)*smooth((11.47-t)/1.74);
+      for(let n=-104;n<=104;n++){
+        const a=n*.0185;
+        const strength=.58+.28*sin(4*a+phase)+.17*cos(9*a+t);
+        const thickness=2.8+.91*sin(5*a+phase)+rand(-.53,.53);
+        mark(...sideUV(t+stripe(a)-.19,a),thickness,2.14,
+          intensity*strength*smooth((2-abs(a))*3.7));
+      }
     }
-    for(let a=-1.99+rand(0,step);a<2.03;a+=step*rand(.86,1.12)){
-      const r=rand(.77,1.32)*(j<13?3.28:5.58)*min(1,.52+w);
-      mark(...sideUV(t+stripe(a)+rand(-.068,.068),a+rand(-.21,.21)*step),
-        r,r*.607/max(.27,w)*rand(.83,1.12),rand(158,255));
+    for(let a=-2+rand(0,step);a<2;a+=step*rand(.79,1.19)){
+      const r=rand(.7,1.35)*(head?3.34:5.95)*min(1,.54+w);
+      const radius=max(.31,sqrt((w*cos(a))**2+(h*sin(a))**2));
+      mark(...sideUV(t+stripe(a)+rand(-.084,.084),a+rand(-.15,.15)*step),
+        r,r*.58/radius*rand(.83,1.14),rand(173,255));
     }
   }
-  for(let i=0;i<700;i++){
-    const r=rand(.68,2.1);
-    mark(...sideUV(rand(.03,10.94),rand(-2,2)),r,r*.76,rand(54,155));
+  for(let i=0;i<870;i++){
+    const r=rand(.72,2.22);
+    mark(...sideUV(rand(.03,10.94),rand(-2,2)),r,r*.76,rand(54,153));
   }
-  for(let j=0;j<14;j++)for(let i=0;i<61;i++){
-    const x=(i+rand(.12,.88))/61,y=(j+rand(.13,.87))/14;
-    if(x>.65&&rng()<.55)continue;
-    const r=rand(2.6,5.2);
-    mark(x,.647+y*.351,r*(x>.65?2.2:1.29),r*.81,rand(120,233));
+  // Finer spotting on the pectorals and sparse, subdued tail freckles.
+  for(const [name,[x,y,w,h,fore,aft,span]] of Object.entries(fins)){
+    const tail=name==='top'||name==='bottom',spacing=tail?.22:.154;
+    for(let v=0;v<span;v+=spacing)for(let u=0;u<aft-fore;u+=spacing){
+      if(rng()<(tail?.38:.08))continue;
+      const a=(u+rand(.14,.86)*spacing)/(aft-fore),b=(v+rand(.14,.86)*spacing)/span;
+      if(a>1||b>1)continue;
+      const r=rand(.023,.056)*(1-.31*b);
+      mark(x+w*a,y+h*b,r*width*w/(aft-fore),r*height*h/span,rand(125,228)*(tail?.67:1));
+    }
   }
   return {width,height,bytes};
 }
@@ -238,11 +269,13 @@ export const whaleMaterialGLSL=`
       float stars=texture(whaleSkin,C.xy).r;
       vec2 st=L.zy+vec2(-.27,.87)*L.x;
       float grain=texture(skin,st*.72).g;
-      float m=noise(4.7*st)+.36*noise(22.*st);
-      float white=smoothstep(.12,.91,C.z+.21*(m-.67));
-      vec3 slate=mix(vec3(.012,.026,.042),vec3(.067,.117,.145),.67*m+.23*grain);
-      vec3 spots=vec3(.83,.878,.78)*(.89+.23*m);
-      base=mix(mix(slate,spots,stars),vec3(.53,.607,.588),white)*(.87+.25*m+.18*grain);
+      // Clouding follows the undeformed body so it never slides over the spots.
+      float m=noise(3.6*L.zx+L.y*vec2(1.7,-4.3))+.36*noise(21.*L.zy+L.x*vec2(15.,-11.));
+      float white=smoothstep(.055,.965,C.z+.27*(m-.67));
+      vec3 slate=mix(vec3(.011,.022,.034),vec3(.084,.124,.145),.64*m+.21*grain);
+      vec3 spots=vec3(.855,.88,.774)*(.89+.22*m);
+      vec3 belly=mix(vec3(.37,.468,.491),vec3(.63,.694,.652),sat(.87*m));
+      base=mix(mix(slate,spots,stars),belly,white)*(.89+.21*m+.18*grain);
       n=bump(n,grain,.011*(1.-smoothstep(.019,.091,length(fwidth(L)))));
       spec=.096;gloss=41.;
     }else{
@@ -259,7 +292,17 @@ export function previewWhale(mesh,{p,yaw,pitch,bank,phase,fade,spine}){
   const points=mesh.points??=new Float32Array(v.length*.4);
   const screen=mesh.screen??=new Float32Array(points.length);
   const paint=mesh.paint??=whalePaint();
-  const uv=mesh.uv??=new Float32Array(points.length);
+  // Cache the fixed UVs and broad mottling once. The preview rasterizer
+  // uses the first two channels for the same mask as the GPU.
+  if(!mesh.uv){
+    const uv=mesh.uv=new Float32Array(points.length);
+    for(let i=0,j=0;i<v.length;i+=10,j+=4){
+      const x=v[i],y=v[i+1],z=v[i+2];
+      uv[j]=v[i+9]===26?v[i+6]*paint.width:-1;
+      uv[j+1]=v[i+7]*paint.height;
+      uv[j+2]=1+.105*sin(7*z+4*x+sin(11*y))+.073*sin(15*y-9*x+3*z);
+    }
+  }
   const a=cos(yaw),b=sin(yaw),c=cos(pitch),d=sin(pitch),e=cos(bank),f=sin(bank);
   for(let i=0,j=0;i<v.length;i+=10,j+=4){
     const x=v[i],z=v[i+2],t=clamp((z+half)/step,0,joints);
@@ -271,12 +314,10 @@ export function previewWhale(mesh,{p,yaw,pitch,bank,phase,fade,spine}){
     points[j]=p[0]+a*right-b*back;
     points[j+1]=p[1]+up*c-Z*d;
     points[j+2]=p[2]+b*right+a*back;
-    const sky=v[i+4]*e+v[i+3]*f,shade=.78+.27*sky;
-    const skin=v[i+9]===26;
-    uv[j]=skin?v[i+6]*paint.width:-1;uv[j+1]=v[i+7]*paint.height;
-    const w=v[i+8];
-    points[j+3]=skin?((19+156*w)*shade|0)|((53+151*w)*shade<<8)|((66+139*w)*shade<<16)
+    const sky=(v[i+4]*e+v[i+3]*f)*c-v[i+5]*d,shade=.78+.27*sky;
+    const w=v[i+8],tone=shade*(mesh.uv[j+2]*(1-w)+w);
+    points[j+3]=v[i+9]===26?((19+156*w)*tone|0)|((53+151*w)*tone<<8)|((66+139*w)*tone<<16)
       :(205*v[i+6]*shade|0)|(222*v[i+7]*shade<<8)|(228*v[i+8]*shade<<16);
   }
-  return {points,indices,screen,opaque:indices.length,paint,uv,fade};
+  return {points,indices,screen,opaque:indices.length,paint,uv:mesh.uv,fade};
 }

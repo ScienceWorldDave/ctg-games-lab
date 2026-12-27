@@ -1,3 +1,5 @@
+import {turtlePose} from './pelagia-turtle-route.js';
+import {seaTurtle} from './pelagia-turtle.js';
 import {crab,crabShelters} from './pelagia-crabs.js';
 import {whaleShark,whalePass,whalePaint,whaleRadius} from './pelagia-whale.js';
 import {schoolMesh,extent} from './school-design.js';
@@ -142,7 +144,7 @@ export function pelagiaProjection(gl,room,program,layout){
     return {vao,n:ids.length};
   }
   const ground=seabed(room.center),floor=upload(ground),shell=upload(scallop(room.center));
-  const swimmer=upload(whaleShark()),crawler=upload(crab());
+  const swimmer=upload(whaleShark()),crawler=upload(crab()),turtle=upload(seaTurtle());
   const ray=upload(manta()),wave=upload(field(),[2]);
   for(const cam of cameras){
     cam.reefs=[];
@@ -398,7 +400,7 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.disable(gl.BLEND);resolve(flux);bind(flux.rgb);
     gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     profile?.timer.end();
-    const whale=whalePass(room.center,frameTime);
+    const whale=whalePass(room.center,frameTime),green=turtlePose(room.center,frameTime);
     const {currents,pass}=game.tide;
     for(let i=0;i<currents.length;i++){
       const c=currents[i],k=i*4;
@@ -437,6 +439,11 @@ export function pelagiaProjection(gl,room,program,layout){
           gl.uniform4f(u.pose,whale.yaw,whale.pitch,whale.bank,whale.phase);
           gl.uniform4fv(u.spine,whale.spine);
           draw(swimmer);
+        }
+        if(!cam?.contains||cam.contains(...green.p,1.1)){
+          gl.uniform4f(u.animal,...green.p,1);
+          gl.uniform4f(u.pose,green.yaw,green.pitch,green.bank,green.phase);
+          draw(turtle);
         }
         for(const c of game.tide.crabs||[]){
           if(cam?.contains&&!cam.contains(...c.p,1.2*c.size))continue;

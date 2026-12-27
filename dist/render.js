@@ -240,6 +240,8 @@ export function createOrbit(canvas,room,fragment,layout=null){
       if(loaded.get(unit)!==key)return;
       ready.set(unit,key);
       gl.activeTexture(gl.TEXTURE0+unit);
+      // A different game can own this slot by the time an image decodes.
+      gl.bindTexture(gl.TEXTURE_2D,textures.get(unit));
       let source=img;
       const limit=gl.getParameter(gl.MAX_TEXTURE_SIZE);
       if(img.width>limit){
@@ -308,7 +310,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
     if(game.tide){
       ocean??=pelagiaProjection(gl,room,program,layout);
       ocean(game,players,settings,{eye,vp,w,h,flat,world},drawPeople,profile);
-      for(let unit=1;unit<=4;unit++){
+      for(const unit of [1,2,3,4,6]){
         gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,textures.get(unit));
       }
       gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -376,6 +378,8 @@ export function createOrbit(canvas,room,fragment,layout=null){
       write(TARGET_START+i*3+1,[pop?.at??-100,0,pop?.arc?1:0,pop?1:0]);
       write(TARGET_START+i*3+2,[a.angle,a.flight,a.beetle?1:0,a.gait]);
     }
+    // Late ocean map uploads also use unit zero.
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);
     gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,DATA_WIDTH,1,gl.RGBA,gl.FLOAT,data);
     gl.useProgram(surface);gl.uniformMatrix4fv(location.vp,false,vp);
     gl.uniform1i(location.data,0);gl.uniform1f(location.t,game.time);

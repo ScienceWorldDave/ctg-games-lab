@@ -1,3 +1,5 @@
+import {turtlePose} from './pelagia-turtle-route.js';
+import {seaTurtle,previewTurtle} from './pelagia-turtle.js';
 import {crab,crabShelters,previewCrab} from './pelagia-crabs.js';
 import {whaleShark,whalePass,previewWhale} from './pelagia-whale.js';
 import {rayLift} from './pelagia-navigation.js';
@@ -63,7 +65,7 @@ export function reefPreview(canvas,room,controls){
   const atlas=new Uint32Array(W*H),depth=new Float32Array(W*H);
   const {vertices:verts,indices}=manta(true),world=new Float32Array(verts.length/10*4);
   const screen=new Float32Array(world.length);
-  const shark=whaleShark(true),crawler=crab(true);
+  const shark=whaleShark(true),crawler=crab(true),turtle=seaTurtle(true);
   const rockDepth=[];
   const source=new Image(),school=schools(room);
   source.onload=()=>{
@@ -283,6 +285,8 @@ export function reefPreview(canvas,room,controls){
       const body=previewWhale(shark,pass);
       for(const view of panels)if(view.s?.panel!==4)animal(view,body);
     }
+    const green=previewTurtle(turtle,turtlePose(room.center,game.time));
+    for(const view of panels)if(view.s?.panel!==4)animal(view,green);
     for(const c of game.tide.crabs||[]){
       const body=previewCrab(crawler,c);
       for(const view of panels)if(!view.s||view.s.panel===c.panel)animal(view,body);

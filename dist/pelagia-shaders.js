@@ -1,3 +1,4 @@
+import {turtleVertexGLSL,turtleMaterialGLSL} from './pelagia-turtle.js';
 import {crabVertexGLSL,crabMaterialGLSL} from './pelagia-crabs.js';
 import {whaleVertexGLSL,whaleMaterialGLSL} from './pelagia-whale.js';
 import {ribbonGLSL} from './school-design.js';
@@ -144,6 +145,8 @@ void main(){
     ${crabVertexGLSL}
   }else if(kind==26||kind==27){
     ${whaleVertexGLSL}
+  }else if(kind>=28&&kind<=34){
+    ${turtleVertexGLSL}
   }else if((kind==17||kind==21||kind==23)&&dot(restingYaw,restingYaw)>.5){
     // The buried fish has fixed roll/pitch and zero swim power. Apply the
     // same fin flutter, gill motion and normal shear to its static pose.
@@ -350,6 +353,8 @@ void main(){
     ${crabMaterialGLSL}
   }else if(kind==26||kind==27){
     ${whaleMaterialGLSL}
+  }else if(kind>=28&&kind<=34){
+    ${turtleMaterialGLSL}
   }else if(kind==12){
     // Water-darkened grain and worn seams in the curved timber.
     vec2 board=vec2(P.x+.36*P.z,P.y+.45*P.z);

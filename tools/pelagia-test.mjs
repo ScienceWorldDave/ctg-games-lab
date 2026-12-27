@@ -51,13 +51,20 @@ for(let i=0;i<960;i++){
   const snapshot=JSON.parse(JSON.stringify({time:live.time,tide:live.tide}));
   assert.deepEqual(mirror(snapshot).data,data);
 
-  for(const r of live.tide.runs)assert(rayHit(r.p,r.dir,room).wall>=0);
+  if(i===60){
+    const pulses=live.tide.runs.filter(r=>r.jump);
+    assert.equal(pulses.length,crowd.length);
+    assert(pulses.some(r=>rayHit(r.p,r.dir,room).wall<0));
+  }
 }
 const step=pelagia(room),walker=createPlayer([4,5],0);
 advance(step,.45,[walker]);
 for(let i=0;i<40;i++){walker.point[1]-=.037;step.tick(1/60,[walker]);}
 assert.equal(step.tide.runs.length,1);
 assert.equal(step.tide.runs[0].dir[1],-1);
+assert(step.jump(walker));assert(step.duck(walker));assert(!step.duck(walker));
+assert.equal(step.tide.runs.filter(r=>r.jump).length,1);
+assert.equal(step.tide.runs.filter(r=>r.duck).length,1);
 for(const build of [manta,pilchard,()=>scallop(room.center)]){
   const {vertices,indices}=build();
   assert(vertices.every(Number.isFinite));

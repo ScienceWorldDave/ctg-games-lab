@@ -1,13 +1,26 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {parseGallery,rayHit} from '../dist/game.js';
+import {parseGallery,rayHit,inside,clamp} from '../dist/game.js';
 import {circuit,mantaNavigation} from '../dist/pelagia-navigation.js';
 import {manta} from '../dist/pelagia-mesh.js';
-import {turtlePose} from '../dist/pelagia-turtle-route.js';
+import {turtlePose,turtleRouteBounds} from '../dist/pelagia-turtle-route.js';
 
 const {sin,cos,tan,hypot,min,max,abs}=Math;
 const room=parseGallery(fs.readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
 const [cx,cz]=room.center,eye=1.54,radius=1.1;
+
+// Include the wall beyond the playable floor at the exit. A distance along
+// a viewing ray would overestimate clearance near the room corners.
+function exterior([x,,z],floor){
+  assert(!inside([x,z],{floor},0),'Turtle centre crossed the room boundary');
+  let distance=Infinity;
+  for(let i=0;i<floor.length;i++){
+    const [a,b]=floor[i],[u,v]=floor[(i+1)%floor.length],dx=u-a,dz=v-b;
+    const f=clamp(((x-a)*dx+(z-b)*dz)/(dx*dx+dz*dz));
+    distance=min(distance,hypot(x-a-f*dx,z-b-f*dz));
+  }
+  return distance;
+}
 
 // Enclose each manta triangle over all possible wing and tail phases,
 // including the tail lift as the animal pitches. Test the whole turtle
@@ -45,12 +58,16 @@ function clearance(p,ray){
 const tide={},nav=mantaNavigation(room,tide);
 const visits=[null,...[[0,0],[-4,-3],[4,-3],[-4,3],[4,3]].map(([x,z])=>nav.invite(1.7,[cx+x,cz+z],1))];
 const walls=new Set(),dt=1/30;
-let closest=Infinity,near=0,previous=turtlePose(room.center,0);
-for(let i=1;i<=circuit/dt;i++){
+const bounds=turtleRouteBounds();
+let closest=Infinity,roomGap=Infinity,near=0,broadside=0,previous=turtlePose(room.center,-dt);
+// Even with opposite surge offsets at the ends, sample a complete spline.
+for(let i=0;i<=Math.ceil((circuit+2*bounds.surge)/dt);i++){
   const t=i*dt,pose=turtlePose(room.center,t),{p,yaw,pitch,bank}=pose;
+  roomGap=min(roomGap,exterior(p,room.floor),exterior(p,room.shell));
   const delta=p.map((v,j)=>v-previous.p[j]),speed=hypot(...delta)/dt;
   const forward=cos(pitch)*(sin(yaw)*delta[0]-cos(yaw)*delta[2])+sin(pitch)*delta[1];
   assert(speed>.35&&speed<1&&forward>.999*speed*dt);
+  assert(pose.phase>previous.phase&&pose.phase-previous.phase<1.6*dt);
   for(const k of ['yaw','pitch','bank'])assert(abs(pose[k]-previous[k])<.4*dt);
   previous=pose;
   const dx=p[0]-cx,dz=p[2]-cz;
@@ -58,7 +75,10 @@ for(let i=1;i<=circuit/dt;i++){
   const scale=hypot(a-cx,b-cz)/hypot(dx,dz),h=eye+(p[1]-eye)*scale;
   assert(h>2.15&&h<room.height-.7);
   if(wall>=0)walls.add(wall);
-  if(t>=25&&t<=40&&wall===0&&scale>.9&&scale<1.1&&bank>.4)near+=dt;
+  assert(scale<1);
+  if(t>=32&&t<=34)assert(wall===0&&scale>.74&&scale<.8);
+  near=wall===0&&scale>.73&&scale<.8&&bank>.4&&abs(yaw+Math.PI/2)<.25?near+dt:0;
+  broadside=max(broadside,near);
   closest=min(closest,clearance(p,nav.pose(t,1)));
   for(const pass of visits){
     if(pass&&(t<pass.time||t>pass.time+pass.duration))continue;
@@ -67,6 +87,10 @@ for(let i=1;i<=circuit/dt;i++){
   }
 }
 assert.equal(walls.size,4);
-assert(near>6,'Give the front wall a sustained life-size broadside');
+// Every instant is at most half a timestep from a sample. Subtract that
+// travel and the full swept radius, independent of stroke phase or bank.
+const clearanceBound=roomGap-bounds.speed*dt/2-radius;
+assert(clearanceBound>.05,'The whole turtle must stay outside the room');
+assert(broadside>6,'Give the front wall a sustained close broadside');
 assert(closest>radius+.18,'Leave room for the stroke surge and between-sample travel');
-console.log('Sea turtle circuit, close pass and manta clearance',{near,closest});
+console.log('Sea turtle circuit, close pass and manta clearance',{broadside,closest,roomGap,clearanceBound});

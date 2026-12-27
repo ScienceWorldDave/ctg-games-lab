@@ -298,7 +298,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
   }
   function drawPeople(players,vp){
     let used=0;
-    for(let i=0;i<players.length;i++)if(!controls.inside||length(sub(players[i].point,room.center))>.58)used=appendAvatar(avatarData,used,players[i],i);
+    for(let i=0;i<players.length;i++)if(controls.world.active||!controls.inside||length(sub(players[i].point,room.center))>.58)used=appendAvatar(avatarData,used,players[i],i);
     gl.useProgram(avatar);gl.uniformMatrix4fv(avatarVP,false,vp);
     gl.bindVertexArray(people.vao);gl.bindBuffer(gl.ARRAY_BUFFER,people.buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER,0,avatarData,0,used);

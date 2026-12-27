@@ -1,7 +1,7 @@
 import {arrivals} from './school-migration.js';
 import {maxCount,slots} from './school-design.js';
 import {randomStream} from './pelagia-mesh.js';
-import {clamp} from './game.js';
+import {clamp,rayHit} from './game.js';
 import {reefLane,guideShoals} from './pelagia-avoidance.js';
 
 const {cos,sin,PI,atan2,hypot,abs,exp,min,max}=Math;
@@ -143,8 +143,37 @@ export function shallows(room,tide,navigation){
   }
   const migration=arrivals(room,tide,fish,leaders,rng,toFloor);
   for(const f of deep)f.seed=f.phase;
-  // The background is an analytic trajectory. Evaluate it once at the
-  // final display time even if a long callback took several visitor steps.
+  // Only displaced reef fish need steering. Bank off the wall, then aim
+  // for the original moving slot, including its velocity. Substep the
+  // stroke and turn even when several display frames were skipped.
+  function fleeDeep(f,dt,t,yaw,pitch){
+    const steps=max(1,Math.ceil(dt*40)),h=dt/steps;
+    for(let j=steps;j>0;j--){
+      const lag=j*h;
+      if(t-lag<f.flee){
+        const rise=clamp(f.ty+.59-f.wy,0,.55);
+        swim(f,h,f.escape,2.6+.55*f.temper,rise,7.5,8);
+      }else{
+        const dx=f.tx-f.tvx*lag-f.wx,dy=f.ty-f.tvy*lag-f.wy,dz=f.tz-f.tvz*lag-f.wz;
+        const k=min(1.95,2.32/(.001+hypot(dx,dy,dz)));
+        const vx=f.tvx+k*dx,vy=f.tvy+k*dy,vz=f.tvz+k*dz;
+        swim(f,h,atan2(vx,-vz),min(2.91,hypot(vx,vy,vz)),vy,5.25,7);
+      }
+    }
+    // Blend out just the final few centimetres of tracking lag. Apply
+    // the fraction of the remaining correction due in this frame.
+    if(t>f.flee&&hypot(f.tx-f.wx,f.ty-f.wy,f.tz-f.wz)<.08&&abs(angle(yaw-f.yaw))<.20)
+      f.rejoin??=t;
+    if(f.rejoin){
+      const u=(t-f.rejoin)*1.7;
+      const w=u>=1?1:1-(1-smooth(u))/(1-smooth(u-1.7*dt));
+      f.wx+=w*(f.tx-f.wx);f.wy+=w*(f.ty-f.wy);f.wz+=w*(f.tz-f.wz);
+      f.yaw+=w*angle(yaw-f.yaw);f.pitch+=w*(pitch-f.pitch);
+      if(w===1)f.flee=0;
+    }
+  }
+  // Evaluate the analytic background once per frame, even if a long
+  // callback took several visitor steps.
   function advanceDeep(dt,t){
     deepCourse(t);
     for(let i=0;i<deepCount;i++){
@@ -152,10 +181,16 @@ export function shallows(room,tide,navigation){
       homeDeep(f,t);
       const h2=f.tvx*f.tvx+f.tvz*f.tvz;
       const speed=Math.sqrt(h2+f.tvy*f.tvy);
-      f.phase=(f.phase+dt*(5.6+f.temper*3+speed*3.4))%tau;
-      deepPoses[k]=Math.round(f.tx*1000)||0;deepPoses[k+1]=Math.round(f.ty*1000)||0;deepPoses[k+2]=Math.round(f.tz*1000)||0;
-      deepPoses[k+3]=Math.round(atan2(f.tvx,-f.tvz)*1000)||0;
-      deepPoses[k+4]=Math.round(atan2(f.tvy,Math.sqrt(h2))*1000)||0;
+      const yaw=atan2(f.tvx,-f.tvz),pitch=atan2(f.tvy,Math.sqrt(h2));
+      if(f.flee)fleeDeep(f,dt,t,yaw,pitch);
+      else{
+        f.wx=f.tx;f.wy=f.ty;f.wz=f.tz;
+        f.yaw=yaw;f.pitch=pitch;f.speed=speed;f.tilt=0;
+      }
+      f.phase=(f.phase+dt*(5.6+f.temper*3+f.speed*3.4))%tau;
+      deepPoses[k]=Math.round(f.wx*1000)||0;deepPoses[k+1]=Math.round(f.wy*1000)||0;deepPoses[k+2]=Math.round(f.wz*1000)||0;
+      deepPoses[k+3]=Math.round((f.flee?angle(f.yaw):yaw)*1000)||0;
+      deepPoses[k+4]=Math.round(f.pitch*1000)||0;
       deepPoses[k+5]=Math.round(f.phase*1000)||0;
     }
   }
@@ -165,12 +200,50 @@ export function shallows(room,tide,navigation){
   function leave(f,t){
     f.guest=null;f.next=t+1.7+3.8*rng();
   }
-  function startle(f,x,z,t,jump){
+  function startle(f,x,z,t,jump,heading){
     leave(f,t);
     const away=atan2(f.x-x,z-f.z);
-    f.veer=0;f.escape=away+(rng()-.5)*1.07;
+    f.wall=heading!==undefined;
+    f.veer=0;f.escape=heading??away+(rng()-.5)*1.07;
     f.flee=t+(jump?1.46:.78)+.74*rng();
     f.next=f.flee+1.2+2.6*rng();
+  }
+  // Where does this fish appear from the shared projection eye? A low
+  // fish may still be on a wall if the ray crosses a panel before y=0.
+  // Treat each wall as a vertical strip, so even high schools react.
+  function fright(f,alarms,t,background){
+    const dx=f.wx-cx,dz=f.wz-cz;
+    const {wall,point:[a,b]}=rayHit(room.center,[dx,dz],room);
+    const floor=(1.54-f.wy)*hypot(a-cx,b-cz)>1.54*hypot(dx,dz);
+    if(floor?background:wall<0)return;
+    const u=floor?cx+1.54*dx/(1.54-f.wy):a,v=floor?cz+1.54*dz/(1.54-f.wy):b;
+    // Resolve simultaneous gestures once per swimmer, nearest first.
+    let nearest,distance=floor?2.5+.72*f.temper:2.10+.47*f.temper;
+    for(const p of alarms){
+      const d=hypot(u-p[0],v-p[1]);
+      if(d<distance){nearest=p;distance=d;}
+    }
+    if(!nearest)return;
+    const [x,z]=nearest;
+    if(floor){
+      startle(f,x,z,t,true);
+      return;
+    }
+    // Repeated jumps around the perimeter must not keep driving an
+    // already scattered school farther and farther out to sea.
+    if(background){
+      if(f.flee&&hypot(f.tx-f.wx,f.ty-f.wy,f.tz-f.wz)>.90)return;
+    }else if(f.wall&&t<f.flee+4){
+      const px=(f.leader.x+f.ox-cx)*reefScale,pz=(f.leader.z+f.oz-cz)*reefScale;
+      if(t<f.flee||hypot(dx-px,dz-pz)>2.3)return;
+    }
+    // Peel away to either side of the visitor. A small outward component
+    // keeps the turn out in open water instead of bringing fish closer.
+    const side=(b-z)*dx-(a-x)*dz>0?1:-1;
+    const heading=atan2(dx,-dz)+side*(1.21+.23*f.temper);
+    if(background){
+      f.escape=heading;f.flee=t+.93+.37*f.temper;f.rejoin=null;
+    }else startle(f,x,z,t,true,heading);
   }
   function choose(f,t){
     f.next=t+.24+.54*rng();
@@ -183,7 +256,7 @@ export function shallows(room,tide,navigation){
       if(cost<score){score=cost;best=c;}
     }
     if(!best)return;
-    f.guest=best;best.visiting++;
+    f.guest=best;f.wall=false;best.visiting++;
     best.invite=t+.13+.36*rng();
     f.until=t+4.6+5.2*rng();
     f.watch=t+1.55+2.5*rng();
@@ -268,7 +341,7 @@ export function shallows(room,tide,navigation){
         yaw=f.detour+.13*wave;
         speed=max(speed,.81);
       }
-      if(danger){
+      if(danger&&!(burst&&f.wall)){
         const dx=f.x-danger.p[0],dz=f.z-danger.p[1];
         const out=atan2(dx,-dz),offset=angle(yaw-out);
         // Commit to one escape heading past the hazard. Carry on past
@@ -284,7 +357,7 @@ export function shallows(room,tide,navigation){
         speed=max(speed,nearest<1.4?2.1:.84);
         rate=7;accel=6.5;
       }
-      const climb=clamp((depth+.055*wave-f.wy)*1.25,-.64,.64)*((burst||danger) ? .32 : 1);
+      const climb=burst&&f.wall ? clamp(2.13-f.wy,0,.56) : clamp((depth+.055*wave-f.wy)*1.25,-.64,.64)*((burst||danger) ? .32 : 1);
       const turn=swim(f,dt,yaw,min(burst?3.15:danger?2.8:1.85,Math.sqrt(speed*speed+climb*climb)),climb,rate,accel,room.center);
       toFloor(f);
       f.phase=(f.phase+dt*(3.25+1.97*f.temper+f.speed*5.4+min(3,abs(turn))))%tau;
@@ -292,11 +365,17 @@ export function shallows(room,tide,navigation){
   }
   function advance(dt,t,profile,ms){
     migration.update(ms,dt,t);
+    let alarms;
     for(const r of tide.runs){
       if(r.sent)continue;
       r.sent=true;
-      for(const f of fish)if(!f.stage&&!f.retiring&&hypot(f.x-r.p[0],f.z-r.p[1])<(r.jump?2.5:2.14)+f.temper*.72)
-        startle(f,...r.p,t,r.jump);
+      if(r.jump||r.duck)(alarms??=[]).push(r.p);
+      else for(const f of fish)if(!f.stage&&!f.retiring&&hypot(f.x-r.p[0],f.z-r.p[1])<2.14+f.temper*.72)
+        startle(f,...r.p,t,false);
+    }
+    if(alarms){
+      for(const f of fish)if(!f.stage&&!f.retiring)fright(f,alarms,t,false);
+      for(const f of deep)fright(f,alarms,t,true);
     }
     const n=max(1,Math.ceil(dt*40));
     for(let s=1;s<=n;s++)step(dt/n,t-dt+dt*s/n,profile);

@@ -135,6 +135,31 @@ try{
   assert.deepEqual(packets,[{address:'/ctg/test',args:[1]},{address:'/ctg/test',args:[0]}]);
   assert.equal((await post('events',{id:'wrong',game:'pelagia',events:['rush']})).status,409);
   const room=parseGallery(readFileSync(new URL('dist/CTGWalls.obj',root),'utf8'));
+  // Sender timestamps, two heights and a changing input order. Standing
+  // after a long crouch and landing after a jump are not new gestures.
+  for(const hz of [15,30,60,120]){
+    const actions=[],settings={smooth:0},t=tracker(room,{tide:{},charge:new Map(),
+      jump:p=>actions.push('jump '+p.trackingId),duck:p=>actions.push('duck '+p.trackingId)},settings);
+    let i=0;
+    const feed=(y=.82,h=.51)=>{
+      const players=[{id:1,x:4,z:3,w:y/4},{id:2,x:3,z:2,w:h/4}];
+      t.update({timeMs:i*1000/hz,players:i%2?players.reverse():players},++i*2);
+    };
+    const hold=(seconds,y,h)=>{for(let n=0;n<hz*seconds;n++)feed(y,h);};
+    hold(.5);feed(.5,.9);hold(.5);
+    assert.deepEqual(actions,[]);
+    for(let n=1;n<=hz;n++)feed(.82-.22*n/hz);
+    hold(1,.6);feed(0);hold(1,.6);hold(1);
+    assert.deepEqual(actions,['duck 1']);
+    hold(.25,.97,.40);hold(.12,.69,.40);hold(1);
+    assert.deepEqual(actions.sort(),['duck 1','duck 2','jump 1']);
+    settings.paused=true;hold(1,.56);settings.paused=false;hold(1);
+    assert.equal(actions.length,3);
+    hold(.3,.55);
+    assert.equal(actions.at(-1),'duck 1');assert.equal(actions.length,4);
+    hold(1,.92);hold(.3,.72);
+    assert.equal(actions.at(-1),'duck 1');assert.equal(actions.length,5);
+  }
   const game=pelagia(room,key=>link?.cue(key)),settings={smooth:350,operatorOverrides:{}};
   const input=tracker(room,game,settings);
   link=connectProjection(room,game,settings,input,9980,()=>{});
@@ -173,7 +198,7 @@ try{
   for(let i=0;i<75;i++)game.tick(.1,active);
   active[0].point=room.center;
   for(let i=0;i<8;i++)game.tick(.04,active);
-  assert(game.tide.runs.some(r=>!r.jump));
+  assert(game.tide.runs.some(r=>!r.jump&&!r.duck));
   link.cue('rush');
   await until(()=>count('chest/close').length===2);
   for(const key of ['school/scare','flounder/scurry','chest/open','octopus/reach','chest/close'])
@@ -193,6 +218,13 @@ try{
   assert.equal((await post('network',{source:'mouse'})).status,204);
   await until(()=>input.received===-Infinity);
   assert.equal((await status()).receiving,false);
+  const pointer={id:'operator-test-0001',x:3,z:2};
+  assert.equal((await post('input',{...pointer,action:'move'})).status,204);
+  await until(()=>link.players(performance.now()).length);
+  for(let i=0;i<12;i++)game.tick(.05,link.players(performance.now()));
+  assert.equal((await post('input',{...pointer,action:'duck'})).status,204);
+  await until(()=>game.tide.runs.some(r=>r.duck&&!r.jump&&r.p[0]===3&&r.p[1]===2));
+  console.log('Pelagia per-visitor jumps, sustained ducks, recovery and Live duck input passed.');
   link.close();link=null;
   assert.equal((await post('network',{source:'tuio',sender:'127.0.0.2'})).status,204);
   await until(()=>io.status().receiving);

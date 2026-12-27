@@ -1,8 +1,8 @@
-// Exercise the real game switch and asynchronous image callbacks. Only
-// WebGL texture identity matters here. Rasterization is a no-op.
+// Exercise the real game switch, asynchronous image callbacks and avatar
+// draw calls. WebGL records state and submissions without rasterization.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {parseGallery,createGame} from '../dist/game.js';
+import {parseGallery,createGame,createPlayer} from '../dist/game.js';
 import {pelagia} from '../dist/pelagia.js';
 import {createOrbit} from '../dist/render.js';
 import {referenceLayout} from '../dist/spatial.js';
@@ -60,3 +60,32 @@ assert(dataTarget===maps[0],'late reef map redirected the player data upload');
 for(const slot of [1,2,3,4,5,6])assert(bound[slot]===maps[slot],'wrong map on '+slot);
 assert.equal(unit,0);
 console.log('Pelagia late texture uploads and Moth Debugger game switching passed');
+
+// In Pelagia the animal meshes are indexed, the full-screen passes each
+// submit a single triangle, and the avatars form one non-indexed batch.
+globalThis.window={devicePixelRatio:1};
+const guests=[createPlayer(room.center,0),createPlayer([3,3],1)];
+let vertices,vp;
+gl.uniformMatrix4fv=(_location,_transpose,matrix)=>{vp=matrix;};
+gl.drawArrays=(mode,_first,count)=>{
+  if(mode===gl.TRIANGLES&&count>3)vertices+=count;
+};
+function figures(view,hidden=false){
+  vertices=0;vp=null;
+  sea.tide.hidePeople=hidden;
+  view.draw(sea,guests,{});
+  return vertices;
+}
+assert.equal(figures(orbit),0,'Keep visitor overlays off the physical projection');
+const preview=createOrbit({...canvas,clientWidth:960,clientHeight:540},room,'');
+const gallery=figures(preview);
+assert(gallery>0,'Gallery should show visitors');
+assert.equal(figures(preview,true),0);
+preview.toggle();
+assert.equal(figures(preview)*2,gallery,'Inside room excludes the avatar at the eye');
+preview.world.set(true);
+assert.equal(figures(preview),gallery,'World should restore both visitors, including the centre');
+assert.deepEqual(vp,preview.world.view.vp,'Draw avatars with the World camera');
+assert.equal(figures(preview,true),0);
+assert.equal(figures(preview),gallery);
+console.log('Gallery and World avatars, Inside room exclusion, Hide people and projection passed');

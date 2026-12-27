@@ -133,7 +133,7 @@ export function operatorRelay(io,hub) {
       return end(204);
     }
     if(
-      !['move','release','fire','jump'].includes(action)||
+      !['move','release','fire','jump','duck'].includes(action)||
       (action!=='release'&&(!Number.isFinite(x)||!Number.isFinite(z))))return end(400);
     const now=Date.now();
     if(controller&&controller!==id&&now-lastCommand<750)return end(409);

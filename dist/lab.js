@@ -106,12 +106,17 @@ function parameters(){
   }
 }
 function currentPlayers(){return mode==='live'?live.players():players.slice(0,mode==='mouse'?1:count);}
+function updateTriggers(){
+  const disabled=paused||game.celebration>0||(mode==='live'&&!live.canTrigger);
+  $('fire').disabled=$('duck').disabled=disabled;
+  $('jump').disabled=disabled||(game.garden&&!settings.forestJumps);
+}
 function updateControls(){
   $('player-count').textContent=mode==='mouse'?'1 / 1':count+' / '+MAX_PLAYERS;
   $('population').hidden=mode==='mouse'||mode==='live';$('fewer').disabled=count===1;$('more').disabled=count===MAX_PLAYERS;
-  $('fire').disabled=paused||game.celebration>0||(mode==='live'&&!live.canTrigger);
-  $('jump').disabled=$('fire').disabled||(game.garden&&!settings.forestJumps);
+  updateTriggers();
   $('fire').hidden=game.garden||!!game.tide;
+  $('duck').hidden=!game.tide;
   document.querySelector('.open-editor').href=mode==='live'?'./operator.html?editor':'./?editor';
   const hints=game.tide?
     {drag:'Move slowly or rest on the pearl.',mouse:'After a dash, slow down for five seconds.',simulate:'Watch fish approach, scatter and return.'}:
@@ -148,8 +153,7 @@ function updateStatus(){
   if(game.celebration)$('celebrate').textContent='Level '+game.level+' cleared';
   $('frozen').hidden=!game.frozen&&!game.boost;
   $('frozen').textContent=[game.boost?'Rapid fire · '+Math.ceil(game.boost)+' s':'',game.frozen?'Frozen · '+Math.ceil(game.frozen)+' s':''].filter(Boolean).join('  ·  ');
-  $('fire').disabled=paused||game.celebration>0||(mode==='live'&&!live.canTrigger);
-  $('jump').disabled=$('fire').disabled||(game.garden&&!settings.forestJumps);
+  updateTriggers();
 }
 async function main(){
   const [obj,shader]=await Promise.all([readAsset('CTGWalls.obj'),readAsset('laser.frag').catch(e=>e)]);
@@ -204,7 +208,6 @@ async function main(){
     $('inside').hidden=on;
     $('guides').hidden=!on;
     $('frusta').hidden=!on||$('guides').getAttribute('aria-pressed')!=='true';
-    $('figures').hidden=on||!game.tide;
     const inside=$('inside').getAttribute('aria-pressed')==='true';
     $('camera-hint').textContent=on?(matchMedia('(pointer: coarse)').matches
       ?'Drag to orbit · Two fingers to pan or pinch to zoom'
@@ -215,7 +218,7 @@ async function main(){
   $('world').onclick=()=>setWorld(!orbit.world.active);
   function showGame(id){
     document.body.dataset.game=id;
-    $('world').hidden=!game.tide||!orbit;
+    $('world').hidden=$('figures').hidden=!game.tide||!orbit;
     setWorld(!!game.tide&&!!orbit?.world.active);
     if(game.tide)game.tide.hidePeople=$('figures').getAttribute('aria-pressed')==='true';
     const unavailable=!orbit||(orbit.preview&&!game.tide);
@@ -289,7 +292,9 @@ async function main(){
   $('restart').addEventListener('click',()=>choose(gameId));
   const fire=()=>{if(game.tide)return;if(mode==='live')live.trigger('fire');else if(!paused)game.fire(players[selected]);};
   const jump=()=>{if(mode==='live')live.trigger('jump');else if(!paused&&(!game.garden||settings.forestJumps))game.jump(players[selected]);};
+  const duck=()=>{if(!game.tide)return;if(mode==='live')live.trigger('duck');else if(!paused)game.duck(players[selected]);};
   $('jump').addEventListener('click',jump);
+  $('duck').addEventListener('click',duck);
   $('fire').addEventListener('click',fire);
   $('reset-view').addEventListener('click',()=>orbit?.reset());
   $('reset-settings').addEventListener('click',()=>{
@@ -368,6 +373,9 @@ async function main(){
     if(drag?.id===e.pointerId){drag=null;updateControls();persist();}
   });
   floor.addEventListener('keydown',e=>{
+    if(game.tide&&e.code==='KeyD'&&!e.altKey&&!e.ctrlKey&&!e.metaKey){
+      e.preventDefault();if(!e.repeat)duck();return;
+    }
     if(mode==='live'){
       if(!e.repeat&&(e.code==='Space'||e.code==='KeyF')){e.preventDefault();(e.code==='Space'?jump:fire)();}
       return;
@@ -414,13 +422,12 @@ async function main(){
       updateStatus();
     }
     $('player-count').textContent=active.filter(p=>p.trackingId!=='Mouse').length+' / '+MAX_PLAYERS;
-    $('fire').disabled=!live.canTrigger||paused||game.celebration>0;
-    $('jump').disabled=$('fire').disabled||(game.garden&&!settings.forestJumps);
+    updateTriggers();
     const previewStart=performance.now();
     if(!live.performancePanel.paused)drawView(active);
     const previewMs=performance.now()-previewStart;
     if(!document.body.classList.contains('presenting'))plan.draw(game,active,-1,settings,orbit?.azimuth);
-    live.display(orbit?.preview||orbit?.world.active||live.performancePanel.paused?null:orbit,now);
+    live.display(orbit?.preview||orbit?.world.active||game.tide?.hidePeople||live.performancePanel.paused?null:orbit,now);
     live.performancePanel.update(snapshot,now,previewMs,performance.now()-frameStart-previewMs);
   }
   function frame(now){

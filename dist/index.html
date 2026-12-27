@@ -44,7 +44,11 @@
         <div class="plan-controls">
           <div id="population"><button id="fewer" aria-label="Remove a player">−</button><button id="more" aria-label="Add a player">+</button></div>
           <p id="mode-hint"></p>
-          <div class="triggers"><button id="fire">Fire</button><button id="jump" title="Simulate a jump (Space on floor view)">Jump</button></div>
+          <div class="triggers">
+            <button id="fire">Fire</button>
+            <button id="jump" title="Simulate a jump (Space on floor view)" aria-keyshortcuts="Space">Jump</button>
+            <button id="duck" hidden title="Simulate a duck (D on floor view)" aria-keyshortcuts="D">Duck</button>
+          </div>
         </div>
       </section>
       <section class="panel parameter-panel">

@@ -26,40 +26,81 @@ function sitesFor(room){
     const [x,z]=foot(0),[u,v]=foot(travel),dx=u-x,dz=v-z;
     // Monitor the whole visible run, including the mouth of the shelter.
     // A visitor at either end blocks the next emergence.
-    function nearby({active,p}){
-      if(!active)return false;
+    function nearby(p,radius=1.65){
       const X=p[0]-x,Z=p[1]-z,k=clamp((X*dx+Z*dz)/(dx*dx+dz*dz));
-      return (X-k*dx)**2+(Z-k*dz)**2 < 1.65**2;
+      return (X-k*dx)**2+(Z-k*dz)**2 < radius**2;
     }
     return {panel,at,yaw,travel,size,wait,nearby};
   });
 }
 
+// Angles in the frontal plane. Lift at the shoulder before opening the
+// folded arm, rock the wrist twice, then fold the pincer back in.
+function wavePose(age,remaining){
+  if(age<=0||age>=2.64||remaining<=0)return;
+  const stop=ease(remaining/.21);
+  const raise=ease(age/.56)*ease((2.64-age)/.61)*stop;
+  const unfold=ease((age-.11)/.54)*ease((2.53-age)/.55)*stop;
+  const arc=clamp((age-.54)/1.53),swing=sin(2*tau*arc)*sin(PI*arc)**.55;
+  return [.74*raise,(-1.33+.42*swing)*unfold,(-.14+.105*cos(2*tau*arc))*unfold];
+}
+
 export function createCrabs(room){
   const crabs=sitesFor(room).map(({panel,at,yaw,travel,size,wait,nearby})=>{
-    const random=randomStream(4721+panel*376);
-    let ready=wait,start=null,delay=0,returning=false,u=0,stride=0;
-    return (dt,now,currents)=>{
-      if(currents.some(nearby)){
+    const visits=new Map();
+    let ready=wait,start=null,returning=false,u=0,stride=0;
+    let greeting=-Infinity,fold=Infinity;
+    return (dt,now,currents,runs)=>{
+      // A wave belongs to the guest who waited. A second guest cannot
+      // inherit the first one's dwell time or block a local alarm.
+      let scare=runs.some(r=>(r.jump||r.duck)&&now-(r.time??now)<=dt+1e-6&&nearby(r.p,2.5));
+      for(const c of currents){
+        if(!c.active||!nearby(c.p))continue;
+        ready=now+wait;
+        if(c.speed>1.05){scare=true;break;}
+        if(!u||returning)continue;
+        const id=c.id??c;
+        let visit=visits.get(id);
+        if(!visit){
+          visit={since:now,greeted:false};
+          visits.set(id,visit);
+        }
+        visit.seen=now;
+        if(c.speed>.18)visit.since=now;
+      }
+      if(scare){
         ready=now+wait;
         returning=true;
+        visits.clear();
+        fold=min(fold,now+.21);
       }
       if(returning){
         // Finish the dash even if the tracker loses the visitor mid-step.
         u=max(0,u-3.14*dt/abs(travel));
         if(!u){returning=false;start=null;stride=0;return;}
       }else{
-        if(now<ready)return;
-        if(start===null){start=now;delay=7+random()*8;}
+        if(start===null){
+          if(now<ready)return;
+          start=now;
+        }
         const age=now-start;
-        // A peek, a pause to check the water, two short sidesteps, then
-        // graze. Even undisturbed animals take breaks behind the stone.
+        // Peek, pause, take two short sidesteps, then keep foraging on
+        // the exposed ledge. Only a scare can send the crab home.
         const beat=(a,d)=>ease((age-a)/d);
         const prev=u;
-        u= .43*beat(0,1.08)+.43*beat(1.92,1.17)+.14*beat(4.2,.61)
-          -.14*beat(7.3,.7)-.86*beat(5+delay,1.98);
-        if(age>=7+delay){start=null;ready=now+wait+random()*4;stride=0;u=0;return;}
+        u=.43*beat(0,1.08)+.43*beat(1.92,1.17)+.14*beat(4.2,.61);
         stride+=((dt>0?min(1,abs(u-prev)*abs(travel)/(dt*.58)):0)-stride)*(1-exp(-22*dt));
+        for(const [id,visit] of visits){
+          if(visit.seen!==now){
+            if(now-visit.seen>.35)visits.delete(id);
+            continue;
+          }
+          if(u<.99||visit.greeted||now-visit.since<2)continue;
+          // Share a greeting with anyone arriving together. If a guest
+          // only settles as the claw lowers, let them see a full wave next.
+          if(now-greeting>=3.1){greeting=now;fold=Infinity;}
+          if(now-greeting<1)visit.greeted=true;
+        }
       }
       if(u<=0)return;
       const x=travel*u,idle=now*1.98+panel*2.58;
@@ -67,10 +108,11 @@ export function createCrabs(room){
       // its actual position. No new poses or timers on the live operator.
       const phase=x*tau/(.56*size);
       const turn=.072*sin(idle*.72)*u-.085*sign(travel)*(returning?-1:1)*stride;
-      return {panel,p:at(x,0,0),yaw:yaw+turn,size,phase,stride:returning?1:stride,idle};
+      const wave=wavePose(now-greeting,fold-now);
+      return {panel,p:at(x,0,0),yaw:yaw+turn,size,phase,stride:returning?1:stride,idle,wave};
     };
   });
-  return (dt,now,currents)=>crabs.map(step=>step(dt,now,currents)).filter(Boolean);
+  return (dt,now,currents,runs=[])=>crabs.map(step=>step(dt,now,currents,runs)).filter(Boolean);
 }
 
 // A broad, broken limestone ledge, with a second outcrop between the
@@ -255,7 +297,7 @@ export const crabVertexGLSL=`
     float code=fract(material)*16.,w=fract(code)/.99;
     int limb=int(code);
     float side=sign(pos.x),phase=pose.y,power=pose.z,idle=pose.w;
-    vec3 p=pos;
+    vec3 p=pos,n=normal;
     float body=.006*sin(idle)+.017*power*sin(2.*phase);
     if(limb>=1&&limb<=4){
       float u=fract(phase/6.2831853+float(limb)*.539+side*.25);
@@ -271,10 +313,31 @@ export const crabVertexGLSL=`
         float reach=limb==6?1.:w;
         float pick=.5+.5*cos(idle*1.64+side*1.87);
         float forage=pick*pick*pick*(1.-power);
-        p.y+=reach*(.039*power-.068*forage+.018*sin(idle+side));
-        p.z+=reach*(.048*forage-.03*power);
-        p.x+=side*reach*(.028*forage+.014*sin(1.41*idle-side));
-        if(limb==6)p.y+=w*(.047*pick-.031);
+        float free=side>0.?1.-crabWave.x/.74:1.;
+        p.y+=free*reach*(.039*power-.068*forage+.018*sin(idle+side));
+        p.z+=free*reach*(.048*forage-.03*power);
+        p.x+=free*side*reach*(.028*forage+.014*sin(1.41*idle-side));
+        if(limb==6)p.y+=free*w*(.047*pick-.031);
+        if(side>0.&&crabWave.x>0.){
+          // The pincer is rigid beyond the elbow. Transport the hand
+          // and the finger hinge with that joint, including the normals.
+          vec2 root=vec2(.232,.185+body),joint=vec2(.465,.225+body);
+          mat2 lift=spin(crabWave.x);
+          if(limb==6){
+            vec2 hinge=vec2(.302,.241+body);
+            mat2 pinch=spin(crabWave.z);
+            p.xy=hinge+pinch*(p.xy-hinge);
+            n.xy=pinch*n.xy;
+          }
+          if(reach>.44){
+            mat2 wrist=spin(crabWave.y);
+            p.xy=root+lift*(joint-root)+wrist*(p.xy-joint);
+            n.xy=wrist*n.xy;
+          }else{
+            p.xy=root+lift*(p.xy-root);
+            n.xy=lift*n.xy;
+          }
+        }
       }else if(limb==7){
         p.x+=.009*w*sin(1.7*idle+side);
         p.y+=.006*w*cos(idle*2.+side);
@@ -282,7 +345,7 @@ export const crabVertexGLSL=`
     }
     mat3 crabFrame=orientation(pose.x,0.,0.);
     P=animal.xyz+animal.w*(crabFrame*p);
-    N=crabFrame*normal;
+    N=crabFrame*n;
 `;
 
 export const crabMaterialGLSL=`
@@ -299,13 +362,15 @@ export const crabMaterialGLSL=`
     if(kind==25){base=C*C;emission=vec3(0.);spec=.43;gloss=98.;}
 `;
 
-export function previewCrab(mesh,{p,yaw,size,phase,stride,idle}){
+export function previewCrab(mesh,{p,yaw,size,phase,stride,idle,wave}){
   const {vertices:v,indices}=mesh;
   const points=mesh.points??=new Float32Array(v.length*.4);
   const screen=mesh.screen??=new Float32Array(points.length);
   const a=cos(yaw),b=sin(yaw),body=.006*sin(idle)+.017*stride*sin(2*phase);
+  const lift=wave?.[0]??0,wrist=wave?.[1]??0,pinch=wave?.[2]??0;
+  const dx=.233*cos(lift)-.04*sin(lift),dy=.233*sin(lift)+.04*cos(lift);
   for(let i=0,j=0;i<v.length;i+=10,j+=4){
-    let x=v[i],y=v[i+1],z=v[i+2];
+    let x=v[i],y=v[i+1],z=v[i+2],normalX=v[i+3],normalY=v[i+4];
     const side=sign(x),code=(v[i+9]%1)*16,limb=floor(code),w=(code-limb)/.99;
     if(limb>=1&&limb<=4){
       const f=phase/tau+limb*.539+side*.25,u=f-floor(f),lift=max(0,-sin(tau*u));
@@ -317,10 +382,25 @@ export function previewCrab(mesh,{p,yaw,size,phase,stride,idle}){
       y+=body;
       if(limb===5||limb===6){
         const reach=limb===6?1:w,pick=.5+.5*cos(idle*1.64+side*1.87),forage=pick**3*(1-stride);
-        y+=reach*(.039*stride-.068*forage+.018*sin(idle+side));
-        z+=reach*(.048*forage-.03*stride);
-        x+=side*reach*(.028*forage+.014*sin(1.41*idle-side));
-        if(limb===6)y+=w*(.047*pick-.031);
+        const free=side>0?1-lift/.74:1;
+        y+=free*reach*(.039*stride-.068*forage+.018*sin(idle+side));
+        z+=free*reach*(.048*forage-.03*stride);
+        x+=free*side*reach*(.028*forage+.014*sin(1.41*idle-side));
+        if(limb===6)y+=free*w*(.047*pick-.031);
+        if(side>0&&lift>0){
+          if(limb===6){
+            const X=x-.302,Y=y-.241-body;
+            x=.302+X*cos(pinch)-Y*sin(pinch);
+            y=.241+body+X*sin(pinch)+Y*cos(pinch);
+          }
+          const hand=reach>.44,angle=hand?wrist:lift;
+          const X=x-(hand?.465:.232),Y=y-body-(hand?.225:.185);
+          x=.232+(hand?dx:0)+X*cos(angle)-Y*sin(angle);
+          y=.185+body+(hand?dy:0)+X*sin(angle)+Y*cos(angle);
+          const rotation=angle+(limb===6?pinch:0);
+          normalX=v[i+3]*cos(rotation)-v[i+4]*sin(rotation);
+          normalY=v[i+3]*sin(rotation)+v[i+4]*cos(rotation);
+        }
       }else if(limb===7){
         x+=.009*w*sin(1.7*idle+side);
         y+=.006*w*cos(idle*2+side);
@@ -329,9 +409,9 @@ export function previewCrab(mesh,{p,yaw,size,phase,stride,idle}){
     points[j]=p[0]+size*(a*x-b*z);
     points[j+1]=p[1]+size*y;
     points[j+2]=p[2]+size*(b*x+a*z);
-    const nx=a*v[i+3]-b*v[i+5],nz=b*v[i+3]+a*v[i+5];
-    const diffuse=max(0,v[i+4]-.46*nx-.29*nz),light=155+99*diffuse;
-    const spec=51*max(0,min(1,.77*v[i+4]+.6*v[i+5]))**22;
+    const nx=a*normalX-b*v[i+5],nz=b*normalX+a*v[i+5];
+    const diffuse=max(0,normalY-.46*nx-.29*nz),light=155+99*diffuse;
+    const spec=51*max(0,min(1,.77*normalY+.6*v[i+5]))**22;
     const channel=k=>min(255,v[i+k]*light+spec)|0;
     points[j+3]=channel(6)|(channel(7)<<8)|(channel(8)<<16);
   }

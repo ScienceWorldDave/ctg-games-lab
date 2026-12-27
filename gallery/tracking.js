@@ -1,22 +1,47 @@
 import {MAX_PLAYERS,inside,createPlayer,move,constrain,clamp} from './game.js';
 
+// A duck can be slower than a jump. Compare each filtered centroid with
+// that visitor's standing height. Keep the reference fixed through the
+// gesture so a landing or standing back up cannot trigger a second alarm.
+function pelagiaGesture(s,y,slope,delta,elapsed,threshold){
+  const offset=y-s.standing;
+  if(offset>-.055&&Math.abs(slope)<.28){
+    s.settled+=elapsed;
+    // A track can start while its owner is bent over. Relearn a higher
+    // stance only after a sustained plateau, well beyond a jump apex.
+    if(s.settled>=450&&offset>=.055)s.standing=y;
+    else if(offset<.055)s.standing+=offset*(1-Math.exp(-elapsed/1600));
+    if(s.settled>=120&&Math.abs(y-s.standing)<.055)s.gesture=false;
+  }else s.settled=0;
+  if(s.gesture)return false;
+  const rise=offset>=.045&&delta>=.035&&slope>=threshold;
+  const drop=offset<=-clamp(.17*s.standing,.085,.15)||
+    (offset<=-.075&&delta<=-.035&&slope<=-threshold);
+  if(!rise&&!drop)return false;
+  s.gesture=true;
+  return rise?'jump':'duck';
+}
+
 // Filter one-frame spikes, then measure centroid motion over a short time
 // window. Sender time keeps a burst of queued WebSocket frames from firing.
-function vertical(p,w,t,scale,threshold){
+function vertical(p,w,t,scale,threshold,pelagia){
   if(!Number.isFinite(w)||w<=0||w>1){
-    p.vertical=null;p.height=null;p.w=null;p.slope=0;
+    // Keep the stance across a missed height sample. The gap guard below
+    // still resets it after 200 ms or a change of scale.
+    if(!pelagia)p.vertical=null;
+    p.height=null;p.w=null;p.slope=0;
     return false;
   }
   p.w=w;
   const y=w*scale;
   let s=p.vertical;
   if(!s||s.scale!==scale||t<s.time||t-s.time>200){
-    p.vertical={scale,time:t,a:y,b:y,samples:[[t,y]],armed:true};
+    p.vertical={scale,time:t,a:y,b:y,samples:[[t,y]],armed:true,standing:y,settled:0};
     p.height=2*y;p.slope=0;
     return false;
   }
   if(t===s.time)return false;
-  const median=Math.max(Math.min(s.a,s.b),Math.min(Math.max(s.a,s.b),y));
+  const elapsed=t-s.time,median=Math.max(Math.min(s.a,s.b),Math.min(Math.max(s.a,s.b),y));
   s.a=s.b;s.b=y;s.time=t;
   p.height=2*median;
   const samples=s.samples;
@@ -24,13 +49,19 @@ function vertical(p,w,t,scale,threshold){
   while(samples.length>2&&t-samples[1][0]>=60)samples.shift();
   const dt=t-samples[0][0],delta=median-samples[0][1];
   p.slope=dt>=35?delta*1000/dt:0;
-  const speed=Math.abs(p.slope);
-  if(speed<threshold*.45)s.armed=true;
-  if(!s.armed||speed<threshold||Math.abs(delta)<.035)return false;
-  s.armed=false;
+  let action='jump';
+  if(pelagia){
+    action=pelagiaGesture(s,median,p.slope,delta,elapsed,threshold);
+    if(!action)return false;
+  }else{
+    const speed=Math.abs(p.slope);
+    if(speed<threshold*.45)s.armed=true;
+    if(!s.armed||speed<threshold||Math.abs(delta)<.035)return false;
+    s.armed=false;
+  }
   if(t-(p.lastDetection??-Infinity)<650)return false;
   p.lastDetection=t;
-  return true;
+  return action;
 }
 
 // A frame is a complete snapshot, including an empty array when the room is empty.
@@ -74,15 +105,17 @@ export function tracker(room,game,settings){
         p.trackingId=key;
         people.set(key,p);
       }else move(p,pos,room,smooth/1000,now,game.garden?0:minCm/100);
-      const detected=vertical(p,row.w,time,scale,threshold);
-      const jump=row.w==null?row.jump===true:detected,fire=row.fire===true;
+      const detected=vertical(p,row.w,time,scale,threshold,game.tide);
+      const jump=row.w==null?row.jump===true:detected==='jump',fire=row.fire===true;
+      const duck=game.tide&&!jump&&(row.w==null?row.duck===true:detected==='duck');
       if(jump&&!p.jumping)p.jumpUntil=now+420;
       // Entry is a separate forest effect, independent of the jump bit.
       const welcome=!settings.paused&&game.garden&&entries&&entering;
       if(welcome)game.forest.pulse(p.point,192+p.id*17,1,'entry');
       const fired=!settings.paused&&jump&&!p.jumping&&(!game.garden||jumps)&&!welcome&&game.jump(p);
+      if(!settings.paused&&duck&&!p.ducking)game.duck(p);
       if(!settings.paused&&fire&&!p.firing&&!fired)game.fire(p);
-      p.jumping=jump;p.firing=fire;
+      p.jumping=jump;p.ducking=duck;p.firing=fire;
     }
     for(const [key,p] of people)if(!seen.has(key)){
       game.charge.delete(p.id);

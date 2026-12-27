@@ -3,7 +3,7 @@ import {createCrabs} from './pelagia-crabs.js';
 import {treasure} from './pelagia-treasure.js';
 import {shallows} from './pelagia-school.js';
 import {mantaNavigation} from './pelagia-navigation.js';
-import {inside,clamp,sub,length,unit,rayHit,move} from './game.js';
+import {inside,clamp,sub,length,unit,move} from './game.js';
 
 const slowSpeed=1.05,runSpeed=1.65,quietTime=5;
 const smooth=x=>clamp(x)**2*(3-2*clamp(x));
@@ -17,34 +17,39 @@ export function pelagia(room,cue=()=>{}){
   const advance=shallows(room,tide,navigation),alarms=new Map();
   tide.pearl=0;
   let nextCall=1.7,open=false;
-  const game={acceptSchool:advance.enqueue,id:'pelagia',garden:false,era:0,level:1,time:0,tide,charge:new Map(),tick,jump,fire:()=>false};
-  function shoal(p,dx,dz,jump=false){
+  const game={acceptSchool:advance.enqueue,id:'pelagia',garden:false,era:0,level:1,time:0,tide,charge:new Map(),tick,jump:p=>startle(p,false),duck:p=>startle(p,true),fire:()=>false};
+  function shoal(p,dx,dz,jump=false,duck=false){
     const time=game.time;
     const dir=unit([dx,dz]);
-    const hit=rayHit(p,dir,room);
-    if(length(dir)<.1||jump&&hit.wall<0)return false;
-    tide.runs.push({p:[...p],dir,time,jump});
-    if(tide.runs.length>12)tide.runs.shift();
-    cue(jump?'jump':'rush',p);
+    if(length(dir)<.1)return false;
+    tide.runs.push({p:[...p],dir,time,jump,duck});
+    if(tide.runs.length>60)tide.runs.shift();
+    cue(jump||duck?'jump':'rush',p);
     return true;
   }
-  function jump(p){
+  // Both vertical gestures send a radial pulse. A run, doorway or new
+  // track must never suppress it. Only debounce a duplicate input edge.
+  const lastGesture=new Map();
+  function startle(p,duck){
+    if(!p?.point||!inside(p.point,room,0))return false;
+    const last=lastGesture.get(p.id);
+    if(last?.duck===duck&&game.time-last.at<.25)return false;
     const c=tide.currents.find(v=>v.id===p.id);
-    if(!inside(p.point,room,0)||game.time<(c?.ready??0))return false;
     const d=c&&c.speed>.24?c.v:sub(room.center,p.point);
-    if(!shoal(p.point,...(length(d)<.45?[.12,-1]:d),true))return false;
-    if(c)c.ready=game.time+1.6;
+    if(!shoal(p.point,...(length(d)<.45?[.12,-1]:d),!duck,duck))return false;
+    lastGesture.set(p.id,{duck,at:game.time});
     return true;
   }
   function tick(dt,players,profile,ms=Date.now()){
     const now=game.time+=dt;
     for(const c of tide.currents){c.active=false;c.calm=false;}
+    for(const [id,last] of lastGesture)if(now-last.at>=.25)lastGesture.delete(id);
     for(const [id,last] of alarms)if(now-last>quietTime+1)alarms.delete(id);
     for(const {point,id} of players){
       if(!inside(point,room,0))continue;
       let c=tide.currents.find(o=>o.id===id);
       if(!c){
-        c={id,p:[...point],v:[0,0],speed:0,born:now,ready:now+.3,rest:0,fade:0,lastVisit:-100,invite:now+.24,shy:alarms.has(id)};
+        c={id,p:[...point],v:[0,0],speed:0,born:now,rest:0,fade:0,lastVisit:-100,invite:now+.24,shy:alarms.has(id)};
         tide.currents.push(c);
         cue('shoal',point);
       }
@@ -55,10 +60,7 @@ export function pelagia(room,cue=()=>{}){
       c.v=blend(c.v,d.map(x=>clamp(x*k/(dt||1),-4,4)),1-Math.exp(-10*dt));
       c.speed=length(c.v);
       c.active=true;
-      if(c.speed>runSpeed&&!c.shy){
-        shoal(c.p,...c.v);
-        c.ready=now+1.25;
-      }
+      if(c.speed>runSpeed&&!c.shy)shoal(c.p,...c.v);
       // The clock starts when the visitor actually slows. Any faster
       // movement during recovery restarts the full quiet interval.
       if(c.speed>runSpeed||c.shy&&c.speed>slowSpeed){
@@ -111,7 +113,7 @@ export function pelagia(room,cue=()=>{}){
     let phase=profile?.now();
     tide.rays=navigation.poses(now,tide.rays);
     profile?.end('manta',phase);phase=profile?.now();
-    tide.crabs=crabs(dt,now,tide.currents);
+    tide.crabs=crabs(dt,now,tide.currents,tide.runs);
     encounter(now);
     profile?.end('treasure',phase);phase=profile?.now();
     advance(dt,now,profile,ms);

@@ -2,23 +2,35 @@ import {circuit} from './pelagia-navigation.js';
 
 const {sin,cos,atan2,hypot,PI,floor,round,exp,tanh}=Math,tau=2*PI;
 // Control points relative to the shared eye's footprint, three seconds
-// apart. The route clears the eastern reef above the first ray's exit,
-// passes close to the front wall, then slips under the returning manta.
+// apart. Round the corners outside both the projected floor and the exit
+// wall, leaving room for a full stroke. Rise above the eastern reef,
+// bank along the front wall, then slip under the returning manta.
 const path=[
-  [-.734,3.956,7.209],[.858,4.274,7.935],[2.405,4.525,8.137],
-  [3.54,4.55,7.57],[4.2,4.27,6.6],[4.63,3.8,5.32],
-  [5.28,3.04,3.065],[5.605,2.634,.302],[5.107,2.58,-2.156],
-  [3.458,2.59,-3.606],[1.03,2.542,-3.615],[-.99,2.425,-3.76],
-  [-2.617,2.461,-4.156],[-4.312,2.484,-4.021],[-5.77,2.475,-3.032],
-  [-6.605,2.507,-1.388],[-6.747,2.594,.536],[-6.286,2.734,2.447],
-  [-5.323,2.933,4.151],[-3.959,3.234,5.468],[-2.369,3.603,6.411]
+  [-.915,4.08,8.837],[1.06,4.38,8.778],[2.666,4.64,8.611],
+  [4.076,4.964,8.147],[5.183,4.98,7.242],[5.736,4.21,5.565],
+  [6.25,3.445,2.993],[6.702,3.045,.316],[7.25,2.76,-2.372],
+  [5.494,2.67,-4.935],[2.686,2.59,-4.807],[.02,2.51,-4.754],
+  [-2.719,2.648,-4.735],[-5.356,3.31,-5.095],[-6.709,3.13,-3.701],
+  [-7.014,2.62,-1.363],[-6.932,2.68,1.133],[-6.739,3.036,3.654],
+  [-6.29,3.651,6.07],[-5.145,3.87,7.897],[-3.166,3.95,8.695]
 ];
+const strokeRate=tau/4.2,drift=.20,driftRate=.34,surge=.055;
+
+// The spline derivative is a convex combination of adjacent control
+// point differences. Include the maximum speed-up from the power stroke.
+export function turtleRouteBounds(){
+  const chord=Math.max(...path.map((p,i)=>{
+    const next=path[(i+1)%path.length];
+    return hypot(...p.map((v,j)=>next[j]-v));
+  }));
+  return {surge,speed:chord*path.length/circuit*(1+surge*(strokeRate+drift*driftRate))};
+}
 
 export function turtlePose([cx,cz],time){
   // A gentle surge during the stroke. Keep the phase independent of lap
   // boundaries so even an operator joining mid-turn gets the same pose.
-  const phase=time*tau/3.52+.42*sin(time*.34);
-  const n=path.length,u=(time+.055*sin(phase))*n/circuit,k=floor(u);
+  const phase=time*strokeRate+drift*sin(time*driftRate),stroke=sin(phase-1.55);
+  const n=path.length,u=(time+surge*stroke)*n/circuit,k=floor(u);
   const i=(k%n+n)%n,t=u-k,s=1-t;
   const a=path[(i+n-1)%n],b=path[i],c=path[(i+1)%n],d=path[(i+2)%n];
   // Periodic cubic B-spline. Its tangent points the head and its signed
@@ -31,7 +43,7 @@ export function turtlePose([cx,cz],time){
   const yaw=atan2(dx,-dz),pitch=atan2(dy,hypot(dx,dz));
   const heading=PI/2-time*tau/circuit;
   // Lower the near flipper to show the dorsal shell during the broadside.
-  const roll=.46*exp(-x*x/18-(z+3.7)**2/6);
-  const bank=.125+roll-.25*tanh(3*turn)+.026*sin(phase);
+  const roll=.46*exp(-x*x/18-(z+4.78)**2/6);
+  const bank=.125+roll-.25*tanh(3*turn)+.021*stroke;
   return {p:[cx+x,y,cz+z],yaw:yaw+tau*round((heading-yaw)/tau),pitch,bank,phase};
 }

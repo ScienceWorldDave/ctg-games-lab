@@ -478,6 +478,7 @@ export function previewClock(){
       if(!q)return c;
       const result={...c,p:c.p.map((v,j)=>mix(v,q.p[j]))};
       for(const key of ['yaw','phase','stride','idle'])result[key]=mix(c[key],q[key]);
+      if(c.wave||q.wave)result.wave=[0,1,2].map(j=>mix(c.wave?.[j]??0,q.wave?.[j]??0));
       return result;
     });
     const age=x.treasure.age<0||y.treasure.age<0?x.treasure.age:mix(x.treasure.age,y.treasure.age);

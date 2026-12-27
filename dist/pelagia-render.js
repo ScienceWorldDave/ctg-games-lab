@@ -1,5 +1,5 @@
 import {turtlePose} from './pelagia-turtle-route.js';
-import {seaTurtle} from './pelagia-turtle.js';
+import {seaTurtle,turtleRig} from './pelagia-turtle.js';
 import {crab,crabShelters} from './pelagia-crabs.js';
 import {whaleShark,whalePass,whalePaint,whaleRadius} from './pelagia-whale.js';
 import {schoolMesh,extent} from './school-design.js';
@@ -93,6 +93,7 @@ export function pelagiaProjection(gl,room,program,layout){
     }
     programs[name]={p,u};
   }
+  let paddle;
   let frameTime=0,renderEye=eye;
   function use(name,matrix){
     const {p,u}=programs[name];gl.useProgram(p);
@@ -401,6 +402,7 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     profile?.timer.end();
     const whale=whalePass(room.center,frameTime),green=turtlePose(room.center,frameTime);
+    paddle=turtleRig(green.phase,green.bank,paddle);
     const {currents,pass}=game.tide;
     for(let i=0;i<currents.length;i++){
       const c=currents[i],k=i*4;
@@ -443,12 +445,14 @@ export function pelagiaProjection(gl,room,program,layout){
         if(!cam?.contains||cam.contains(...green.p,1.1)){
           gl.uniform4f(u.animal,...green.p,1);
           gl.uniform4f(u.pose,green.yaw,green.pitch,green.bank,green.phase);
+          gl.uniform4fv(u.paddle,paddle);
           draw(turtle);
         }
         for(const c of game.tide.crabs||[]){
           if(cam?.contains&&!cam.contains(...c.p,1.2*c.size))continue;
           gl.uniform4f(u.animal,...c.p,c.size);
           gl.uniform4f(u.pose,c.yaw,c.phase,c.stride,c.idle);
+          gl.uniform3fv(u.crabWave,c.wave??[0,0,0]);
           draw(crawler);
         }
       }
@@ -541,7 +545,12 @@ export function pelagiaProjection(gl,room,program,layout){
       if(world)fullscreen();else draw(cam.mesh);
       profile?.timer.end();
     }
-    if(!world&&!flat&&!game.tide.hidePeople)drawPeople(players,vp);
+    if(!flat&&!game.tide.hidePeople){
+      // World is composited by a full-screen pass. Give the figures a
+      // fresh depth buffer for self-occlusion and overlapping visitors.
+      if(world){gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);}
+      drawPeople(players,vp);
+    }
     gl.activeTexture(gl.TEXTURE0);
   };
 }

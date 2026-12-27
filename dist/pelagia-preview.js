@@ -313,7 +313,8 @@ export function reefPreview(canvas,room,controls){
       animal(view,treasureMesh(game));
       for(const ray of game.tide.rays){pose(ray);animal(view);}
       fish(view,school(game));
-      pixels.set(atlas.subarray(0,w*h));ctx.putImageData(image,0,0);return;
+      pixels.set(atlas.subarray(0,w*h));ctx.putImageData(image,0,0);
+      return people(game,players,camera);
     }
     if(!backdrop){
       ctx.fillStyle='#0d202d';ctx.fillRect(0,0,w,h);ctx.fillStyle='#9feee8';
@@ -344,6 +345,9 @@ export function reefPreview(canvas,room,controls){
         ((a>>>16)&255)*wa+((b>>>16)&255)*wb+((c>>>16)&255)*wc+((d>>>16)&255)*wd);
     }
     ctx.putImageData(image,0,0);
+    people(game,players,camera);
+  };
+  function people(game,players,{w,h,vp}){
     if(game.tide.hidePeople)return;
     const at=([x,z],y)=>{const [u,v,d]=project(vp,[x,y,z]);return [(1+u)*w*.5,(1-v)*h*.5,d];};
     for(const [i,visitor] of players.entries()){
@@ -363,5 +367,5 @@ export function reefPreview(canvas,room,controls){
       line(chest,hip,0,0,2,i?'#82e3ed':'#bdf488');
       ctx.fillStyle='#dceef5';ctx.beginPath();ctx.arc(head[0],head[1],size,0,Math.PI*2);ctx.fill();
     }
-  };
+  }
 }

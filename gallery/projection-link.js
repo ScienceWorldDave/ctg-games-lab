@@ -41,7 +41,7 @@ export function connectProjection(room,game,settings,input,port,configure){
       if(controller===id)release();
       return;
     }
-    if(paused)return;
+    if(paused||(action==='duck'&&!game.tide))return;
     const point=[x,z];
     if(!inside(point,room,0)||input.players(now).length>=MAX_PLAYERS)return;
     if(controller!==id)release();
@@ -58,6 +58,7 @@ export function connectProjection(room,game,settings,input,port,configure){
       mouse.jumpUntil=now+420;
       game.jump(mouse);
     }
+    if(action==='duck')game.duck(mouse);
     if(action==='fire'&&!game.garden)game.fire(mouse);
   });
   function players(now){

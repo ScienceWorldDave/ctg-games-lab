@@ -3,60 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#041d32">
+<meta name="theme-color" content="#000000">
 <title>Pelagia · Hero Studio</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body data-screen="pick">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
-<symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></symbol>
-<symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></symbol>
-<symbol id="undo-mark" viewBox="0 0 24 24"><path d="M4 10h10a6 6 0 0 1 0 12h-3M9 4l-6 6 6 6" transform="translate(0 -1)"/></symbol>
-<symbol id="stroke" viewBox="0 0 24 24"><path d="M9 13 18 3c2-2 5 1 3 3L11 16M8 13c-6 0-3 5-6 7 9 2 12-4 6-7Z"/></symbol>
-<symbol id="bucket" viewBox="0 0 24 24"><path d="M10 4 2 12l7 7 8-8-7-7Zm0 5-6-6M3 12h13m4 1c-6 8 5 8 0 0Z"/></symbol>
-<symbol id="rub" viewBox="0 0 24 24"><path d="m3 13 10-10a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9H8l-5-5a2 2 0 0 1 0-2ZM7 9l9 8M10 20h11"/></symbol>
-<symbol id="reset-mark" viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8.5 8.5 0 1 1 1.5 6"/></symbol>
-<symbol id="waves" viewBox="0 0 24 24"><path d="M2 8q2.5 2.5 5 0t5 0 5 0 5 0M2 14q2.5 2.5 5 0t5 0 5 0 5 0"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+ <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></symbol>
+ <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></symbol>
+ <symbol id="undo-mark" viewBox="0 0 24 24"><path d="M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+ <symbol id="reset-mark" viewBox="0 0 24 24"><path d="M3 4v6h6M4 10a8.6 8.6 0 1 1 1 7"/></symbol>
 </svg>
-<div id="sea" aria-hidden="true"></div>
-<div id="plankton" aria-hidden="true"></div>
-<header>
- <div class="brand"><svg viewBox="0 0 64 51" aria-hidden="true"><path fill="currentColor" d="M1 19Q12 5 32 14T63 8Q57 27 39 25T1 19Z"/><path fill="currentColor" opacity=".83" d="M5 26Q15 20 32 27T58 23Q53 37 36 36T5 26Z"/><path fill="currentColor" opacity=".59" d="M13 35Q29 43 47 39Q30 53 13 35Z"/><circle cx="42" cy="5" r="3.8" fill="currentColor"/></svg>Pelagia</div>
- <div class="utilities" hidden>
-  <button id="open" title="Open the projector in another window"><svg><use href="#screen"/></svg><span>Projector</span></button>
-  <button id="full" class="round" aria-label="Toggle fullscreen" title="Fullscreen"><svg><use href="#expand"/></svg></button>
+<nav class="utilities" hidden>
+ <a href="../">← Games Lab</a>
+ <strong>Hero Studio</strong>
+ <div>
+  <button id="open" title="Open the projector in another window"><svg><use href="#screen"/></svg>Projector</button>
+  <button id="full" aria-label="Toggle fullscreen" title="Fullscreen"><svg><use href="#expand"/></svg></button>
  </div>
-</header>
-<main id="choose">
- <div class="intro"><h1>Choose your hero</h1>
- <p>Shape it, paint it, then set it free.</p></div>
- <div id="cards"></div>
-</main>
-<main id="studio" hidden>
- <div class="heading"><button class="round" id="back" aria-label="Back to animals"><svg class="flip"><use href="#arrow"/></svg></button><h1 id="name"></h1></div>
- <section class="controls">
-  <div class="row"><h2>Shape</h2><button id="reset"><svg><use href="#reset-mark"/></svg>Reset</button></div>
-  <div id="sliders"></div>
-  <div class="tank" id="tank">
-   <div id="stage"><canvas id="swim" aria-label="Swimming preview"></canvas></div>
-   <div class="tag"><i></i>Live preview</div>
-  </div>
+</nav>
+<main>
+ <section id="choose" hidden>
+  <h1>Choose your hero</h1>
+  <p>Shape it, paint it, then set it free.</p>
+  <div id="cards"></div>
  </section>
- <section class="paint">
-  <div class="row">
-   <h2>Paint</h2>
-   <div class="tools" id="modes">
-    <button data-mode="brush" aria-pressed="true"><svg><use href="#stroke"/></svg>Brush</button>
-    <button data-mode="fill"><svg><use href="#bucket"/></svg>Fill</button>
-    <button data-mode="erase"><svg><use href="#rub"/></svg>Erase</button>
+ <section id="studio" aria-label="Design your hero" hidden>
+  <section class="edit">
+   <div class="head">
+    <h2>Shape your <span id="name"></span></h2>
+    <button id="reset" title="Reset shape"><svg><use href="#reset-mark"/></svg>Reset</button>
    </div>
-   <div class="tools"><button id="undo" aria-label="Undo" title="Undo" disabled><svg><use href="#undo-mark"/></svg></button><button id="redo" aria-label="Redo" title="Redo" disabled><svg class="flip"><use href="#undo-mark"/></svg></button></div>
-  </div>
-  <div class="pad"><canvas id="paint" aria-label="Animal painting surface"></canvas><div id="cursor" hidden></div><span id="angle"></span></div>
-  <div class="palette"><div id="colors"></div><label class="size"><span>Brush size</span><input type="range" id="size" min="1" max="18" value="6"></label></div>
+   <div id="tank">
+    <div id="stage"><canvas id="swim" aria-label="Swimming preview"></canvas></div>
+   </div>
+   <div id="sliders"></div>
+  </section>
+  <section class="skin">
+   <div class="head"><h2>Paint your hero</h2><small id="angle"></small></div>
+   <div class="pad"><canvas id="paint" aria-label="Animal painting surface"></canvas><div id="cursor" hidden></div></div>
+   <div class="base"><span>Tool</span>
+    <div id="modes" role="group" aria-label="Painting tool">
+     <button data-mode="brush" aria-pressed="true">Brush</button>
+     <button data-mode="fill" aria-pressed="false">Fill</button>
+     <button data-mode="erase" aria-pressed="false">Erase</button>
+    </div>
+   </div>
+   <div id="colors" role="group" aria-label="Brush colours"></div>
+   <div class="brush">
+    <label><span class="lab">Brush hardness <output id="hardness-value" for="hardness">65%</output></span>
+     <input type="range" id="hardness" aria-label="Brush hardness" min="0" max="100" value="65">
+    </label>
+    <button id="undo" disabled><svg><use href="#undo-mark"/></svg>Undo</button>
+    <button id="redo" disabled><svg class="flip"><use href="#undo-mark"/></svg>Redo</button>
+    <button id="clear" disabled>Clear paint</button>
+   </div>
+  </section>
+  <footer>
+   <button id="back"><svg class="flip"><use href="#arrow"/></svg>Back to animals</button>
+   <div id="hint" role="status"></div>
+   <button id="release">Release hero<svg><use href="#arrow"/></svg></button>
+  </footer>
  </section>
- <footer><span id="hint" aria-live="polite">Draw on your hero to add colour.</span><button id="release">Release <svg><use href="#arrow"/></svg></button></footer>
 </main>
 <div id="theatre" hidden></div>
 <div id="notice" hidden role="alert"></div>

@@ -1,12 +1,14 @@
 # Pelagia Heroes kiosk
 
-This station runs independently on one Windows PC. It uses an ELO touchscreen and an extended projector. Painted animals leave the projector at the right edge. No pairing, station configuration or Room 3 connection is involved.
+This station runs independently on one Windows PC. It uses an ELO touchscreen and an extended projector. The projector stays black behind the animal, including during its rightward exit. No pairing, station configuration or Room 3 connection is involved.
 
 ## Browser preview
 
 Open [Heroes](https://scienceworlddave.github.io/ctg-games-lab/heroes/) to try the kiosk on one screen. For a second display, choose **Projector** on the opening screen, move the new window to the second display and double-click to enter fullscreen. Keep both windows in the same browser on the same computer.
 
-Choose a manta or turtle to paint from above. The shark is painted from the side and repeats the design on its other flank. **Fill** colours the whole animal. **Erase** restores its natural markings. **Reset** returns the three sliders to their starting positions and keeps the paint. **Release** plays the swim and returns to the animal choices. An unfinished design clears after three minutes of inactivity.
+Choose a manta or turtle to paint from above. The shark is painted from the side and repeats the design on its other flank. The brush spans 46% of the animal’s longest dimension. **Brush hardness** controls how gradually the colour fades at the edge. The outer radius stays fixed. **Fill** colours the whole animal. **Erase** uses the same broad tip to reveal the natural markings. **Clear paint** removes all colour in one tap. Undo and redo keep the last ten edits.
+
+**Reset** returns the three sliders to their starting positions and keeps the paint. **Release** plays the swim and returns to the animal choices. An unfinished design clears after three minutes of inactivity.
 
 ## Install on Windows
 

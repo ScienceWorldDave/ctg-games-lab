@@ -37,13 +37,16 @@
   </div></div>
   <div id="pf-colors" aria-label="Brush colours"></div>
   <div class="brush">
-   <strong>Pick a colour and drag on the fish</strong>
+   <label><span class="lab">Brush hardness <output id="pf-hardness-value" for="pf-hardness"></output></span>
+    <input type="range" min="0" max="100" step="1" id="pf-hardness" aria-label="Brush hardness">
+   </label>
    <button id="pf-undo"><svg viewBox="0 0 24 24"><path d="M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
    <button id="pf-clear">Clear paint</button>
   </div>
  </section>
  <footer>
   <button id="reset"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M4 10a8.6 8.6 0 1 1 1 7"/></svg>Start over</button>
+  <span>Pick a colour and drag on the fish</span>
   <div id="status" role="status">Checking Room 3</div>
   <button id="release" disabled>Release school<svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg></button>
  </footer>

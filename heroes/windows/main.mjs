@@ -23,7 +23,7 @@ function schedule(){
 function create(role,display){
   const w=new BrowserWindow({
     ...display.bounds,show:false,frame:false,resizable:false,movable:false,skipTaskbar:true,
-    alwaysOnTop:true,focusable:role!=='projector',backgroundColor:'#00131e',
+    alwaysOnTop:true,focusable:role!=='projector',backgroundColor:'#000000',
     webPreferences:{
       sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false,backgroundThrottling:false
     }

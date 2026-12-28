@@ -86,6 +86,7 @@ export function raster(target,w,h,p,uv,idx,tw,th,face){
         depth[i]=z;
         const u=uv[2*A]*g+uv[2*B]*j+uv[2*C]*m;
         const v=uv[2*A+1]*g+uv[2*B+1]*j+uv[2*C+1]*m;
+        if(target.projX){target.projX[i]=u;target.projY[i]=v;continue;}
         if(face){
           const a1=face[2*A]*g+face[2*B]*j+face[2*C]*m;
           const b1=face[2*A+1]*g+face[2*B+1]*j+face[2*C+1]*m;
@@ -96,6 +97,29 @@ export function raster(target,w,h,p,uv,idx,tw,th,face){
     }
   }
   return map;
+}
+
+// Reverse the editing projection once per shape. Each paint texel gets
+// its actual screen position, so even a stretched wing sees a round tip.
+// The fitted animal is centred in the painting canvas on both axes.
+export function dimensions(points,w,h){
+  let side=0;
+  for(let i=0;i<points.length;i+=3)
+    side=max(side,Math.abs(2*points[i]-w),Math.abs(2*points[i+1]-h));
+  return side;
+}
+export function paintSurface({mesh,uv,width,height},points,ratio){
+  const atlas=new Float32Array(points.length),pos=new Float32Array(uv.length);
+  for(let i=0,k=0;i<points.length;i+=3,k+=2){
+    atlas[i]=uv[k]*width;atlas[i+1]=uv[k+1]*height;atlas[i+2]=points[i+2];
+    pos[k]=points[i]*ratio;pos[k+1]=points[i+1]*ratio;
+  }
+  const n=width*height,indices=new Uint32Array(n);
+  const surface={projX:new Float32Array(n),projY:new Float32Array(n)};
+  raster(surface,width,height,atlas,pos,mesh.indices,1,1);
+  let count=0;
+  for(let i=0;i<n;i++)if(surface.depth[i]>-Infinity)indices[count++]=i;
+  return {activeTexels:indices.subarray(0,count),projX:surface.projX,projY:surface.projY};
 }
 
 export function prepare(id,mesh,image,face){
@@ -212,7 +236,7 @@ export function viewport(canvas,edit=false){
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,preserveDrawingBuffer:edit});
   let render=gl&&gpu(gl),frame,object,version,colors,active,marks;
   const ctx=!gl&&canvas.getContext('2d'),surface={},touch={};
-  let points,span,w,h;
+  let points,side,w,h,projection;
   if(gl)canvas.addEventListener('webglcontextrestored',()=>{render=gpu(gl);active=null;});
   function draw(hero,values,time=null,elapsed=0){
     const ratio=window.devicePixelRatio||1;
@@ -228,8 +252,9 @@ export function viewport(canvas,edit=false){
     if(!edit||active!==hero||active?.key!==JSON.stringify(values)){
       points??=new Float32Array(mesh.base.length);
       if(points.length!==mesh.base.length)points=new Float32Array(mesh.base.length);
-      span=camera(id,mesh.pose(values,time),points,w,h,time,elapsed,values);
+      camera(id,mesh.pose(values,time),points,w,h,time,elapsed,values);
       if(edit){
+        side=dimensions(points,w,h);projection=null;
         raster(touch,w,h,points,uv,mesh.indices,width,height,mesh.face);
         hero.key=JSON.stringify(values);
       }
@@ -254,15 +279,23 @@ export function viewport(canvas,edit=false){
     const face=mesh.face&&(edit?touch:surface).detail;
     for(let i=0;i<indices.length;i++){
       const j=indices[i];
-      frame.pixels[i]=j===-1?0:face&&face[i]>=0&&!marks[4*j+3]?hero.detail[face[i]]:colors[j];
+      frame.pixels[i]=j===-1?0:colors[j];
+      if(face&&face[i]>=0&&j!==-1){
+        // Keep the eye and cheek visible through the feathered part of a stroke.
+        const detail=hero.detail[face[i]],a=marks[4*j+3]*.91/255;
+        frame.pixels[i]=detail;
+        if(a){
+          const p=frame.image.data;
+          for(let c=0;c<3;c++)p[4*i+c]+=a*(marks[4*j+c]-p[4*i+c]);
+        }
+      }
     }
     ctx.putImageData(frame.image,0,0);
   }
-  function sample(x,y){
-    if(!touch.map||x<0||x>=1||y<0||y>=1)return null;
-    const idx=touch.map[floor(y*h)*w+floor(x*w)];
-    if(idx<0)return null;
-    return [idx%active.width,floor(idx/active.width)];
+  function hit(x,y){
+    if(!touch.map||x<0||x>=1||y<0||y>=1)return false;
+    return touch.map[floor(y*h)*w+floor(x*w)]>=0;
   }
-  return {draw,sample,brush:pixels=>pixels*active.width*w/(canvas.clientWidth*span),gpu:!!gl};
+  return {draw,hit,gpu:!!gl,side:()=>side*canvas.clientWidth/w,
+    surface:()=>projection??=paintSurface(active,points,canvas.clientWidth/w)};
 }

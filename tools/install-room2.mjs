@@ -20,7 +20,7 @@ for(const name of ['index.html','style.css','app.js','tank.js','preload.cjs','ma
  copy('room2/'+name,path.join(app,name));
 for(const name of ['Start Room 2.cmd','Preview on one screen.cmd','Enable startup.cmd','Disable startup.cmd'])
  copy('room2/'+name,path.join(root,name));
-for(const name of ['school-design','pelagia-mesh','spatial','game','forest','pads'])
+for(const name of ['kiosk-brush','school-design','pelagia-mesh','spatial','game','forest','pads'])
  copy('dist/'+name+'.js',path.join(app,'dist',name+'.js'));
 copy('gallery/school-link.mjs',path.join(app,'school-link.mjs'));
 copy('ROOM2.md',path.join(root,'READ ME.txt'));

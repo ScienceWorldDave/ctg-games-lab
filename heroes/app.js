@@ -1,3 +1,4 @@
+import {brushDiameter,brushPreview,defaultHardness,paintSegment} from '../dist/kiosk-brush.js';
 import {heroes,createHero} from './model.js';
 import {duration,prepare,viewport} from './scene.js';
 
@@ -5,11 +6,14 @@ const $=id=>document.getElementById(id),body=document.body;
 const params=new URLSearchParams(location.search);
 const display=params.get('role')==='projector',installed=params.has('kiosk');
 const room=params.get('channel')||'local';
-const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('pelagia-heroes-v1:'+room):null;
+const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('pelagia-heroes-v2:'+room):null;
 const viewer=viewport($('swim')),editor=display?null:viewport($('paint'),true);
 const types={ray:'Mobula birostris',turtle:'Chelonia mydas',shark:'Rhincodon typus'};
-const palette={'Coral':'#ff6659','Orange':'#ff9f37','Sunshine':'#ffe962','Lime':'#9ded48',
-  'Turquoise':'#27ebcd','Blue':'#3a9dff','Purple':'#995fff','Pink':'#ff6ab4','White':'#fcffff','Ink':'#112037'};
+const palette={'Coral':'#ed584d','Orange':'#ff8c36','Sunshine':'#ffd54b','Lime':'#9cdc55',
+  'Turquoise':'#19c398','Cyan':'#34c9eb','Blue':'#407dea','Purple':'#a279ed',
+  'Pink':'#f076bf','White':'#f8f9ec','Ink':'#202436'};
+const hardness=$('hardness');
+let image,strength,projectorSeen=0,lastRevision=-1;
 let hero,style,started,departure,waiting=0,lastTouch=Date.now(),activePointer;
 let mode='brush',colour=palette.Coral,edits=[],redos=[],trace,previous,dirty=false,update=false;
 const assets=new Map();
@@ -37,58 +41,70 @@ function show(screen){
   const presenting=['release','projector'].includes(screen);
   $('theatre').hidden=!presenting;
   (presenting?$('theatre'):$('tank')).append($('stage'));
-  $('plankton').style.zIndex=presenting?5:0;
   if(!display)window.scrollTo(0,0);
 }
-function send(){
-  if(display||!bus)return;
-  bus.postMessage(hero?{type:'design',id:hero.id,style,started,departure,edits}:{type:'idle'});
+// Both displays use exactly the same painted pixels, including soft edges.
+// Send the texture only when it changed or a projector is joining.
+function send(force=false){
   update=false;
+  if(display||!bus||Date.now()-projectorSeen>15000)return;
+  if(!hero){bus.postMessage({type:'idle'});lastRevision=-1;return;}
+  const paint=force||lastRevision!==hero.revision?image:null;
+  bus.postMessage({type:'design',id:hero.id,style,started,departure,paint,revision:hero.revision});
+  lastRevision=hero.revision;
 }
 function reset(){
   waiting++;hero=null;departure=0;started=0;activePointer=trace=previous=null;
-  edits=[];redos=[];dirty=false;
+  image=strength=null;edits=[];redos=[];dirty=false;
+  $('cursor').hidden=true;
   show(display?'projector':'pick');viewer.draw(null);send();
 }
-function renderInk(target,all){
-  const {ink,width,height}=target;
-  ink.clearRect(0,0,width,height);
-  for(const op of all){
-    ink.globalCompositeOperation=op.mode==='erase'?'destination-out':'source-over';
-    ink.fillStyle=op.colour;
-    if(op.mode==='fill')ink.fillRect(0,0,width,height);
-    else{
-      ink.beginPath();
-      for(let j=0;j<op.points.length;j+=2){
-        const x=op.points[j],y=op.points[j+1];
-        ink.moveTo(x+op.r,y);ink.arc(x,y,op.r,0,Math.PI*2);
-      }
-      ink.fill();
-    }
-  }
-  ink.globalCompositeOperation='source-over';
-  target.revision++;
+function remember(){
+  edits.push(image.data.slice());
+  if(edits.length>10)edits.shift();
+  redos=[];
+  return edits.at(-1);
+}
+function showPaint(){
+  hero.ink.putImageData(image,0,0);
+  hero.revision++;
+  changed();
+}
+function restore(from,to){
+  if(!from.length)return;
+  finish();to.push(image.data.slice());image.data.set(from.pop());showPaint();
 }
 if(bus)bus.onmessage=async({data})=>{
-  if(data?.type==='hello'&&!display){send();return;}
-  if(!display)return;
+  if(!display){
+    if(data?.type==='hello'||data?.type==='present'){
+      projectorSeen=Date.now();
+      if(data.type==='hello'||data.started!==started||data.revision!==hero?.revision)send(true);
+    }
+    return;
+  }
+  if(data?.type==='editor'){bus.postMessage({type:'hello'});return;}
   if(data?.type==='idle')return reset();
   if(data?.type!=='design'||!heroes.some(h=>h.id===data.id))return;
+  // A newly opened projector can miss the first texture while loading.
+  // Request a full snapshot before showing a model with stale ink.
+  if(!data.paint&&(hero?.id!==data.id||hero.sourceRevision!==data.revision)){bus.postMessage({type:'hello'});return;}
   const token=++waiting;
   const obj=await asset(data.id);
   if(token!==waiting)return;
   hero=obj;style=data.style;started=data.started;departure=data.departure;
-  renderInk(hero,data.edits);
+  if(data.paint){obj.ink.putImageData(data.paint,0,0);obj.revision++;obj.sourceRevision=data.revision;}
 };
 function changed(){
   dirty=update=true;
   $('undo').disabled=!edits.length;
   $('redo').disabled=!redos.length;
+  $('clear').disabled=!edits.length;
 }
 function tool(name){
   mode=name;
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
-  $('size').disabled=mode==='fill';
+  hardness.disabled=mode==='fill';
+  $('cursor').hidden=true;
   $('hint').textContent=mode==='fill'?'Tap your hero to colour the whole animal.':
     mode==='erase'?'Rub over the paint to uncover the original markings.':'Draw on your hero to add colour.';
 }
@@ -107,8 +123,11 @@ async function choose(spec){
   catch{assets.delete(spec.id);notify('The animal could not load. Please try again.');return;}
   if(token!==waiting)return;
   hero=obj;style={};edits=[];redos=[];started=Date.now();departure=0;
-  renderInk(hero,edits);
-  $('name').textContent=spec.name;
+  image=hero.ink.createImageData(hero.width,hero.height);
+  strength=new Uint8Array(hero.width*hero.height);
+  hero.ink.clearRect(0,0,hero.width,hero.height);hero.revision++;
+  lastRevision=-1;
+  $('name').textContent=spec.name.toLowerCase();
   $('angle').textContent=spec.id==='shark'?'Side view · both sides':'Top view';
   $('sliders').replaceChildren();
   for(const {label,key,min,max} of spec.controls){
@@ -116,14 +135,14 @@ async function choose(spec){
     el.innerHTML='<span class="lab">'+label+' <output></output></span><input type="range" step="1" min="'+Math.round(min*100)+'" max="'+Math.round(max*100)+'" value="100" aria-label="'+label+'">';
     const input=el.querySelector('input');
     input.oninput=()=>{
-      style[key]=input.valueAsNumber/100;progress(input);
+      previous=null;style[key]=input.valueAsNumber/100;progress(input);
       el.querySelector('output').textContent=input.value+'%';
       input.setAttribute('aria-valuetext',input.value+'%');
       dirty=update=true;
     };
     $('sliders').append(el);input.oninput();
   }
-  $('size').value=6;progress($('size'));
+  hardness.value=defaultHardness;hardness.oninput();
   tool('brush');select($('colors').firstElementChild);
   show('paint');changed();editor.draw(hero,style);send();
 }
@@ -140,9 +159,14 @@ function init(){
   for(const b of $('modes').children)b.onclick=()=>tool(b.dataset.mode);
   $('back').onclick=reset;
   $('reset').onclick=()=>{for(const el of $('sliders').querySelectorAll('input')){el.value=100;el.oninput();}};
-  $('size').oninput=()=>progress($('size'));
-  $('undo').onclick=()=>{if(edits.length){redos.push(edits.pop());renderInk(hero,edits);changed();}};
-  $('redo').onclick=()=>{if(redos.length){edits.push(redos.pop());renderInk(hero,edits);changed();}};
+  hardness.oninput=()=>{
+    progress(hardness);
+    $('hardness-value').textContent=hardness.value+'%';
+    hardness.setAttribute('aria-valuetext',hardness.value+'%');
+  };
+  $('undo').onclick=()=>restore(edits,redos);
+  $('redo').onclick=()=>restore(redos,edits);
+  $('clear').onclick=()=>{finish();remember();image.data.fill(0);showPaint();};
   $('release').onclick=()=>{
     if(!hero||departure)return;
     finish();departure=Date.now()+120;show('release');send();
@@ -167,7 +191,8 @@ function init(){
   const canvas=$('paint');
   canvas.oncontextmenu=e=>e.preventDefault();
   canvas.onpointerdown=e=>{
-    if(activePointer!=null||e.button!==0||!hero)return;
+    if(activePointer!=null||e.button!==0||!hero||departure)return;
+    if(dirty)editor.draw(hero,style);
     activePointer=e.pointerId;canvas.setPointerCapture(e.pointerId);
     previous=null;trace=null;stroke(e);
   };
@@ -180,49 +205,42 @@ function init(){
   canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
     if(e.pointerId===activePointer)finish();
   };
-  new ResizeObserver(()=>{dirty=true;}).observe(canvas);
+  new ResizeObserver(()=>{previous=null;dirty=true;}).observe(canvas);
 }
 function finish(){
   activePointer=previous=trace=null;$('cursor').hidden=true;
 }
-function diameter(){
-  const c=$('paint');return Math.max(4,Math.min(c.clientWidth,c.clientHeight)*$('size').valueAsNumber/100);
-}
+function diameter(){return brushDiameter(editor.side());}
 function cursor(e,d){
   const c=$('cursor'),r=$('paint').getBoundingClientRect();
   c.hidden=mode==='fill';
-  Object.assign(c.style,{left:e.clientX-r.left+'px',top:e.clientY-r.top+'px',width:d+'px',height:d+'px',background:mode==='erase'?'#ffffff55':colour+'aa'});
+  Object.assign(c.style,{left:e.clientX-r.left+'px',top:e.clientY-r.top+'px',
+    width:d+'px',height:d+'px',background:brushPreview(mode==='erase'?'#ffffff':colour,hardness.valueAsNumber)});
 }
 function stroke(e){
-  const d=diameter(),rect=$('paint').getBoundingClientRect(),{ink,width,height}=hero;
+  const rect=$('paint').getBoundingClientRect(),d=diameter();
   cursor(e,d);
-  const x=e.clientX-rect.left,y=e.clientY-rect.top, [x0,y0]=previous||[x,y];
-  previous=[x,y];
-  if(mode==='fill'&&trace)return;
-  // Interpolate in touch space before looking up each dab. Never connect
-  // the UVs on opposite edges of a fin or across a gap in the silhouette.
-  const count=Math.max(1,Math.ceil(Math.hypot(x-x0,y-y0)/Math.max(1,d*.16)));
-  for(let i=1;i<=count;i++){
-    const hit=editor.sample((x0+(x-x0)*i/count)/rect.width,(y0+(y-y0)*i/count)/rect.height);
-    if(!hit)continue;
-    if(!trace){
-      trace={mode,colour,r:editor.brush(d)/2,points:[]};
-      edits.push(trace);redos=[];
+  const b=[e.clientX-rect.left,e.clientY-rect.top];
+  if(!editor.hit(b[0]/rect.width,b[1]/rect.height)){previous=null;return;}
+  if(!trace){
+    const rgb=[1,3,5].map(i=>parseInt(colour.slice(i,i+2),16));
+    strength.fill(0);
+    trace={mode,erase:mode==='erase',before:remember(),strength,rgb,hardness:hardness.valueAsNumber};
+    if(mode==='fill'){
+      const pixels=image.data;
+      for(let i=0;i<pixels.length;i+=4){
+        pixels[i]=rgb[0];pixels[i+1]=rgb[1];pixels[i+2]=rgb[2];pixels[i+3]=255;
+      }
+      showPaint();return;
     }
-    ink.globalCompositeOperation=trace.mode==='erase'?'destination-out':'source-over';
-    ink.fillStyle=trace.colour;
-    if(trace.mode==='fill'){ink.fillRect(0,0,width,height);break;}
-    trace.points.push(...hit);
-    ink.beginPath();ink.arc(...hit,trace.r,0,Math.PI*2);ink.fill();
   }
-  if(trace){hero.revision++;changed();}
+  if(trace.mode==='fill')return;
+  const surface=editor.surface();
+  surface.diameter=d;
+  if(paintSegment(surface,trace,image.data,previous||b,b))showPaint();
+  previous=b;
 }
 
-for(let i=0;i<55;i++){
-  const dot=document.createElement('i'),r=1+Math.random()*3;
-  dot.style.cssText='left:'+Math.random()*100+'%;animation-duration:'+(16+Math.random()*21)+'s;animation-delay:-'+Math.random()*36+'s;opacity:'+(.075+Math.random()*.32)+';width:'+r+'px;height:'+r+'px';
-  $('plankton').append(dot);
-}
 let lastDraw=0,lastSent=0;
 function run(ms){
   requestAnimationFrame(run);
@@ -231,7 +249,7 @@ function run(ms){
   if(elapsed>=duration||(!display&&now-lastTouch>180000))return reset();
   if(!display){
     if(dirty&&!departure){editor.draw(hero,style);dirty=false;}
-    if(update&&ms-lastSent>=55){send();lastSent=ms;}
+    if(update&&ms-lastSent>=80){send();lastSent=ms;}
   }
   if(ms-lastDraw>(viewer.gpu?12:30)){
     viewer.draw(hero,style,(now-started)/1000,elapsed);lastDraw=ms;
@@ -239,6 +257,7 @@ function run(ms){
 }
 if(display){
   show('projector');bus?.postMessage({type:'hello'});
+  setInterval(()=>bus?.postMessage({type:'present',started,revision:hero?.sourceRevision}),5000);
   if(!installed)document.addEventListener('dblclick',()=>document.documentElement.requestFullscreen?.());
-}else{init();reset();}
+}else{init();reset();bus?.postMessage({type:'editor'});}
 requestAnimationFrame(run);

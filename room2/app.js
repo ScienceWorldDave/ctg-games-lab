@@ -1,6 +1,7 @@
 import {advanceTank,departure} from './tank.js';
 import {ribbonGLSL,chart,W,H,member,population as countFor,extent} from './dist/school-design.js';
 import {pilchard,randomStream} from './dist/pelagia-mesh.js';
+import {brushDiameter,paintSegment,brushPreview,defaultHardness} from './dist/kiosk-brush.js';
 const bridge=window.kiosk,role=new URLSearchParams(location.search).get('role')||'editor';
 const editor=role!=='projector',projector=role!=='editor',tau=2*Math.PI;
 document.body.className=role;
@@ -18,7 +19,7 @@ const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),mix=(a,b,t)=>a+(b-a)*t,smooth
 const {triangles,geometry}=chart(pilchard());
 // Project each atlas texel back onto the visible, morphed fish silhouette.
 // A depth map prevents a stroke on the near flank from painting the far flank.
-const side=1,brush=38;
+const side=1;
 const pixels=W*H,texelTri=new Int16Array(pixels).fill(-1),weights=new Float32Array(pixels*2),activeTexels=[];
 function raster(a,b,c,w,h,fn){
  const den=(b.y-c.y)*(a.x-c.x)+(c.x-b.x)*(a.y-c.y);if(Math.abs(den)<1e-7)return;
@@ -33,9 +34,10 @@ triangles.forEach((tr,ti)=>raster(...tr,W,H,(i,a,b)=>{texelTri[i]=ti;weights[2*i
 for(let i=0;i<pixels;i++)if(texelTri[i]>=0)activeTexels.push(i);
 const canvasPaint=$('pf-paint'),paint=document.createElement('canvas');paint.width=W;paint.height=H;
 const pc=paint.getContext('2d',{willReadFrequently:true});
-let image=pc.createImageData(W,H),textureVersion=1,active='#e66c44',drawing=false,last=null,undo=[];
+let image=pc.createImageData(W,H),textureVersion=1,active='#e66c44',drawing=null,undo=[];
 const projX=new Float32Array(pixels),projY=new Float32Array(pixels),visible=new Uint8Array(pixels);
-let mappedKey='';
+const strength=new Uint8Array(pixels);
+let mappedKey='',brush=0,hitDepth,hitWidth,hitHeight;
 function morph(v){
  const p=v.p.slice(),a=v.anchor;
  if(v.part===1){p[1]=a[1]+(p[1]-a[1])*state.tail;p[2]=a[2]+(p[2]-a[2])*state.tail;}
@@ -59,6 +61,14 @@ function ensureProjection(){
  const fit=paintFit(w,h),k=fit*h*.5,depth=new Float32Array(w*h).fill(-Infinity);
  const screen=triangles.map(tr=>tr.map(v=>{const p=morph(v);return {x:w*.5-side*p[2]*k,y:h*.5-p[1]*k,d:Math.abs(p[0])};}));
  screen.forEach(tr=>raster(...tr,w,h,(i,a,b,c)=>{const d=tr[0].d*a+tr[1].d*b+tr[2].d*c;if(d>depth[i])depth[i]=d;}));
+ // Size the brush from the current fish, independent of the display resolution.
+ let left=w,right=0,top=h,bottom=0;
+ for(const tr of screen)for(const {x,y} of tr){
+  left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+ }
+ brush=brushDiameter(Math.max(right-left,bottom-top));
+ hitDepth=depth;hitWidth=w;hitHeight=h;
+ if(drawing)drawing.last=null;
  for(const i of activeTexels){
   const tr=screen[texelTri[i]],a=weights[2*i],b=weights[2*i+1],c=1-a-b;
   const x=tr[0].x*a+tr[1].x*b+tr[2].x*c,y=tr[0].y*a+tr[1].y*b+tr[2].y*c,d=tr[0].d*a+tr[1].d*b+tr[2].d*c;
@@ -71,8 +81,20 @@ function ensureProjection(){
  }
 }
 const palette=['#ed584d','#ff8c36','#ffd54b','#9cdc55','#19c398','#34c9eb','#407dea','#a279ed','#f076bf','#f8f9ec','#202436'];
+const cursor=$('pf-brush-cursor'),hardness=$('pf-hardness');
+function previewBrush(){
+ cursor.style.background=brushPreview(active,hardness.valueAsNumber);
+}
+hardness.oninput=()=>{
+ fill(hardness);
+ $('pf-hardness-value').textContent=hardness.value+'%';
+ hardness.setAttribute('aria-valuetext',hardness.value+'%');
+ previewBrush();
+};
+hardness.value=defaultHardness;hardness.oninput();
 function setColor(color){
  active=color;root.style.setProperty('--ink',color);
+ previewBrush();
  for(const b of root.querySelectorAll('.swatch'))b.setAttribute('aria-pressed',String(color===b.dataset.color));
 }
 for(const c of palette){
@@ -86,35 +108,42 @@ for(const b of root.querySelectorAll('[data-species]'))b.onclick=()=>{
  state.species=Number(b.dataset.species);
  for(const btn of root.querySelectorAll('[data-species]'))btn.setAttribute('aria-pressed',String(btn===b));
 };
-function remember(){undo.push(new Uint8ClampedArray(image.data));if(undo.length>10)undo.shift();}
+function remember(){undo.push(new Uint8ClampedArray(image.data));if(undo.length>10)undo.shift();return undo.at(-1);}
 function getPoint(e){const r=canvasPaint.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];}
-function stroke(a,b){
- ensureProjection();
- const r=brush*.5,loX=Math.min(a[0],b[0])-r-1,hiX=Math.max(a[0],b[0])+r+1,loY=Math.min(a[1],b[1])-r-1,hiY=Math.max(a[1],b[1])+r+1;
- const dx=b[0]-a[0],dy=b[1]-a[1],len=dx*dx+dy*dy;
- const rgb=[parseInt(active.slice(1,3),16),parseInt(active.slice(3,5),16),parseInt(active.slice(5,7),16)];
- let changed=0;
- for(const i of activeTexels){
-  if(!visible[i])continue;
-  const x=projX[i],y=projY[i];if(x<loX||x>hiX||y<loY||y>hiY)continue;
-  const t=len>0?clamp(((x-a[0])*dx+(y-a[1])*dy)/len):0,dist=Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t);
-  const alpha=clamp((r+.7-dist)/1.4);if(alpha<=0)continue;
-  const j=4*i,old=image.data[j+3]/255,newAlpha=alpha+old*(1-alpha);
-  for(let k=0;k<3;k++)image.data[j+k]=(rgb[k]*alpha+image.data[j+k]*old*(1-alpha))/newAlpha;
-  image.data[j+3]=newAlpha*255;changed++;
+function stroke(b){
+ // Only touches centred on the silhouette can lay down paint. Do not join
+ // separate parts of a stroke across an excursion outside the fish.
+ const ix=Math.floor(b[0]),iy=Math.floor(b[1]);
+ if(ix<0||iy<0||ix>=hitWidth||iy>=hitHeight||!Number.isFinite(hitDepth[iy*hitWidth+ix])){
+  drawing.last=null;return;
  }
+ if(!drawing.before){drawing.before=remember();strength.fill(0);}
+ const a=drawing.last||b;
+ drawing.last=b;
+ const surface={activeTexels,visible,projX,projY,diameter:brush};
+ const changed=paintSegment(surface,drawing,image.data,a,b);
  if(changed){root.classList.add('painted');pc.putImageData(image,0,0);textureVersion++;}
 }
-const cursor=$('pf-brush-cursor');
-canvasPaint.onpointerdown=e=>{if(e.button!==0||drawing)return;e.preventDefault();canvasPaint.setPointerCapture(e.pointerId);remember();drawing=e.pointerId;last=getPoint(e);stroke(last,last);};
-canvasPaint.onpointermove=e=>{
- const p=getPoint(e);cursor.style.display=e.pointerType==='touch'?'none':'block';cursor.style.left=p[0]+'px';cursor.style.top=p[1]+'px';cursor.style.width=cursor.style.height=brush+'px';
- if(drawing===e.pointerId){stroke(last,p);last=p;}
+function moveBrush(e){
+ if(drawing&&drawing.id!==e.pointerId)return;
+ ensureProjection();
+ const p=getPoint(e);
+ cursor.style.display='block';cursor.style.left=p[0]+'px';cursor.style.top=p[1]+'px';
+ cursor.style.width=cursor.style.height=brush+'px';
+ if(drawing)stroke(p);
+}
+function finishStroke(){drawing=null;cursor.style.display='none';}
+canvasPaint.onpointerdown=e=>{
+ if(e.button!==0||drawing)return;
+ e.preventDefault();canvasPaint.setPointerCapture(e.pointerId);
+ drawing={id:e.pointerId,strength,rgb:[1,3,5].map(i=>parseInt(active.slice(i,i+2),16)),hardness:hardness.valueAsNumber};
+ moveBrush(e);
 };
+canvasPaint.onpointermove=moveBrush;
 canvasPaint.onpointerleave=()=>{cursor.style.display='none';};
-canvasPaint.onpointerup=canvasPaint.onpointercancel=e=>{if(drawing!==e.pointerId)return;drawing=false;last=null;cursor.style.display='none';};
-$('pf-undo').onclick=()=>{if(undo.length){image.data.set(undo.pop());pc.putImageData(image,0,0);textureVersion++;}};
-$('pf-clear').onclick=()=>{root.classList.remove('painted');remember();image.data.fill(0);pc.putImageData(image,0,0);textureVersion++;};
+canvasPaint.onpointerup=canvasPaint.onpointercancel=canvasPaint.onlostpointercapture=e=>{if(drawing?.id===e.pointerId)finishStroke();};
+$('pf-undo').onclick=()=>{finishStroke();if(undo.length){image.data.set(undo.pop());pc.putImageData(image,0,0);textureVersion++;}};
+$('pf-clear').onclick=()=>{finishStroke();root.classList.remove('painted');remember();image.data.fill(0);pc.putImageData(image,0,0);textureVersion++;};
 // Preserve Pelagia's local-space skin equations and travelling-wave locomotion.
 // Render in an isolated black studio rather than the original gallery's underwater light field.
 const vertexShader=`#version 300 es
@@ -257,7 +286,11 @@ void main(){vec2 a=dFdx(before),b=dFdy(before);float f=abs(a.x*b.y-b.x*a.y)*512.
 function createRenderer(canvas,error,isPaint=false){
  const gl=canvas.getContext('webgl2',{alpha:false,antialias:true,premultipliedAlpha:false});
  function fail(e){console.error(e);error.style.display='block';}
- if(!gl){fail('WebGL 2 not available');return null;}
+ if(!gl){
+  if(role==='preview'&&bridge?.previewRenderer&&location.protocol!=='file:')
+   return bridge.previewRenderer(canvas,isPaint,{triangles,morph,raster,state,image,W,H,version:()=>textureVersion});
+  fail('WebGL 2 not available');return null;
+ }
  function compile(type,source){const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));return sh;}
  try{
  const prog=gl.createProgram();gl.attachShader(prog,compile(gl.VERTEX_SHADER,vertexShader));gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,fragmentShader));gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.useProgram(prog);
@@ -338,7 +371,8 @@ function sendEdits(now){
  sentVersion=textureVersion;lastEdit=now;lastSent=key;
 }
 function reset(){
- lastAction=performance.now();dirty=drawing=drag=false;
+ lastAction=performance.now();dirty=drag=false;finishStroke();
+ hardness.value=defaultHardness;hardness.oninput();
  undo.length=0;image.data.fill(0);pc.putImageData(image,0,0);textureVersion++;
  setColor(palette[0]);root.classList.remove('painted');
  yaw=Math.PI/2;manualUntil=0;

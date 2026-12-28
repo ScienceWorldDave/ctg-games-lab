@@ -10,7 +10,7 @@ const mime={
 // The installer and the local server share a list of public renderer assets.
 // The station has no Room 3 transport, settings, or gallery endpoints.
 export function heroAssets(base){
-  const files=['pelagia-mesh','pelagia-turtle','pelagia-whale','spatial','game','pads','forest']
+  const files=['kiosk-brush','pelagia-mesh','pelagia-turtle','pelagia-whale','spatial','game','pads','forest']
     .map(name=>'dist/'+name+'.js');
   function collect(folder){
     for(const entry of readdirSync(path.join(base,folder),{withFileTypes:true})){

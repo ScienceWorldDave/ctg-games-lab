@@ -1,4 +1,5 @@
 import {timing} from '../school-design.js';
+import {previewRenderer} from './soft-fish.js';
 const view=document.querySelector('#view');
 view.onclick=()=>{
  const solo=document.body.classList.toggle('solo');
@@ -8,6 +9,7 @@ let receive;
 const status=busy=>receive({type:'status',ready:!busy,busy,idle:120,
  text:busy?'Swimming away…':'Simulation · Ready'});
 window.kiosk={
+ previewRenderer,
  listen(fn){receive=fn},
  pulse(){},edit(){},
  ready(){receive({type:'initialized'});status(false)},

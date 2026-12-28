@@ -7,6 +7,30 @@ for(const reduced of [true,false]){
   const mesh=seaTurtle(reduced),{vertices:v,indices}=mesh;
   assert(v.every(Number.isFinite));
   assert(indices.every(i=>i<v.length/10));
+  // Both almond apertures tilt up towards the temples. Check the
+  // exposed lens, excluding the broader folds of the pale eyelids.
+  const eyes=[[],[]],mouth=[];
+  for(let i=0;i<v.length;i+=10){
+    const x=v[i],y=v[i+1],z=v[i+2],kind=v[i+9];
+    if(kind===34)eyes[Number(x>0)].push({y,z});
+    // On the full mesh the third paint coordinate is the signed
+    // distance to the jaw line, expressed in millimetres.
+    if(!reduced&&kind===32&&z<-.72&&Math.abs(v[i+8])<2)mouth.push({y,z});
+  }
+  assert(eyes[0].length>0&&eyes[0].length===eyes[1].length);
+  for(const eye of eyes){
+    eye.sort((a,b)=>a.z-b.z);
+    const front=eye[0],rear=eye.at(-1);
+    assert(rear.z-front.z>.036&&rear.z-front.z<.044);
+    assert(rear.y-front.y>.017&&rear.y-front.y<.026);
+    const h=eye.map(p=>p.y);
+    assert(Math.max(...h)-Math.min(...h)<.032,'Keep the eye narrow');
+  }
+  if(!reduced){
+    assert(mouth.some(p=>p.z<-.831)&&mouth.some(p=>p.z>-.73),'Continuous beak to cheek span');
+    assert(mouth.every(p=>p.y<-.038),'Keep the beak seam near the chin');
+    assert(mouth.filter(p=>p.z>-.778&&p.z<-.74).every(p=>p.y<-.059));
+  }
   const pose={p:[0,0,0],yaw:0,pitch:0,bank:0};
   let low=Infinity,high=-Infinity,radius=0;
   for(let frame=0;frame<72;frame++){

@@ -4,6 +4,11 @@ process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 rmSync('_site',{recursive:true,force:true});
 mkdirSync('_site/room2',{recursive:true});
 for(const name of ['index.html','app.js','tank.js','style.css'])cpSync('room2/'+name,'_site/room2/'+name);
+cpSync('heroes','_site/heroes',{recursive:true,filter:p=>!p.endsWith('windows')});
+for(const name of ['model.js','app.js']){
+ const path='_site/heroes/'+name;
+ writeFileSync(path,readFileSync(path,'utf8').replaceAll("'../dist/","'../"));
+}
 cpSync('preview','_site/room2',{recursive:true});
 cpSync('dist','_site',{recursive:true,filter:p=>!/(release|layout)\.json$/.test(p)});
 function inject(file,marker,replacement){
@@ -11,7 +16,7 @@ function inject(file,marker,replacement){
  if(!html.includes(marker))throw Error('Missing preview hook '+marker);
  writeFileSync(file,html.replace(marker,replacement));
 }
-inject('_site/index.html','</header>','<a class="open-editor" href="./room2/">Room 2 kiosk</a></header>');
+inject('_site/index.html','</header>','<a class="open-editor" href="./room2/">Room 2 kiosk</a><a class="open-editor" href="./heroes/">Hero kiosk</a></header>');
 inject('_site/index.html','</head>','<style>.masthead{flex-wrap:wrap}</style></head>');
 inject('_site/room2/index.html','<script type="module" src="./app.js"></script>',`
 <link rel="stylesheet" href="./preview.css">

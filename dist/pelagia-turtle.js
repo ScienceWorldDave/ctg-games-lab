@@ -63,7 +63,7 @@ export function seaTurtle(reduced=false){
     }
   }
   // Rounded marginal keel, cream plastron, soft shoulder and pelvic folds.
-  const ivory=[.925,.864,.709],leather=[.435,.414,.335],ink=[.076,.062,.037];
+  const ivory=[.925,.864,.709],leather=[.435,.414,.335];
   g.grid(100,24,29,ivory,(u,v)=>{
     const a=tau*u,r=sin(PI*v*.5);
     const p=shell(r*sin(a),r*cos(a),true);
@@ -104,64 +104,119 @@ export function seaTurtle(reduced=false){
       },-s);
     }
   }
-  // Sectioned skull and wrinkled throat. The chin retracts under a
-  // slightly overhanging beak. Keep the eyes set into the side planes.
-  const skull=[
-    [.326,.127,-.052,.083],[.414,.117,-.042,.086],[.472,.102,-.029,.085],
-    [.512,.089,-.015,.075],[.555,.087,-.006,.074],[.586,.099,.003,.086],
-    [.631,.107,.013,.094],[.676,.105,.018,.095],[.714,.096,.017,.089],
-    [.754,.082,.011,.078],[.785,.066,.007,.062],[.807,.042,-.002,.047],
-    [.819,.028,-.009,.035],[.825,0,-.016,0]
-  ];
-  function head(u,v){
-    const t=v*(skull.length-1),i=min(skull.length-2,Math.floor(t));
-    const [z,w,y,h]=skull[i].map((a,j)=>mix(a,skull[i+1][j],t-i)),a=tau*u;
-    const folds=z*285+2.7*sin(a)+1.1*cos(3*a+z*42);
-    const fold=1+(.023*sin(folds)-.012*cos(1.74*folds))*smooth((.602-z)*24);
-    const x=w*cos(a)*fold*(1+.12*sin(a)**2);
-    return [x,y+h*sin(a)*fold,-z];
-  }
-  g.grid(64,104,32,(u,v,[x,y,z])=>{
-    const top=smooth((sin(tau*(u-.25))+.50)*2.15)*smooth((-z-.456)*9);
-    if(reduced){
-      const dark=top*(.864+.185*sin(57*u+31*v)+.134*cos(23*u-42*v));
-      return [.92-.68*dark,.839-.608*dark,.696-.508*dark];
-    }
-    // Put the only polar texture seam underneath the jaw.
-    const angle=u-.25;
-    return [angle*12,-z*22,top];
-  },(u,v)=>head(u-.25,v),-1);
-  for(const s of [-1,1]){
-    const lip=t=>[s*.081*sin(1.54*t),-.014-.013*(1-t)**5-.009*t*t,-.831+.089*t*t];
-    for(const jaw of [-1,1]){
-      g.grid(30,14,33,jaw===1?[.717,.609,.423]:ivory,(u,v)=>{
-        const [x,y,z]=lip(u),bevel=sin(v*PI);
-        return [x*(1+.056*bevel-.18*v*v),y+jaw*(.0014+(jaw<0?.041:.051)*sin(v*PI*.57))*(1-.41*u),
-          z+.038*v*v-.002*bevel+(jaw<0?.006:0)];
-      },s*jaw);
-    }
-    g.tube(Array.from({length:25},(_,i)=>lip(i/24)),t=>.0028*(1-.62*t),33,ink);
-    g.oval([s*.025,.048,-.796],[.007,.0046,.006],33,ink,16);
-    // A raised brow shields the upper part of a deep black cornea.
-    const eye=(x,y,z)=>[s*(.093+.866*x+.5*z),.037+y,-.711-.5*x+.866*z];
-    g.grid(48,16,33,(u,v)=>{
-      const a=tau*u,h=sin(a);
-      const k=.34+.28*h+.063*cos(5*a);
-      return [.173+.39*k,.137+.34*k,.089+.21*k];
-    },(u,v)=>{
-      const a=tau*u,b=tau*v;
-      return eye(.001+.009*sin(b)-.006*cos(b)+.003*sin(a),(.032+.009*cos(b))*sin(a),(.038+.010*cos(b))*cos(a));
-    },-s);
-    g.grid(52,22,34,(u,v)=>{
-      const r=sin(v*PI*.5),k=.73+.17*cos(u*183)+.096*cos(u*91);
-      return r>.91||r<.65?[.037,.031,.021]:[.382*k,.275*k,.133*k];
-    },(u,v)=>{
-      const a=tau*u,b=PI*v*.5;
-      return eye(.015*cos(b)+.002,.028*sin(a)*sin(b),.033*cos(a)*sin(b));
-    },s);
-    g.oval(eye(.0158,.009,-.009),[.0018,.0024,.0027],34,[.84,.93,.97],10);
-  }
+  turtleHead(g,reduced);
   return g.finish();
+}
+
+// Silhouette measured in millimetres from the nose. Each station holds
+// distance aft, half width, crown and chin. The cheek is broader above
+// the lower jaw. A monotone curve keeps the blunt muzzle and chin smooth.
+const headProfile=[
+  [0,0,-13,-13],[1,14,5,-32],[5,31,17,-45],[12,46,27,-52],
+  [23,58,36,-60],[45,73,53,-66],[71,86,70,-71],[98,94,79,-75],
+  [136,101,85,-82],[174,102,85,-90],[218,99,83,-93],[252,93,80,-93],
+  [283,87,71,-85],[319,88,56,-88],[367,102,51,-111],
+  [426,116,44,-128],[514,127,31,-135]
+];
+function section(d){
+  const n=headProfile.length-1;
+  let j=0;
+  while(j<n-1&&headProfile[j+1][0]<d)j++;
+  const b=headProfile[j],c=headProfile[j+1],h=c[0]-b[0],t=clamp((d-b[0])/h);
+  function span(k){
+    const sec=i=>(headProfile[i+1][k]-headProfile[i][k])/(headProfile[i+1][0]-headProfile[i][0]);
+    const avg=(x,y)=>x*y<=0?0:2*x*y/(x+y);
+    const m=sec(j),a=j?avg(sec(j-1),m):m,e=j<n-1?avg(m,sec(j+1)):m;
+    return mix(b[k],c[k],smooth(t))+h*t*(1-t)*(a*(1-t)-e*t);
+  }
+  const top=span(2),chin=span(3);
+  return [span(1),.5*(top+chin),.5*(top-chin)];
+}
+
+// The centres of the shields wrap over the crown, down the cheek and
+// into smaller dark spots at the jaw. Mirror the arrangement across the
+// skull. Surface pigment and weathering vary independently on each side.
+const shields=[
+  [21,22],[52,58],[109,42],[163,59],[196,66],[230,67],
+  [50,87],[124,94],[207,104],[39,132],[113,151],[196,163],
+  [83,3],[139,18],[181,19],[228,27],[139,-8],[178,-8],[229,-11],
+  [133,-20],[162,-23],[194,-20],[232,-29],
+  [114,-47],[147,-50],[180,-51],[203,-44],[235,-57],
+  [158,-68],[201,-65],[165,-99],[227,-100],[39,6],[47,10],[51,20],[58,21],[65,25],[70,30],[76,24],
+  [81,29],[89,22],[98,24],[112,22],[38,-7],[47,-23],[60,-27],[77,-31],[94,-31]
+];
+function mouthAt(t){return -41-13*(1-Math.exp(-t/25))-.137*t;}
+function faceWidth(d,y,sectionAtD=section(d)){
+  const [w,m,h]=sectionAtD;
+  const k=h?(y-m)/h:0;
+  const mouth=Math.exp(-((y-mouthAt(d))**2)/19)*(1-smooth((d-90)/60));
+  return max(0,w*pow(max(0,1-abs(k)**2.45),1/2.45)*(1+.047*k)-1.15*mouth);
+}
+
+function turtleHead(g,reduced){
+  function skull(u,v){
+    const d=514*v*v,a=tau*(u-.25),profile=section(d),[,m,h]=profile;
+    const y=m+h*sin(a),x=faceWidth(d,y,profile);
+    // Bilateral nasal pits let the light graze the raised leading rim.
+    const nostril=y>0?2.2*Math.exp(-((d-8)**2/19+(x-23)**2/34)):0;
+    const folds=d*.285+2.7*sin(a)+1.1*cos(3*a-d*.042);
+    const w=smooth((d-239)/91),f=1+w*(.023*sin(folds)-.012*cos(1.74*folds));
+    return [(cos(a)<0?-1:1)*x*f*.001,(m+(y-m)*f-nostril)*.001,(d-840)*.001];
+  }
+  // Chart coordinates extend past the profile to keep the markings at
+  // full scale across the short snout and the flattened top of the head.
+  g.grid(80,136,32,(u,v,[x,y,z])=>{
+    const d=840+z*1000,h=y*1000;
+    const side=abs(x)*1000;
+    const a=d+min(0,side-44)*smooth((42-d)/43)*.29;
+    const b=h+max(0,82-side)*smooth((h-36)/47)*.89-max(0,75-side)*smooth((-h-27)/30)*.82;
+    if(!reduced)return [a,b,h-mouthAt(d)];
+    let first=1e5,second=1e5;
+    for(const [i,j] of shields){
+      const r=(a-i)**2+(b-j)**2;
+      if(r<first){second=first;first=r;}else second=min(second,r);
+    }
+    const pigment=smooth((sqrt(second)-sqrt(first))/6)*smooth((h-6+d*.55)/6)
+      *(1-smooth((d-240)/36))*(1-smooth((-b-62)/15));
+    const k=pigment*(1-.4*smooth((h-27)/24));
+    const seam=abs(h-mouthAt(d)),jaw=(1-smooth((d-83)/61))*(1-smooth((h-3+d*.55)/6));
+    const light=(1-.29*jaw)*(1-.54*jaw*(1-smooth(seam/6)));
+    return [(.816-.68*k)*light,(.802-.62*k)*light,(.658-.51*k)*light];
+  },skull);
+  for(const s of [-1,1]){
+    // The opening has a rounded anterior corner and tapers towards the
+    // temple. The lid and cornea share one tangent frame on the cheek.
+    function orbit(long,short,relief){
+      const d=80+.837*long-.547*short,h=-3+.547*long+.837*short;
+      return [s*(faceWidth(d,h)+relief)*.001,h*.001,(d-840)*.001];
+    }
+    function lid(u,r,relief){
+      const a=tau*u,x=cos(a),y=sin(a);
+      const long=(22+19*r)*x-2.5*r+2*r*y;
+      const short=(10.5+15*r)*y*(1-(.37-.36*r)*x*x-.16*x)-1.2*x*x+2.1*sin(3*a)*r+1.2*r*sin(4*a);
+      return orbit(long,short,relief);
+    }
+    g.grid(64,26,33,(u,r)=>{
+      const crease=pow(.5+.5*cos(21*r+1.61*sin(tau*u)+1.62*sin(4*tau*u)),6);
+      const fold=.93-.34*crease+.046*cos(12*r+2*cos(3*tau*u))+.046*cos(9*tau*u);
+      const dark=.17*smooth((r-.62)/.2)*smooth((sin(tau*u)-.1)/.18)*smooth((sin(tau*14*u)+.28)/.66);
+      const k=fold*(1-.85*dark)*(.48+.52*smooth(r*18))*(1-.21*smooth((r-.65)/.32));
+      return [k*.938,k*.921,k*.766];
+    },(u,r)=>{
+      const bulge=4.6*(1-smooth(r))+.47*sin(5.9*PI*r+sin(tau*u))*Math.exp(-1.1*r);
+      return lid(u,r,bulge+1.42*sin(tau*u)*(1-r)-.73*smooth((r-.83)/.17));
+    },s);
+    g.grid(64,18,34,(u,r)=>{
+      const x=r*23*cos(tau*u),y=r*11.6*sin(tau*u);
+      const l=Math.hypot(x,y),k=smooth((l-5.1)/1.32)*(.77+.086*cos(u*147)+.056*sin(83*u)+.21*sin((l-7)*2.2));
+      const glint=smooth((x-8)/10);
+      return [.017+.087*k+.27*glint,.027+.223*k+.43*glint,.044+.253*k+.54*glint];
+    },(u,r)=>{
+      const a=tau*u,x=cos(a),y=sin(a);
+      const long=23*x*r,short=(11.6*y*(1-.37*x*x-.24*x)-1.2*x*x)*r;
+      return orbit(long,short,8.16-4.84*r*r+1.41*y*r);
+    },s);
+  }
 }
 
 // Five stages observed in free-swimming green turtles (PMC9622894,
@@ -290,11 +345,72 @@ export const turtleMaterialGLSL=`
       base=mix(base,vec3(.584,.473,.292),.63*smoothstep(.973,.996,scale));
       n=bump(n,horn-.26*joint+.041*grit,.0022*detail);
       spec=.086+.045*wear;gloss=31.;
-    }else if(kind==30||kind==31||kind==32){
-      // Polygonal scales over the paddles and head, breaking down into
-      // folded pebbly skin at the neck. Dark centres sit inside pale edges.
-      bool head=kind==32;
-      float face=head?smoothstep(.533,.635,-L.z):1.;
+    }else if(kind==32){
+      // A varying field of large forehead shields, smaller cheek scales
+      // and pebbled neck. Every feature uses rest space through the nod.
+      float d=840.+1000.*L.z,y=1000.*L.y;
+      vec2 uv=C.xy;
+      vec2 pores=uv+.18*vec2(L.x*1000.,abs(L.x)*1000.);
+      float grain=noise(pores*.32);
+      float fine=noise(pores*.69);
+      float wash=noise(pores*.066);
+      float age=noise(pores*.112+grain*.39);
+      uv+=1.8*(vec2(noise(uv*.085),noise(uv*.108+46.))-.5)+.56*(grain-.5);
+      const vec2 marks[${shields.length}]=vec2[](${shields.map(([d,h])=>'vec2('+d+'.,'+h+'.)').join(',')});
+      float first=1.e5,second=1.e5;
+      vec2 shield=vec2(0.);
+      for(int j=0;j<${shields.length};j++){
+        vec2 delta=marks[j]-uv;
+        float r=dot(delta,delta);
+        if(r<first){second=first;first=r;shield=marks[j];}
+        else second=min(second,r);
+      }
+      float gap=sqrt(second)-sqrt(first);
+      vec2 orbital=uv-vec2(80.,-3.);
+      orbital=vec2(dot(orbital,vec2(.837,.547)),dot(orbital,vec2(-.547,.837)));
+      float surround=1.-smoothstep(.77,1.15,length(orbital/vec2(61.,46.)));
+      float thick=1.38+1.16*grain+.76*fine+.138*max(0.,-17.-y)+.47*surround;
+      float aa=clamp(fwidth(gap)*.55,.65,4.8);
+      float edge=smoothstep(thick-aa,thick+aa,gap-.51*max(0.,sqrt(first)-16.+11.*surround));
+      float beakHeight=7.-.573*d-5.1*exp(-sq((d-56.)/24.));
+      float jaw=smoothstep(-1.,1.8,y-beakHeight+1.8*age)*(1.-smoothstep(65.,79.,-uv.y));
+      float chips=smoothstep(.48,.86,.36*grain+.34*fine+.16*age+.22*wash);
+      float dye=hash(shield);
+      float ageMask=.39*dye+.29*wash+.24*age+.22*grain;
+      vec3 bone=mix(vec3(.614,.709,.477),vec3(.99,1.,.794),.26*wash+.38*grain+.36*age);
+      float olive=smoothstep(27.,44.,y+17.*ageMask-9.+11.*(dye-.5));
+      float myrtle=smoothstep(42.,51.,y+16.*(chips-.5)+8.*(age-.5));
+      vec3 pigment=mix(vec3(.004,.013,.011),vec3(.026,.055,.044),ageMask);
+      pigment=mix(pigment,mix(vec3(.051,.058,.041),vec3(.243,.156,.074),ageMask),olive);
+      pigment*=.63+.48*age+.38*fine+.13*wash;
+      pigment+=vec3(.325,.312,.137)*chips*smoothstep(165.,242.,d);
+      pigment=mix(pigment,pigment*vec3(.43,.64,.28),smoothstep(219.,246.,d));
+      pigment=mix(pigment,vec3(.123,.103,.042),smoothstep(10.,33.,y+18.*(grain-.5))*(1.-smoothstep(34.,43.,d)));
+      pigment*=1.-.59*(1.-myrtle)*smoothstep(.24,.71,1.2*grain+fine-.61);
+      float spot=mix(.80,edge,detail)*jaw;
+      float lid=length(orbital/vec2(42.,23.));
+      spot*=smoothstep(.92,1.034,lid);
+      vec3 cheek=mix(bone,pigment,spot);
+      cheek*=.62+.38*smoothstep(.12,1.71+fwidth(gap),gap);
+      cheek*=.54+.46*smoothstep(.91,1.07,lid);
+      // The horny rhamphotheca forms the entire lower muzzle. Its thin
+      // closed cutting edge runs close to the chin, below the eye.
+      vec3 keratin=mix(vec3(.152,.137,.121),vec3(.315,.314,.226),.25*wash+.26*grain+.27*age+.22*fine);
+      float beak=(1.-smoothstep(104.,149.,d))*(1.-smoothstep(-6.,-1.,y-beakHeight+1.8*age));
+      float mouth=1.-smoothstep(.21,1.7+fwidth(C.z),abs(C.z));
+      cheek=mix(cheek,keratin,beak*smoothstep(-8.,-1.,C.z))*(1.-.68*mouth*(1.-smoothstep(78.,132.,d)));
+      float folds=.5+.5*sin(d*.386+1.1*sin(y*.047+d*.16)+1.8*sin(y*.051+d*.03)+1.59*age);
+      float crease=pow(folds,10.)*smoothstep(217.,255.,d);
+      float pebble=smoothstep(.539,.648,noise(vec2(d*.198,y*.118))+.25*(grain-.5));
+      vec3 neck=bone*(.76+.22*folds+.21*grain-.62*crease)*(1.-pebble*smoothstep(-53.,0.,y)*.95);
+      base=mix(cheek,neck,smoothstep(242.,255.,d+10.*age))*(.39+.61*smoothstep(.405,.596,-L.z));
+      float nare=length(vec2((1000.*abs(L.x)-23.)*.74,d-8.));
+      float pit=(1.-smoothstep(1.62,3.82,nare))*smoothstep(0.,17.,y);
+      base*=1.-.981*pit;
+      base*=.87+.23*fine+.087*grain;
+      n=bump(n,.56*edge*jaw+.22*grain+.16*age+.143*fine-.47*mouth-.57*crease-.89*pit,.0016*detail);
+      spec=.049;gloss=36.;
+    }else if(kind==30||kind==31){
       vec2 uv=C.xy;
       uv+=.25*vec2(noise(uv*.86),noise(uv*.72+12.));
       vec2 cell=floor(uv),f=fract(uv);
@@ -310,22 +426,15 @@ export const turtleMaterialGLSL=`
       float aa=clamp(.55*fwidth(edge),.023,.25);
       float width=.049+.071*grit+.044*mottle;
       float tile=smoothstep(width-aa,width+aa,edge-.45*max(0.,first-.25));
-      float pigment=head?C.z:mix(.145+.41*mottle*mottle,C.z,smoothstep(.0,.7,C.z));
+      float pigment=mix(.145+.41*mottle*mottle,C.z,smoothstep(.0,.7,C.z));
       float marks=pigment*mix(.74,tile,detail);
       vec3 scale=mix(vec3(.016,.012,.008),vec3(.128,.098,.068),mottle*mottle);
       vec3 cream=mix(vec3(.385,.331,.211),vec3(.95,.867,.681),noise(49.*q));
       base=mix(cream,scale,marks)*(.70+.29*grit+.18*noise(q*53.));
-      if(head){
-        float folds=.5+.5*sin(-L.z*285.+2.7*sin(6.283*C.x/12.)+1.1*cos(1.571*C.x-42.*L.z));
-        vec3 neck=mix(vec3(.107,.079,.05),cream,.19+.61*noise(q*84.));
-        neck*=.66+.34*folds+.18*grit;
-        base=mix(neck,base,face)*(.38+.62*smoothstep(.405,.594,-L.z));
-      }else{
-        float root=kind==30?smoothstep(.24,.49,abs(L.x)):smoothstep(.335,.49,L.z);
-        float freckle=detail*smoothstep(.48,.92,noise(89.*q))*(1.-C.z);
-        base*=.44+.56*root;
-        base*=1.-.52*freckle;
-      }
+      float root=kind==30?smoothstep(.24,.49,abs(L.x)):smoothstep(.335,.49,L.z);
+      float freckle=detail*smoothstep(.48,.92,noise(89.*q))*(1.-C.z);
+      base*=.44+.56*root;
+      base*=1.-.52*freckle;
       n=bump(n,tile*.62+grit*.38,.0014*detail);
       spec=.066;gloss=35.;
     }else if(kind==29){
@@ -339,10 +448,18 @@ export const turtleMaterialGLSL=`
       spec=.061;
     }else{
       base=C*C;
-      if(kind==33)base*=.78+.26*grit+.17*noise(q*80.);
-      spec=kind==34?.32:.061;gloss=kind==34?105.:32.;
+      if(kind==33){
+        float pebble=noise(L.zy*439.);
+        base*=.67+.34*pebble+.24*grit;
+        n=bump(n,pebble,.00038*detail);
+      }
+      spec=kind==34?.63:.061;gloss=kind==34?105.:32.;
     }
     emission=base*vec3(.254,.278,.223)*(.79+.42*max(0.,-n.y));
+    if(kind==34){
+      float sky=pow(max(0.,dot(reflect(-v,n),normalize(vec3(-.25,.96,.35)))),17.);
+      emission+=vec3(.145,.36,.46)*sky;
+    }
 `;
 
 // The operator's software renderer uses the same metre-scale pivots and

@@ -43,14 +43,16 @@ Run `node tools/pelagia-test.mjs` to check visitor response, the dive trajectory
 
 ## Bioluminescent Forest
 
-[Enter the forest](https://ctg-games-lab.science-worl-6076.chatgpt.site/#game=forest&mode=simulate&count=2&view=inside&present=1) or [watch two visitors from above](https://ctg-games-lab.science-worl-6076.chatgpt.site/#game=forest&mode=simulate&count=2&view=gallery&people=1). In the simulator, drag to look around and tap a trunk to send a visitor to its root for six seconds. Tap a second tree to move the other visitor. Exit presentation to explore the floor map, room projection and World view. Show people adds figures to the preview only.
+[Enter the empty forest](https://ctg-games-lab.science-worl-6076.chatgpt.site/#game=forest&mode=visit&view=inside&present=1) or [see the five surfaces](https://ctg-games-lab.science-worl-6076.chatgpt.site/#game=forest&mode=visit&view=gallery&people=1). The browser starts in Tap mode. Tap the ground or floor map to stand there for six seconds. Tap a cedar to stand on its root. Try a second tree while the first visitor is still there. Drag to look around. Choose Simulator for automatic walkers. Show people adds figures to the preview only.
 
-* Walk across the floor to send a spark toward a cedar. Step onto a root or its side branches to raise a moth. Its flight follows the light across the floor, through the wall and up the trunk.
-* Stay on a root for 4.5 seconds to wake its tree. Each of the eight trees shares its charge across all visitors. The last visitor to step away starts the discharge. The default is five seconds from full. Wake two trees together to send arcs of light through the grove.
-* Pause to invite a low owl pass. Watch the buck ford the creek, graze or turn toward the clearing. The coastal forest, ferns, trillium and wood sorrel take inspiration from the Pacific Northwest. The luminous wildlife and lighting effects are fantasy.
-* Adjust trail lifetime, spore density, tree discharge time, entry waves and jump waves in Parameters. Jump waves start enabled in a fresh browser simulation and remain opt-in for the gallery. The projection accepts live tracking. Tree taps are confined to the simulator.
+* The empty grove stays in natural woodland shade. Water flows, the buck fords the creek and owls circle just beyond the walls. Only visitor activity lights the forest. After the last person leaves, the glow fades over the tree discharge time, five seconds by default.
+* A footstep sends light along the ground toward a cedar. The light stays low across the floor seam. Moths rise from roots beyond the walls. Stand still to invite a closer owl pass. The animals stay outside the room throughout their animation.
+* Stay on a root for 4.5 seconds to wake its tree. Each of the eight trees shares its charge across visitors. Wake two together to send arcs of light through the grove.
+* Adjust trail lifetime, spore density, tree discharge time, entry waves and jump waves in Parameters. Jump waves start enabled in a fresh browser simulation and remain opt-in for the gallery. The projection accepts live tracking. Tap mode runs only in the simulator.
 
-Run `node tools/forest-test.mjs` for mesh and animation checks, coverage of all four walls, clearance behind each screen, continuous root paths, cooperative activation, a 20-visitor simulation and an empty-room reset.
+The low foreground follows the measured gallery footprint, including the angled back wall. The 3D understory gains height gradually past the screens. Maple and alder leaves, cedar needles, sticks and sorrel lie over moss and gravel. The luminous effects are fantasy inspired by the Pacific Northwest.
+
+Run `node tools/forest-test.mjs` for geometry, floor height, root continuity, empty-room lighting, paired activation and a 20-visitor simulation. Run `node tools/forest-routes-test.mjs` for wing, antler, hoof and doorway clearance across both model detail levels.
 
 ## Moth Debugger
 

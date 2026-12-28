@@ -1,5 +1,6 @@
 // The entire habitat, including the footpaths, lives in one Y-up metric world.
 // The light filaments extend well behind the screens, following real buttresses.
+import {duff} from './forest-duff.js';
 import {Mesh, randomStream} from './pelagia-mesh.js';
 const {cos,sin,PI,abs,hypot,min,max,exp,floor}=Math, tau=2*PI;
 const mix=(a,b,f)=>a+(b-a)*f;
@@ -16,6 +17,46 @@ export function ground(x,z){
   return mix(-.19+.28*ripple,floor,smooth((bank(x,z)+.38)/.64));
 }
 export const earth=(x,z)=>max(-.068,ground(x,z));
+// Signed distances from the measured projection edges, including the
+// angled back wall. A narrow strip outside the seam stays flat as well.
+// Lateral shapes and face normals survive the compression, so a visitor
+// anywhere on the floor sees the same leaf outline and wood grain.
+export function relief(floor){
+  const edges=floor.map(([x,z],i)=>{
+    const [u,v]=floor[(i+1)%floor.length],len=hypot(u-x,v-z);
+    return [(v-z)/len,(x-u)/len,(u*z-x*v)/len];
+  });
+  function outside(x,z){
+    let d=-Infinity;
+    for(let i=0;i<edges.length;i++){
+      const e=edges[i];d=max(d,e[0]*x+e[1]*z+e[2]);
+    }
+    return d;
+  }
+  function bed(x,y,z){
+    const d=outside(x,z);
+    if(d>=1.2)return y;
+    const low=max(-.005,min(.014,y*.018));
+    return mix(low,y,smooth((d-.24)/.96));
+  }
+  // Branches draping in front of a projector would stretch across the
+  // floor. Tuck the ends back along their parent tree's outward normal.
+  function canopy(x,z){
+    let n,far=-Infinity;
+    for(const e of edges){
+      const d=e[0]*x+e[1]*z+e[2];
+      if(d>far){far=d;n=e;}
+    }
+    return (v,k)=>{
+      const d=n[0]*v[k]+n[1]*v[k+2]+n[2];
+      if(d>=1.46)return;
+      const shift=.46+exp(d-1.46)-d;
+      v[k]+=shift*n[0];v[k+2]+=shift*n[1];
+    };
+  }
+  return {outside,bed,canopy,surface:(x,z)=>bed(x,earth(x,z),z)};
+}
+
 export const palette=[[.16,1,.83],[.55,.49,1],[1,.47,.18],[.16,.92,1],[.84,.34,1],[.3,1,.77],[.98,.49,.22],[.25,.73,1]];
 export function anchors(trees){
   const positions=[[-3.25,9.25],[-4,2.05],[-2.8,-3.68],[1.88,-3.64],[8.63,-3.11],[13.47,2.44],[11.51,10.25],[4.03,11.47]];
@@ -87,11 +128,18 @@ function spray(g,start,angle,len,rise,span,rand,near){
 
 export function habitat(forest,flora,reduced=false){
   const features=anchors(forest.trees),chunks=[],lamps=[];
+  const terrain=relief(forest.floor),{bed,canopy,surface,outside}=terrain;
   let rand=randomStream(68327);
   const pick=(a,b)=>a+(b-a)*rand();
-  function push(mesh,id=-1){
+  function push(mesh,id=-1,tree=null){
     const g=mesh instanceof Mesh?mesh.finish():mesh;
     if(!g.indices.length)return;
+    const v=g.vertices;
+    for(let k=0;k<v.length;k+=10){
+      const m=v[k+9];
+      if(tree&&m!==8)tree(v,k);
+      else if(m!==20&&m!==21)v[k+1]=bed(v[k],v[k+1],v[k+2]);
+    }
     chunks.push({...g,id});
   }
   function path(g,points,width,m,c,n=5){g.tube(points,width,m,c,n);}
@@ -123,7 +171,7 @@ export function habitat(forest,flora,reduced=false){
       const h=base+j*.65;
       spray(g,[x+lean*h/height,y+h,z],j*2.4+a,pick(1.16,3.75),pick(-.49,.52),pick(.55,1.15),rand,false);
     }
-    push(g);
+    push(g,-1,canopy(x,z));
   }
   // Hemlock saplings dotted between the monumental trees.
   for(let i=0;i<55;i++){
@@ -136,7 +184,7 @@ export function habitat(forest,flora,reduced=false){
       const h=(j+.8)/16;
       spray(g,[x,y+height*h,z],j*2.41+a,(1.17-h)*height*pick(.18,.34),h*.29-.11,.26*height*(1.1-h),rand,false);
     }
-    push(g);
+    push(g,-1,canopy(x,z));
   }
   for(const feature of features){
     const {x,y,z,radius:R,axis,vein,trail,climb,index:id}=feature,tree=forest.trees[id];
@@ -202,14 +250,15 @@ export function habitat(forest,flora,reduced=false){
         });
       }
     }
-    push(g,id);
+    push(g,id,canopy(x,z));
     const roots=new Mesh();
     // A living root is solid wood, overlaid with a branching veil of hyphae.
     const main=Array.from({length:97},(_,i)=>{
       const s=-tree.length+(tree.length+climb)*i/96,[a,b]=trail(s);
       return [a,earth(a,b)+.003+.024*i/96,b];
     });
-    path(roots,main,u=>.012+.135*u**1.37,8,[.24,.16,.145],8);
+    path(roots,main,u=>(.011+.128*u**1.37)*(1+.15*sin(27*u+id)+.064*cos(68*u+id)),8,
+      (a,u)=>mul([.25,.165,.126],.86+.24*sin(6*tau*a+u*20)+.13*cos(4*tau*a+u*55)),12);
     for(let j=1;j<tree.paths.length;j++){
       const line=tree.paths[j].map(([u,v])=>[u,earth(u,v)+.033,v]);
       path(roots,line,v=>.052*(1-v)+.009,8,[.27,.2,.16],6);
@@ -233,7 +282,10 @@ export function habitat(forest,flora,reduced=false){
   function place(kind,x,z,size,id=-1,tint=0){
     if(bank(x,z)<.08)return;
     const y=ground(x,z)-.014,angle=pick(0,tau);
-    if(kind==='lanterns')lamps.push([x,y+.16*size,z,size,tint]);
+    // Low rosettes fit the walking surface. Taller groups sit on the
+    // banks behind the screens, clear of the physical wall edges.
+    size*=mix(kind==='fern'?.7:.88,1,smooth((outside(x,z)-.16)/1.1));
+    if(kind==='lanterns')lamps.push([x,y+.16*size,z,size,tint,id]);
     props.push({kind,x,z,y,size,id,tint,angle});
   }
   for(const [i,f] of forest.ferns.entries()){
@@ -241,7 +293,7 @@ export function habitat(forest,flora,reduced=false){
     place('fern',x,z,.58,i+8);
     place('lanterns',x+.23,z-.09,.78,i+8,i%4);
   }
-  for(const [x,z,size,id] of [[2.92,.41,1.52,3],[7.32,.5,1.73,4],[3.56,-1.67,1.4,3],[7.58,-2.07,1.1,4],[2.91,1.78,.79,3],[6.31,1.71,.8,4],[4.51,.36,.66,3],[1.1,3.71,1,1],[8.78,3.11,1,5],[6,6.68,1,7]]){
+  for(const [x,z,size,id] of [[2.58,-1.21,1.32,3],[7.96,-1.26,1.47,4],[3.17,-2.34,1.09,3],[7.52,-2.32,1,4],[2.91,1.78,.79,3],[6.31,1.71,.8,4],[4.51,.36,.66,3],[1.1,3.71,1,1],[8.78,3.11,1,5],[6,6.68,1,7]]){
     place('fern',x,z,size,id);place('lanterns',x+.19,z+.19,size*1.28,id,id%4);
   }
   for(let i=0;i<93;i++){
@@ -257,7 +309,7 @@ export function habitat(forest,flora,reduced=false){
     for(let j=0;j<(reduced?1:3);j++)place('sorrel',x+pick(-.63,.63),z+pick(-.53,.53),size,id);
   }
   // The foreground is an invitation to look down into the miniature world.
-  for(const [x,z,size,tint] of [[3.84,1.15,1.91,2],[6.78,1.28,1.9,1],[4.02,1.61,.91,2],[4.51,-.53,1.68,0],[6.6,.15,1.2,2],[5.48,-2.36,1.05,2]]){
+  for(const [x,z,size,tint] of [[3.84,1.15,1.91,2],[6.78,1.28,1.9,1],[4.02,1.61,.91,2],[3.57,-1.07,1.5,0],[6.6,.15,1.2,2],[5.48,-2.36,1.05,2]]){
     place('lanterns',x,z,size,x<5?3:4,tint);
     place('sorrel',x-.11,z+.16,size*.51);
   }
@@ -292,6 +344,7 @@ export function habitat(forest,flora,reduced=false){
       for(let k=0;k<(reduced?9:24);k++){
         const a=rand()*tau,u=x+pick(-.39,.39),w=z+pick(-.39,.39),b=ground(u,w),h=pick(.04,.32),l=g.verts.length/10;
         const tip=[u+cos(a)*h*.64,b+h,w+sin(a)*h*.64];
+        if(bank(u,w)<-.07||bank(tip[0],tip[2])<-.13)continue;
         g.vertex([u-.014,b-.051,w],[0,1,0],[.06,.12,.13],3);
         g.vertex([u+.016,b-.051,w+.022],[0,1,0],[.06,.16,.12],3);
         g.vertex(tip,[0,1,0],mul([.27,.59,.31],pick(.6,1.2)),3);
@@ -301,5 +354,17 @@ export function habitat(forest,flora,reduced=false){
     }
     push(g);
   }
-  return {chunks,features,lamps};
+  // Wet, rounded gravel banks meet the water. Keep the pebbles low
+  // enough for trickles of reflected sky to be visible between them.
+  const gravel=new Mesh();
+  rand=randomStream(1140685);
+  for(let i=0;i<(reduced?236:470);i++){
+    const z=pick(-2,9),side=rand()<.5?-1:1;
+    const x=creek(z)+side*(.49+.18*cos(1.71*z)+.09*sin(4*z)+pick(-.275,.104));
+    const r=pick(.017,.089),v=pick(.13,.43),ochre=rand()*.08;
+    gravel.oval([x,earth(x,z)-r*.24,z],[r,r*.69,pick(.62,1.41)*r],4,[v+ochre,v+.014,v*.91],reduced?6:8);
+  }
+  push(gravel);
+  push(duff(forest,reduced,surface,bank));
+  return {chunks,features,lamps,...terrain};
 }

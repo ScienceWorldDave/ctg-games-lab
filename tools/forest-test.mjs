@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {parseGallery,createGame,createPlayer,inside,rayHit,sub,unit,length} from '../dist/game.js';
 import {frames,offAxis,project} from '../dist/spatial.js';
-import {anchors,habitat} from '../dist/forest-habitat.js';
+import {anchors,habitat,relief} from '../dist/forest-habitat.js';
 import * as flora from '../dist/forest-flora.js';
 import {owl,poseOwlCPU} from '../dist/forest-owl.js';
 import {stag,poseStagCPU} from '../dist/forest-stag.js';
@@ -26,9 +26,22 @@ function checkMesh({vertices,indices}){
 }
 
 function checkHabitat(reduced){
-  const {features,chunks,lamps}=habitat(forest,flora,reduced);
+  const {features,chunks,lamps,outside}=habitat(forest,flora,reduced);
   assert(chunks.length&&lamps.length&&lamps.every(p=>p.every(Number.isFinite)));
-  for(const chunk of chunks)checkMesh(chunk);
+  let low=0,high=0;
+  const floorMaterials=new Set();
+  for(const chunk of chunks){
+    checkMesh(chunk);
+    const v=chunk.vertices;
+    for(let k=0;k<v.length;k+=10){
+      // Include the seam and a margin for small wind displacements.
+      if(outside(v[k],v[k+2])>.13)continue;
+      floorMaterials.add(v[k+9]);low=Math.min(low,v[k+1]);high=Math.max(high,v[k+1]);
+    }
+  }
+  for(const code of [0,4,5,7,8,11,20,21])assert(floorMaterials.has(code),'Missing floor material '+code);
+  assert(low>=-.0051&&high<=.0141,'Elevated object in the gallery');
+  console.log('Floor relief, mm',Math.round(low*1000),Math.round(high*1000));
   assert.equal(features.length,forest.trees.length);
   const walls=new Set();
   for(const {x,z,radius,index,trail,climb,vein,axis} of features){
@@ -101,8 +114,28 @@ console.log('Forest geometry, wall coverage, root paths, wingbeat, blink, stride
 const settings={memory:13,spores:1,linger:5};
 const game=createGame(room,settings,'forest'),f=game.forest;
 const frame=animation({features:anchors(f.trees),lamps:[]});
+const surface=relief(room.floor);
+function dark(state){
+  assert.equal(state.count,0,'Spontaneous glow without a visitor');
+  assert(state.lights.every(x=>!x),'A patch was still lit');
+  assert(!state.animals.some(a=>a.kind==='moth'));
+}
+function lowFootsteps({points,count}){
+  for(let j=0;j<count*7;j+=7){
+    if(surface.outside(points[j],points[j+2])>0)continue;
+    assert(points[j+1]<.023,'A particle floated between the eye and a screen');
+  }
+}
+dark(frame(game,[],settings));
+for(let n=0;n<600;n++)game.tick(.05,[]);
+dark(frame(game,[],settings));
 const pair=[3,4].map((i,id)=>createPlayer(f.trees[i].p,id));
-for(let n=0;n<64;n++)game.tick(.05,pair);
+game.tick(.05,pair);
+const first=frame(game,pair,settings);
+assert(first.count>0&&first.lights.slice(0,8).every(x=>!x),'First light must begin at the feet');
+assert(!first.animals.some(a=>a.kind==='moth'),'A moth appeared before the spark reached the screen');
+lowFootsteps(first);
+for(let n=1;n<64;n++)game.tick(.05,pair);
 let state=frame(game,pair,settings);
 assert.equal(f.awake,0);
 assert(state.animals.some(a=>a.kind==='moth'));
@@ -112,7 +145,12 @@ for(let n=0;n<70;n++)game.tick(.05,pair);
 assert.equal(f.awake,2);
 assert.equal(f.harmony,1);
 assert(frame(game,pair,settings).lights.slice(0,8).every(x=>x>0));
-for(let n=0;n<180;n++)game.tick(.05,[]);
+lowFootsteps(frame(game,pair,settings));
+for(let n=0;n<50;n++)game.tick(.05,[]);
+assert(Math.abs(f.activity-.5)<1e-4&&frame(game,[],settings).count>0);
+for(let n=0;n<50;n++)game.tick(.05,[]);
+dark(frame(game,[],settings));
+for(let n=0;n<80;n++)game.tick(.05,[]);
 assert.equal(f.awake+f.harmony+f.quiet,0);
 assert.equal(f.tracks.size,0);
 for(let t=.02;t<77;t+=.02){
@@ -142,9 +180,11 @@ for(let n=0;n<2400;n++){
   assert(count>0&&count*7<points.length&&points.subarray(0,count*7).every(Number.isFinite));
   assert(lights.every(Number.isFinite)&&animals.length<=20);
   for(const a of animals)assert([...a.p,...a.motion,a.yaw,a.pitch,a.bank,a.size].every(Number.isFinite));
+  lowFootsteps({points,count});
   peak=Math.max(count,peak);
 }
 for(let i=0;i<1200;i++)game.tick(.05,[]);
 assert.equal(f.awake+f.harmony+f.tracks.size,0);
+dark(frame(game,[],settings));
 for(const a of [f.history,f.plants,f.spores,f.signals,f.waves])assert.equal(a.length,0);
 console.log('Forest paired activation, wildlife, two minutes with 20 visitors and empty-room reset passed.',peak,'peak points');

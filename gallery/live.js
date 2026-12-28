@@ -55,7 +55,7 @@ export function createLive(room){
       clock.push(data);
       const {charge,forest,players,...state}=data;
       Object.assign(view,state,{charge:new Map(charge)});
-      if(forest)view.forest={...forest,tracks:new Map(forest.tracks),strokes:[]};
+      if(forest)view.forest={...forest,floor:room.floor,tracks:new Map(forest.tracks),strokes:[]};
       if(data.history)performancePanel.history=data.history;
       frame=data;received=performance.now();
       markers.disabled=false;markers.checked=!!data.settings?.markers;

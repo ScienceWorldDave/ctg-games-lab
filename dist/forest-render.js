@@ -2,7 +2,7 @@
 // animation time. The two free cameras look straight through the clearing.
 import {frames,offAxis,referenceLayout,diff,dot} from './spatial.js';
 import {frustum} from './pelagia-render.js';
-import {habitat} from './forest-habitat.js';
+import {habitat,palette} from './forest-habitat.js';
 import * as flora from './forest-flora.js';
 import {moonlight,grain} from './forest-light.js';
 import {moth,mothRig} from './forest-moth.js';
@@ -101,10 +101,13 @@ flat out int material;
 const woodVertex=header+attributes+`
 uniform float light[20];
 flat out float awake;
+flat out vec3 pigment;
+const vec3 hues[8]=vec3[8](${palette.map(c=>'vec3('+c.map(x=>x.toFixed(3)).join(',')+')').join(',')});
 void main(){
   int group=int(code)/64-1;
   material=int(code)&63;
   awake=group<0?0.:light[clamp(group,0,19)];
+  pigment=group>=0&&group<8?hues[clamp(group,0,7)]:vec3(.17,.96,.64);
   point=position;N=normal;albedo=tint;
   if(material==2||material==3||material==6||(material>=10&&material<=12)||material==19){
     float flutter=sin(1.68*t+position.z*2.71+position.y*1.31+position.x);
@@ -118,6 +121,7 @@ const forest=header+air+`
 in vec3 point,N,albedo;
 flat in int material;
 flat in float awake;
+flat in vec3 pigment;
 uniform vec4 hoof;
 out vec4 color;
 
@@ -131,11 +135,11 @@ vec3 creek(vec3 p,vec3 d){
   float glint=max(0.,dot(reflected,normalize(moon)));
   float fresnel=pow(1.-sat(dot(-d,n)),3.);
   float dark=texture(noiseMap,vec2(reflected.x*.91+reflected.z,reflected.y*.049)).g;
-  vec3 surface=mix(vec3(.009,.069,.15),vec3(.03,.39,.49),.15+.71*eddies.g);
+  vec3 surface=mix(vec3(.055,.081,.069),vec3(.122,.236,.234),.15+.71*eddies.g);
   vec3 skyLight=mist(reflected)*smoothstep(.16,.78,dark);
-  surface=mix(surface,skyLight,.32+.58*fresnel);
+  surface=mix(surface,skyLight*vec3(.84,.85,.81),.14+.55*fresnel);
   float ribbon=smoothstep(.221,.41,ridge)*(.7+.4*ripples.b);
-  surface+=vec3(.21,.89,1.)*(ribbon+.086*sq(2.*ridge));
+  surface+=vec3(.24,.35,.37)*(.69*ribbon+.09*sq(2.*ridge));
   return surface+vec3(.72,1.,1.)*(.16*pow(glint,24.)+.68*pow(glint,235.));
 }
 void main(){
@@ -153,8 +157,12 @@ void main(){
     vec3 hi=texture(noiseMap,.74*moss+lo.rg*.013).rgb;
     float fibre=.08+lo.g*.73+hi.r*.86+.23*hi.b;
     c*=fibre;
-    c+=vec3(.049,.103,.052)*smoothstep(.49,.73,lo.g)*hi.g;
-    c+=vec3(.19,.53,.62)*smoothstep(.76,.94,hi.r)*rim;
+    c+=vec3(.049,.086,.058)*smoothstep(.49,.73,lo.g)*hi.g;
+    c+=vec3(.071,.116,.101)*smoothstep(.76,.94,hi.r)*rim;
+    if(m==0){
+      float loam=smoothstep(.38,.69,texture(noiseMap,.066*moss+.06*lo.rg).g);
+      c=mix(c,c*vec3(1.19,.66,.61)+vec3(.032,.011,.005),loam);
+    }
     // Soft contact shadow beneath the buck, including when grazing.
     vec2 stepXZ=(p.xz-hoof.xy)/max(.01,hoof.z);
     float lateral=dot(stepXZ,vec2(cos(hoof.w),sin(hoof.w)));
@@ -169,19 +177,23 @@ void main(){
     c*=.08+1.17*furrow.r+.27*grain.g+.51*grooves;
     c+=vec3(.047,.036,.029)*smoothstep(.59,.74,grooves);
     c+=vec3(.04,.155,.09)*smoothstep(.5,.76,grain.g)*furrow.g;
-    c+=vec3(.037,.135,.147)*sq(rim)*furrow.r;
+    c+=vec3(.037,.135,.147)*sq(rim)*furrow.r*(m==8?.12:1.);
     c+=awake*vec3(.033,.21,.185)*smoothstep(.31,.77,furrow.g);
   }else if(m==7){
     float pulse=sin(6.*p.y+2.*p.z+3.*p.x-3.*t);
-    c*=.91+.19*pulse+awake*(1.81+.36*pulse);
-    c+=vec3(.17,.27,.24)*awake;
+    if(awake<.002)discard;
+    c=mix(c,pigment*(1.88+.36*pulse)+vec3(.15,.25,.22),awake);
   }else if(m>=13&&m<=19){
     float pulse=.96+.1*sin(t*1.78+3.2*p.x+1.7*p.y+p.z);
-    c*=pulse+awake*(.52+.48*rim);
-    if(m==14||m==18)c+=albedo*sq(rim)*.52;
+    vec3 glow=pigment;
+    if(m==16||m==17)glow=vec3(1.,.72,.39);
+    if(m==15)glow=mix(glow,vec3(.87,1.,.93),.45);
+    c+=glow*awake*(.52+.64*max(0.,albedo.r)+.43*rim)*pulse;
+  }else if(m==20||m==21){
+    c*=.84+.32*texture(noiseMap,p.xz*1.78).b;
   }else{
     float edge=sq(rim);
-    c+=vec3(.036,.093,.095)*edge;
+    c+=vec3(.033,.072,.071)*edge;
     c+=vec3(.19,.56,.38)*awake*(.14+.59*edge+.38*albedo.g);
   }
   color=vec4(atmosphere(c,d,dist*density,p.y),1.);
@@ -205,6 +217,7 @@ void main(){
   gl_Position=vp*vec4(point,1.);
 }`;
 const wildlife=header+air+`
+uniform float wonder;
 in vec3 point,N,albedo;
 flat in int material;
 out vec4 color;
@@ -228,6 +241,8 @@ void main(){
   if(m==48||m==44||m==37)c=albedo*2.5;
   if(m==36||m==38||m==39)c=albedo*1.64;
   if(m==35||m==43)c=albedo+vec3(.6,.8,1.)*pow(sat(dot(reflect(d,n),normalize(moon))),48.);
+  if(m==47||m==48)c=mix(vec3(.35,.273,.19)*(.78+.56*diff),c,wonder);
+  if(m==36||m==38||m==39)c=mix(vec3(.47,.399,.319)*(.56+.64*diff),c,wonder);
   color=vec4(atmosphere(c,d,length(delta)*density,point.y),1.);
 }`;
 const moteVertex=header+`
@@ -489,6 +504,7 @@ export function forestProjection(gl,room,program,layout){
       gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LESS);
       gl.clear(gl.DEPTH_BUFFER_BIT);
       let u=use('wildlife',cam);
+      gl.uniform1f(u.wonder,Math.max(lights[3],lights[4]));
       for(const a of animals){
         if(cam.contains&&!cam.contains(...a.p,(a.kind==='stag'?2.5:a.kind==='moth'?.14:.68)*a.size))continue;
         gl.uniform4f(u.animal,...a.p,a.size);

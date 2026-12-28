@@ -5,7 +5,7 @@ const random=(a,b)=>a+Math.random()*(b-a);
 const tau=2*Math.PI;
 export function ecosystem(room,settings,cue){
   const tracks=new Map(),history=[],spores=[],plants=[],waves=[],signals=[];
-  let time=0;
+  let time=0,activity=0;
   // Preserve the eight surveyed play zones. The 3D roots, floor hit tests
   // and operator plan use exactly the same metric centre lines.
   const stem=[[.49,0],[.49,.07],[.58,.2],[.4,.37],[.57,.54],[.43,.69],[.52,.81],[.49,.955]];
@@ -100,6 +100,11 @@ export function ecosystem(room,settings,cue){
   }
   function tick(dt,players){
     time+=dt;
+    // The last footstep leaves a short afterglow. Suppress residual
+    // pulses during long empty periods, including on a fast re-entry.
+    const lastEnergy=activity;
+    activity=players.length?1:Math.max(0,activity-dt/(settings.linger??5));
+    if(activity<1e-6)activity=0;
     for(const t of trees)t.contact=0;
     for(const id of tracks.keys())if(!players.some(p=>p.id===id))tracks.delete(id);
     for(const fern of ferns){
@@ -141,7 +146,7 @@ export function ecosystem(room,settings,cue){
     // A quiet clearing invites wildlife. Multiple awake cedars start a
     // forest-wide flowering independent of the order of discovery.
     quiet=Math.max(0,Math.min(1,quiet+dt*(resting?.69:-.5)));
-    if(quiet>.85&&time-invite>15)invite=time;
+    if(resting&&quiet>.85&&time-invite>15)invite=time;
     let awake=0;
     trees.forEach((tree,i)=>{
       if(tree.contact){
@@ -158,7 +163,7 @@ export function ecosystem(room,settings,cue){
       }
       if(tree.peak===1&&tree.charge>0)awake++;
     });
-    if(awake>=2&&time-solstice>18){
+    if(players.length&&awake>=2&&time-solstice>18){
       solstice=time;
       trees.forEach((t,i)=>send(t.p,i,t.length*.6,1.37));
     }
@@ -169,11 +174,16 @@ export function ecosystem(room,settings,cue){
     }
     trim(history,(settings.memory??13)*1.8,1600);
     trim(plants,settings.memory??13,86);
-    trim(spores,3.4,520);trim(signals,6,44);trim(waves,7.5,10);
+    trim(spores,3.4,520);trim(signals,9,44);trim(waves,7.5,10);
+    if(lastEnergy&&!activity){
+      history.length=plants.length=spores.length=signals.length=waves.length=0;
+      solstice=-100;harmony=0;
+      for(const tree of trees)tree.bloom=-100;
+    }
     if(settings.memory===0)history.length=plants.length=0;
     if(settings.spores===0)spores.length=0;
   }
-  return {tick,pulse,beckon,tracks,trees,ferns,strokes:[],spores,plants,waves,history,signals,
+  return {tick,pulse,beckon,floor:room.floor,get activity(){return activity;},tracks,trees,ferns,strokes:[],spores,plants,waves,history,signals,
     get quiet(){return quiet;},get harmony(){return harmony;},get invite(){return invite;},
     get awake(){return trees.filter(h=>h.peak===1&&h.charge>0).length;}};
 }

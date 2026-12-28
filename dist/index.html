@@ -44,6 +44,7 @@ if(new URLSearchParams(location.hash.slice(1)).get('game')==='forest'&&!new URLS
       <section class="panel plan-panel">
         <div class="panel-head"><div><h2>Floor view</h2><p>Aligned to camera</p></div><span class="counter" id="player-count"></span></div>
         <div class="modes" role="group" aria-label="Player input mode">
+          <button id="visit" data-mode="visit" title="Start with an empty room. Tap to add a temporary visitor." hidden>Tap</button>
           <button data-mode="mouse">Mouse</button><button data-mode="simulate">Simulator</button><button data-mode="drag">Drag players</button>
         </div>
         <div class="plan-stage"><canvas id="floor" tabindex="0" aria-label="Gallery floor with draggable visitors and interaction zones"></canvas><div class="exit-key">– – Exit</div></div>

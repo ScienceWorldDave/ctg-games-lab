@@ -116,7 +116,7 @@ export function connectProjection(room,game,settings,input,port,configure){
       frame.tracking=now-input.received<=500;
       if(game.garden){
         const {forest}=game;
-        frame.forest={quiet:forest.quiet,harmony:forest.harmony,invite:forest.invite,signals:forest.signals,awake:forest.awake,trees:forest.trees,ferns:forest.ferns,waves:forest.waves,
+        frame.forest={activity:forest.activity,quiet:forest.quiet,harmony:forest.harmony,invite:forest.invite,signals:forest.signals,awake:forest.awake,trees:forest.trees,ferns:forest.ferns,waves:forest.waves,
           spores:forest.spores,plants:forest.plants,history:forest.history,tracks:[...forest.tracks]};
       }
     }

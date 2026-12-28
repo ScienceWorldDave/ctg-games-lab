@@ -31,7 +31,7 @@ function rays(m){
   const {d:dx,k:a}=axis(0),{d:dy,k:b}=axis(1);
   return {dx,dy,forward:n.map((x,j)=>x-a*dx[j]-b*dy[j])};
 }
-function animalVertices(model,actor){
+function animalVertices(model,actor,wonder){
   const {p,yaw,pitch,bank,size,motion}=actor;
   const {mesh,pose,out}=model;
   pose(mesh,motion,out);
@@ -45,6 +45,13 @@ function animalVertices(model,actor){
       }else{
         const m=out[j+9],emissive=m>=36&&m<=39||m===44||m===47||m===48;
         const nl=max(0,x*.51+y*.78-z*.36);
+        if(m===47||m===48||m===36||m===38||m===39){
+          const bone=m===47||m===48,base=bone?.276:.33;
+          const k=base*(.68+.39*nl)*(1-wonder);
+          out[j+6]=out[j+6]*wonder+k;
+          out[j+7]=out[j+7]*wonder+.77*k;
+          out[j+8]=out[j+8]*wonder+.52*k;
+        }
         const light=m===62?1.79:m===61?1.24:emissive?1.32:.61+.59*nl+.22*max(y,0);
         const rim=emissive?0:(1-abs(z))**4*.32;
         out[j+6]=out[j+6]*light+rim*.36;
@@ -158,7 +165,7 @@ export function softwareForest(forest){
         }else if(m===5){
           const q=(floor(172*x)&511)+((floor(z*241)&511)<<9),n=noise[4*q]/255;
           const gleam=(.52+.45*cos(x*9+z*.4+n*2))*(.29+.71*n);
-          r=7+gleam*36;g=38+gleam*114;bl=68+gleam*132;
+          r=14+gleam*29;g=34+gleam*49;bl=31+gleam*57;
           stream.push(k);
         }else if(m<=4||m===8||m===9){
           const bark=m===1||m===9;
@@ -169,6 +176,10 @@ export function softwareForest(forest){
           const grain=noise[key]/255,rough=noise[key+2]/255;
           const factor=(.44+1.15*grain+.18*(rough-.5))*(.56+.88*n);
           r*=factor;g*=factor;bl*=factor;
+          if(m===0){
+            const humus=sat((n-.37)*3);
+            r=r*(1+.22*humus)+humus*6;g*=1-.28*humus;bl*=1-.34*humus;
+          }
           if(m===0||m===1||m===4||m===8){
             const moss=sat((n+grain*.67-.89)*4);
             g+=moss*(9+10*rough);r+=moss*5;bl+=moss*4;
@@ -196,18 +207,18 @@ export function softwareForest(forest){
       data.set(plate);depth.set(baseDepth);
       for(let i=0;i<lit.length;i++){
         const k=lit[i],id=zone[k],power=state.lights[id];if(power<.001)continue;
-        const c=swatch[id],f=attenuation[k]*power*(168+86*sin(mask[k]-time*3.3));
+        const c=swatch[id],f=attenuation[k]*power*(224+82*sin(mask[k]-time*3.3));
         data[k]=add(data[k],c[0]*f,c[1]*f,c[2]*f);
       }
       for(let i=0;i<water.length;i++){
         const k=water[i],u=k%w,v=(k/w)|0;
         const shiver=sin(u*.04+v*.12+time*.9)+.5*cos(u*.091+v*.23-time*1.81);
         const q=(.5+.5*sin(v*1.41-time*3.81+shiver*3.8))**9;
-        data[k]=add(data[k],q*13,q*35,q*38);
+        data[k]=add(data[k],q*11,q*18,q*21);
       }
       for(const actor of state.animals){
         const [x,y,z]=actor.p;
-        if(visible([x,y,z,actor.kind==='moth'?.32:2.4]))raster(animalVertices(models[actor.kind],actor),true);
+        if(visible([x,y,z,actor.kind==='moth'?.32:2.4]))raster(animalVertices(models[actor.kind],actor,max(state.lights[3],state.lights[4])),true);
       }
       const pts=state.points;
       for(let j=0;j<state.count*7;j+=7){

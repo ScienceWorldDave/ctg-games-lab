@@ -51,7 +51,7 @@ const requestedMode=initial.get('mode')??saved.mode;
 let mode=['drag','simulate','mouse'].includes(requestedMode)?requestedMode:'mouse';
 let count=clamp(Math.round(Number(initial.get('count')??saved.count)||6),1,MAX_PLAYERS);
 let gameId=['forest','garden','aurora','ripple'].includes(initial.get('game')??saved.game)?'forest':'bugs';
-if(gameId==='forest'&&!initial.has('mode')&&initial.has('game'))mode='simulate';
+if(gameId==='forest'&&(requestedMode==='visit'||initial.get('count')==='0'||(!initial.has('mode')&&initial.has('game'))))mode='visit';
 if((initial.get('game')??saved.game)==='pelagia'){
   gameId='pelagia';
   if(initial.has('game')&&!initial.has('mode'))mode='simulate';
@@ -109,15 +109,19 @@ function parameters(){
     }
   }
 }
-function currentPlayers(){return mode==='live'?live.players():players.slice(0,mode==='mouse'?1:count);}
+function currentPlayers(){
+  if(mode==='visit')return players.filter(p=>p.restUntil>game.time);
+  return mode==='live'?live.players():players.slice(0,mode==='mouse'?1:count);
+}
 function updateTriggers(){
   const disabled=paused||game.celebration>0||(mode==='live'&&!live.canTrigger);
   $('fire').disabled=$('duck').disabled=disabled;
-  $('jump').disabled=disabled||(game.garden&&!settings.forestJumps);
+  $('jump').disabled=disabled||(game.garden&&!settings.forestJumps)||(mode==='visit'&&!(players[selected]?.restUntil>game.time));
 }
 function updateControls(){
-  $('player-count').textContent=mode==='mouse'?'1 / 1':count+' / '+MAX_PLAYERS;
-  $('population').hidden=mode==='mouse'||mode==='live';$('fewer').disabled=count===1;$('more').disabled=count===MAX_PLAYERS;
+  $('visit').hidden=!game.garden;
+  $('player-count').textContent=mode==='mouse'?'1 / 1':(mode==='visit'?currentPlayers().length:count)+' / '+MAX_PLAYERS;
+  $('population').hidden=mode==='mouse'||mode==='live'||mode==='visit';$('fewer').disabled=count===1;$('more').disabled=count===MAX_PLAYERS;
   updateTriggers();
   $('fire').hidden=game.garden||!!game.tide;
   $('duck').hidden=!game.tide;
@@ -125,11 +129,11 @@ function updateControls(){
   const hints=game.tide?
     {drag:'Move slowly or rest on the pearl.',mouse:'After a dash, slow down for five seconds.',simulate:'Watch fish approach, scatter and return.'}:
     game.garden?
-    {mouse:settings.forestJumps?'Follow a root. Click to jump.':'Follow a root and hold still to charge it.',simulate:'Follow the light from the floor into the branches.',drag:'Add a visitor with + or drag a player onto a root.'}:
+    {visit:'Tap the floor or a tree to place a visitor for six seconds.',mouse:settings.forestJumps?'Follow a root. Click to jump.':'Follow a root and hold still to charge it.',simulate:'Follow the light from the floor into the branches.',drag:'Add a visitor with + or drag a player onto a root.'}:
     {mouse:'Move to aim. Click to fire. Jump to shoot and pulse.',simulate:'Players walk. Jump or fire manually.',drag:'Drag to aim.'};
   $('mode-hint').textContent=mode==='live'?'Drag on the floor to control a mouse player.':hints[mode];
   document.body.classList.toggle('live-mode',mode==='live');
-  floor.style.cursor=mode==='drag'?(drag?'grabbing':'grab'):mode==='mouse'?'crosshair':'default';
+  floor.style.cursor=mode==='drag'?(drag?'grabbing':'grab'):mode==='mouse'||mode==='visit'?'crosshair':'default';
   for(const b of document.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
 }
 function readPositions(room){
@@ -253,7 +257,7 @@ async function main(){
     if(orbit?.preview&&!game.tide&&!game.garden)viewport.getContext('2d').clearRect(0,0,viewport.width,viewport.height);
     $('reset-view').disabled=$('present').disabled=$('inside').disabled=!!unavailable;
     $('era').hidden=game.garden||!!game.tide;
-    $('goal').textContent=game.garden?'Stand on a glowing root to wake a cedar. Wake two together to light the grove.':'Clear all four walls. Move to charge a stronger jump.';
+    $('goal').textContent=game.garden?'Stand on a root to wake a cedar. Wake two together to light the grove.':'Clear all four walls. Move to charge a stronger jump.';
     $('legend').innerHTML=game.garden?'<span>Move to send light</span><span>Stay still to draw an owl closer</span>':'<span>❄ Step to freeze</span><span>ϟ Discharge</span><span>» Shoot for rapid fire</span><span>Step on a can to spray</span>';
     if(game.tide){
       $('title').textContent=orbit?.preview?'Pelagia · CPU preview':'Pelagia';
@@ -265,7 +269,10 @@ async function main(){
   }
   function choose(id){
     if(mode==='live'){live.configure({game:id,restart:id===gameId});return;}
-    if((id==='pelagia'||id==='forest')&&gameId!==id)mode='simulate';
+    if(gameId!==id){
+      if(id==='forest')mode='visit';
+      else if(id==='pelagia'||mode==='visit')mode='simulate';
+    }
     gameId=id;
     game=id==='pelagia'?pelagia(room):createGame(room,settings,id);
     resetPlayers();
@@ -320,6 +327,27 @@ async function main(){
   // A short tap on the immersive view stands in for one step onto
   // the selected cedar's root. Never synthesize input in Live mode.
   let tap=null,tapIndex=0;
+  // In Tap mode there are no autonomous walkers. A temporary visitor
+  // stands where the floor was tapped, then leaves the room entirely.
+  function visit(point,e){
+    if(paused||mode!=='visit'||!inside(point,room,0))return;
+    const p=players.find(p=>p.restUntil>game.time&&length(sub(point,p.point))<.18)
+      ??players.find(p=>p.restUntil<=game.time)
+      ??players.reduce((a,b)=>a.restUntil<b.restUntil?a:b);
+    selected=p.id;
+    move(p,point,room,0,e.timeStamp,0);
+    p.restUntil=game.time+6.15;
+    updateControls();
+  }
+  function floorHit(m,u,v){
+    // Invert the projected gallery plane y=0 at the current camera.
+    const a=m[0]-u*m[3],b=m[8]-u*m[11],c=u*m[15]-m[12];
+    const d=m[1]-v*m[3],f=m[9]-v*m[11],g=v*m[15]-m[13];
+    const det=a*f-b*d;
+    if(Math.abs(det)<1e-7)return null;
+    const x=(c*f-b*g)/det,z=(a*g-d*c)/det;
+    return m[3]*x+m[11]*z+m[15]>0&&inside([x,z],room,0)?[x,z]:null;
+  }
   viewport.addEventListener('pointerdown',e=>{
     tap=game.garden&&mode!=='live'&&orbit?.inside&&!orbit.world.active&&e.button===0&&!paused?
       {x:e.clientX,y:e.clientY,id:e.pointerId}:null;
@@ -333,6 +361,10 @@ async function main(){
     tap=null;
     const r=viewport.getBoundingClientRect(),u=2*(e.clientX-r.left)/r.width-1,v=1-2*(e.clientY-r.top)/r.height;
     const {vp}=orbit.camera();
+    if(mode==='visit'){
+      const point=floorHit(vp,u,v);
+      if(point){visit(point,e);return;}
+    }
     let best=Infinity,index=-1;
     for(const a of anchors(game.forest.trees)){
       const length=game.forest.trees[a.index].length;
@@ -343,6 +375,7 @@ async function main(){
       }
     }
     if(index<0)return;
+    if(mode==='visit'){visit(game.forest.trees[index].p,e);return;}
     const p=players[mode==='simulate'?tapIndex++%Math.min(2,count):selected];
     move(p,game.forest.trees[index].p,room,0,e.timeStamp,0);
     p.restUntil=game.time+6.15;p.goal=null;
@@ -350,7 +383,13 @@ async function main(){
   });
   $('restart').addEventListener('click',()=>choose(gameId));
   const fire=()=>{if(game.tide)return;if(mode==='live')live.trigger('fire');else if(!paused)game.fire(players[selected]);};
-  const jump=()=>{if(mode==='live')live.trigger('jump');else if(!paused&&(!game.garden||settings.forestJumps))game.jump(players[selected]);};
+  const jump=()=>{
+    if(mode==='live')live.trigger('jump');
+    else if(!paused&&(!game.garden||settings.forestJumps)){
+      const p=mode==='visit'?currentPlayers().find(p=>p.id===selected):players[selected];
+      if(p)game.jump(p);
+    }
+  };
   const duck=()=>{if(!game.tide)return;if(mode==='live')live.trigger('duck');else if(!paused)game.duck(players[selected]);};
   $('jump').addEventListener('click',jump);
   $('duck').addEventListener('click',duck);
@@ -396,7 +435,7 @@ async function main(){
     else if(game.garden)state.set('view','gallery');
     if(game.garden)state.set('people',game.forest.hidePeople?'0':'1');
     state.set('era',game.era+1);state.set('game',gameId);state.set('mode',mode==='live'?'mouse':mode);state.set('count',String(count));
-    if(mode!=='simulate'&&mode!=='live'){
+    if(mode==='drag'||mode==='mouse'){
       state.set('positions',currentPlayers().map(p=>p.point.map(v=>v.toFixed(3)).join(',')).join(';'));
       state.set('aim',currentPlayers().map(p=>Math.atan2(p.aim[1],p.aim[0]).toFixed(4)).join(','));
     }
@@ -410,6 +449,7 @@ async function main(){
     if(mode==='live'){live.startDrag(e,plan,floor);return;}
     if(e.button!==0||mode==='simulate')return;
     const point=plan.fromPointer(e);
+    if(mode==='visit'){visit(point,e);return;}
     if(mode==='mouse'&&inside(point,room,0)){
       steer(players[0],point,e);if(game.garden||game.tide)jump();else fire();persist();return;
     }
@@ -447,7 +487,7 @@ async function main(){
     if(mode==='drag'&&(e.key==='['||e.key===']')){
       selected=(selected+(e.key===']'?1:count-1))%count;e.preventDefault();return;
     }
-    if(mode==='simulate'||!directions[e.key])return;
+    if(mode==='visit'||mode==='simulate'||!directions[e.key])return;
     e.preventDefault();
     const [x,y]=directions[e.key],a=orbit?.azimuth??0;
     const delta=[x*Math.cos(a)+y*Math.sin(a),y*Math.cos(a)-x*Math.sin(a)];
@@ -506,7 +546,8 @@ async function main(){
     const active=currentPlayers();
     if(!paused){
       if(game!==previousGame){previousGame=game;previousCount=0;}
-      if(mode!=='live'&&game.garden&&settings.entryWaves)for(const p of active.slice(previousCount))
+      if(mode==='visit'&&active.length!==previousCount)updateControls();
+      if(game.garden&&settings.entryWaves)for(const p of mode==='visit'?active.filter(p=>!game.forest.tracks.has(p.id)):active.slice(previousCount))
         game.forest.pulse(p.point,192+p.id*17,1,'entry');
       previousCount=active.length;
       if(mode==='simulate')active.forEach((p,i)=>{

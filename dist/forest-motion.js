@@ -1,46 +1,12 @@
 import {randomStream} from './pelagia-mesh.js';
-import {palette,sat,earth,creek} from './forest-habitat.js';
+import {animalsAt,mothFlight} from './forest-routes.js';
+export {animalsAt};
+import {palette,sat,earth,relief} from './forest-habitat.js';
 const {sin,cos,PI,abs,sqrt,max,min,hypot,exp}=Math,tau=PI*2;
 const smooth=x=>sat(x)**2*(3-2*sat(x));
 const gold=[1,.58,.16],teal=[.13,.89,1],pink=[.96,.29,.68],ivory=[1,.89,.55],jade=[.25,1,.57];
 const colors=[teal,gold,jade,pink,[.56,.4,1]];
 const blend=(a,b,f)=>a.map((k,j)=>k+(b[j]-k)*f);
-
-// The buck fords the stream, pauses to browse and turns its head to
-// investigate a quiet visitor. Integrate distance, not elapsed walk time.
-export function animalsAt(time,calm=0,invite=-100){
-  const phase=(time+1.35)%38,returning=phase>=19,u=phase%19;
-  const walk=smooth(u/.7)-smooth((u-4.55)/1.1)+smooth((u-13)/1.1)-smooth((u-15.35)/1.1);
-  const ease=x=>x<0?0:x>1?x-.5:x**3*(1-x*.5);
-  const arc=.7*ease(u/.7)-1.1*ease((u-4.55)/1.1)+1.1*(ease((u-13)/1.1)-ease((u-15.35)/1.1));
-  const dist=arc*(3.01/7.1),turn=smooth((u-16.31)/2.69);
-  const x=returning?6.75-dist:3.74+dist,z=-1.64+.17*cos(.94*(x-3.74));
-  const heading=(returning?-1:1)*(1.89+(tau-3.78)*turn)+.09*sin(1.21*time);
-  const watch=calm*(1-walk),graze=(1-watch)*smooth((u-6)/1.2)*(1-smooth((u-9.7)/1.1));
-  const p=[x,earth(x,z)-.022,z];
-  const stag={kind:'stag',p,size:1.09,pitch:0,bank:0,yaw:heading,
-    motion:[(dist+3.01*(returning?1:0))*tau/1.417,walk,(returning?-1:1)*(.43+.52*watch+.16*sin(.77*time))*(1-2*turn),graze]};
-  // A banked circuit inside the grove. A second, slower low pass
-  // answers a visitor who holds their ground.
-  function owl(t,visit){
-    const a=t*(visit ? .61 : .47),dx=4.53*cos(a),dz=2.61*sin(a);
-    const y=2.05+.76*sin(a*2+.12)+.41*sin(a-.15);
-    const flap=.12+.78*smooth((cos(a*3+.8)+.35)*1.4),beat=t*16.7;
-    return {kind:'owl',p:[5+4.53*sin(a),y-.044*flap*sin(beat),3.46-2.61*cos(a)],
-      yaw:Math.atan2(dx,-dz),pitch:.16*cos(2*a),bank:-.35-.23*sin(a*2),
-      size:visit?1.05:1.24,motion:[beat,flap,.47*sin(a*1.22),sat((cos(t*1.11)-.993)*155)]};
-  }
-  const t=time-invite;
-  const animals=[stag,owl(time-2.85,false)];
-  if(t>=0&&t<9.7){
-    const visitor=owl(1.5*t-3.9,true);
-    visitor.p[1]+=4*(1-smooth(t/2)*smooth((9.7-t)/2));
-    visitor.p[2]=6.96-visitor.p[2];
-    visitor.yaw=PI-visitor.yaw;visitor.bank*=-1;
-    animals.push(visitor);
-  }
-  return animals;
-}
 
 export function animation(scene){
   const rand=randomStream(76473);
@@ -48,24 +14,15 @@ export function animation(scene){
     const d=1.22+rand()**.74*12.4,a=rand()*tau;
     return [5+cos(a)*d,rand()**1.65*6.2,3.55+sin(a)*d,rand()*tau,.022+rand()**4*.116,i%9<5?gold:colors[i%5]];
   });
-  // Moths take a separate, slower route just above the moving light.
-  // Sampling a continuous curve here keeps their wings out of the bark.
-  function flight(index,from,start,age,phase){
-    const s=scene.features[index],u=smooth(age/4.45),w=PI*u,axis=s.axis(0);
-    const dest=s.vein(s.climb+2.08+.52*sin(phase)),bend=sin(w);
-    const dx=dest[0]-axis[0],dz=dest[2]-axis[2],dr=hypot(dx,dz)||1;
-    const v=s.vein(-start+(start+s.climb)*u);
-    const q=blend(from,v,smooth(age/.87)),f=smooth((age-1.55)/2.63);
-    const x=q[0]+(dest[0]+dx*.56/dr-q[0])*f;
-    const z=q[2]+(dest[2]+dz*.56/dr-q[2])*f;
-    const y=earth(x,z)+.18+.72*smooth(age/.77)+f*(dest[1]-earth(x,z)-.89);
-    const weave=phase+age*4.7,sway=(.06+.36*bend);
-    return [x+sway*sin(weave),y+.17*bend+.156*sin(weave*1.34),z+sway*cos(weave*.68)];
-  }
   const points=new Float32Array(7*16384),lights=new Float32Array(20);
-  let count=0;
+  let count=0,energy=0,terrain=scene.bed?scene:null;
+
   function dot(x,y,z,r,c,strength=1){
+    strength*=energy;
     if(strength<=.004||r<=0||count>=16384)return;
+    // All footstep effects remain flush with the floor. They gain
+    // height only beyond the screens, like the geometry they follow.
+    y=terrain.bed(x,y,z)+.008;
     const k=count++*7;
     points[k]=x;points[k+1]=y;points[k+2]=z;points[k+3]=r;
     points[k+4]=strength*c[0];points[k+5]=strength*c[1];points[k+6]=strength*c[2];
@@ -74,37 +31,34 @@ export function animation(scene){
     const f=game.forest,t=game.time,chorus=f.harmony??0,density=settings.spores??1;
     const animals=animalsAt(t,f.quiet,f.invite);
     count=0;lights.fill(0);
-    // Airborne spores are slow-moving and sparse against the silhouette
-    // of each animal. All positions are before perspective projection.
-    for(let i=0;i<min(air.length,density*980);i++){
-      const [x,y,z,a,r,color]=air[i],w=a+t*.48;
-      const h=y+.32*sin(w+a)+.28*sin(w*1.5+z);
-      const flash=.31+.61*(.5+.5*sin(w*3.41+x+z*2.1))**4;
-      dot(x+.39*sin(w+z),h,z+.24*cos(w*1.37+x),r,color,flash*(.93+.68*chorus));
-    }
-    for(const [x,y,z,size,k] of scene.lamps){
-      dot(x,y,z,.42*size,k===1?colors[4]:k===2?gold:teal,.36+.11*sin(2*t+x*3.8));
-    }
-    for(let j=0;j<150;j++){
-      const z=-9+(j*.119+t*.19)%17.8;
-      const x=creek(z)+.47*sin(23*j+z*.67);
-      dot(x,-.057,z,.058+.065*sin(j*7.57)**4,teal,.09+.43*(.5+.5*sin(2.11*t+j*2.78))**5);
-    }
+    terrain??=relief(f.floor);
+    energy=smooth(f.activity??Number(players.length>0));
+    if(!energy)return {animals,lights,points,count};
+    // Airborne specks first appear above an awakened tree. No particles
+    // hover between the viewer and the physical walls.
+    const powerAt=(x,z)=>{
+      let lum=chorus*.56;
+      for(let j=0;j<scene.features.length;j++){
+        const a=scene.features[j];
+        lum=max(lum,lights[j]*sat(1-((x-a.x)**2+(z-a.z)**2)*.064));
+      }
+      return lum;
+    };
     for(const [i,tree] of f.trees.entries()){
       const s=scene.features[i],c=palette[i],charge=tree.charge;
-      lights[i]=sat(.28*chorus+charge);
-      // Thread a visible invitation up every taproot. The awakened crown
-      // sheds a drifting constellation rather than a screen-space burst.
-      for(let j=0;j<90;j++){
+      const reached=smooth((t-tree.born-(tree.start+s.climb)/3.91+.28)/.64);
+      lights[i]=sat(.32*chorus+charge*reached);
+      const power=lights[i];
+      if(power>0)for(let j=0;j<90;j++){
         const u=j/90,run=(s.climb+tree.length)*u-tree.length;
         const p=s.vein(run);
         const glint=(.5+.5*sin(run*4.9-t*2.66+i))**10;
-        dot(...p,.074+.08*glint,c,(.19+.39*glint+charge*.62)*(.48+u));
+        dot(...p,.074+.08*glint,c,(.46+.61*glint)*power*(.48+u));
       }
-      if(charge||chorus)for(let j=0;j<108;j++){
+      if(power)for(let j=0;j<108;j++){
         const a=j*2.4+i,age=(j/108+t*.14)%1;
         const h=age*(4.8+1.2*chorus),p=s.axis(h),radius=s.radius+.22+age*(.83+.79*sin(a));
-        dot(p[0]+cos(a+t*.46)*radius,p[1]+.17,p[2]+sin(a+t*.46)*radius,.067+.075*age,j%3?c:gold,(charge**2+.6*chorus)*sin(age*PI));
+        dot(p[0]+cos(a+t*.46)*radius,p[1]+.17,p[2]+sin(a+t*.46)*radius,.067+.075*age,j%3?c:gold,(power**2+.6*chorus)*sin(age*PI));
       }
       const age=t-(tree.bloom??-100);
       if(age>=0&&age<7)for(let j=0;j<118;j++){
@@ -131,23 +85,23 @@ export function animation(scene){
       if(light)dot(x,earth(x,z)+.2,z,.62,jade,.92*light);
     });
     for(const {index,start,born,p,force} of f.signals??[]){
-      const age=t-born;
-      if(force>=.99&&age<5.92&&animals.length<20){
-        const from=[p[0],earth(...p),p[1]],a=born*2.19+index*3.8;
-        const body=flight(index,from,start,age,a),next=flight(index,from,start,age+.07,a);
-        const scale=smooth(age/.32)*smooth((5.92-age)/1.25)*(1.4+.64*force);
+      const s=scene.features[index],c=palette[index],startPos=[p[0],earth(...p)+.08,p[1]],end=s.vein(-start);
+      const gap=hypot(startPos[0]-end[0],startPos[2]-end[2]),at=(t-born)*3.91-gap;
+      const age=(at-start-1.24)/3.91;
+      if(force>=.99&&age>=0&&age<5.92&&animals.length<20){
+        const a=born*2.19+index*3.8;
+        const body=mothFlight(index,age,a,s),next=mothFlight(index,age+.07,a,s);
+        const scale=energy*smooth(age/.32)*smooth((5.92-age)/1.25)*(1.4+.64*force);
         if(scale>.025){
           animals.push({kind:'moth',p:body,size:scale,yaw:Math.atan2(next[0]-body[0],body[2]-next[2]),
             pitch:.42+.31*cos(age*3.72+a),bank:.61*sin(age*3.5+a),motion:[age*29+a,.73+.18*sin(age*6.4+a),0,0]});
           dot(...body,.132*scale,gold,.24*scale);
           for(let j=1;j<=8;j++)if(age>j*.047){
-            const r=flight(index,from,start,age-j*.047,a);
+            const r=mothFlight(index,age-j*.047,a,s);
             dot(...r,.028+.017*scale,gold,scale*.47*(1-j/9));
           }
         }
       }
-      const s=scene.features[index],c=palette[index],startPos=[p[0],earth(...p)+.08,p[1]],end=s.vein(-start);
-      const gap=hypot(startPos[0]-end[0],startPos[2]-end[2]),at=(t-born)*3.91-gap;
       if(at>start+s.climb+8.6)continue;
       for(let j=0;j<49;j++){
         const v=at-j*.052;
@@ -159,7 +113,22 @@ export function animation(scene){
         if(j%2===0)dot(path[0]+d,path[1]+.04,path[2]-d,.067,ivory,f*.77);
         if(!j)dot(...path,.46,ivory,f*force*1.36);
       }
-      if(at>start+s.climb-.7)lights[index]=max(lights[index],.55*sat(1-(at-start-s.climb)/6));
+      const arrival=at-start-s.climb;
+      if(arrival>-.7)lights[index]=max(lights[index],.58*smooth((arrival+.7)/1.8)*sat(1-arrival/6));
+    }
+    for(const [x,y,z,size,k,id] of scene.lamps){
+      const power=id>=0?lights[id]:powerAt(x,z);
+      if(power)dot(x,y,z,.57*size,k===1?colors[4]:k===2?gold:teal,power*(.61+.11*sin(2*t+x*3.8)));
+    }
+    for(let i=0;i<min(air.length,density*980);i++){
+      const [x,y,z,a,r,color]=air[i],w=a+t*.48;
+      const u=x+.39*sin(w+z),v=z+.24*cos(w*1.37+x);
+      if(terrain.outside(u,v)<1.21)continue;
+      const glow=powerAt(u,v);
+      if(!glow)continue;
+      const h=y+.32*sin(w+a)+.28*sin(w*1.5+z);
+      const flash=.31+.61*(.5+.5*sin(w*3.41+x+z*2.1))**4;
+      dot(u,h,v,r,color,flash*glow*(.93+.68*chorus));
     }
     for(const {point:[x,z],id} of players){
       const c=colors[Math.abs(id)%5]??teal,still=f.tracks.get(id)?.still??0;
@@ -192,6 +161,7 @@ export function animation(scene){
         dot(x,earth(x,z)+.06,z,.121+age*.053,i%6?teal:ivory,.37*sat(1-age/4)*sat(age*5));
       }
     }
+    for(let i=0;i<lights.length;i++)lights[i]*=energy;
     return {animals,lights,points,count};
   };
 }

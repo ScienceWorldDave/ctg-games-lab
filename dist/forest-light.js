@@ -1,17 +1,8 @@
-// Bake moonlight, canopy occlusion and reflected light from the lantern caps
-// once in world space. The projector and software preview share this lighting.
+// The static lighting is ordinary forest shade. All emission and reflected
+// colour are computed separately from current visitor contact.
 import {sat} from './forest-habitat.js';
-const {sin,cos,abs,sqrt,max,min,floor,exp}=Math;
+const {sin,cos,abs,sqrt,max,min,exp}=Math;
 export function moonlight(scene){
-  const pools=new Map();
-  for(const [a,b,c,size,hue] of scene.lamps){
-    for(let j=-2;j<=2;j++)for(let k=-2;k<=2;k++){
-      const key=(floor(a)+j)*1024+floor(c)+k;
-      if(!pools.has(key))pools.set(key,[]);
-      const col=hue===1?[.55,.22,1]:hue===2?[1,.43,.09]:[.035,.78,.92];
-      pools.get(key).push([a,b,c,.24*size*size,...col]);
-    }
-  }
   for(const chunk of scene.chunks){
     const v=chunk.vertices;
     let x0=1e3,x1=-1e3,y0=1e3,y1=-1e3,z0=1e3,z1=-1e3;
@@ -42,16 +33,31 @@ export function moonlight(scene){
         const dew=pow4(sat(v[i+7]*1.27))*(.75+.48*pattern);
         r+=dew*.117;g+=dew*.21;bv+=dew*.157;
       }
-      if(m===7||m>=13&&m<=19){
-        const scale=m===7?.56:m===13?.84:m===14?1.17:m===15?1.56:m===18?.85:m===19?1.46:1.06;
-        r=v[i+6]*scale;g=v[i+7]*scale;bv=v[i+8]*scale;
-      }else if(y<1.62){
-        const lamps=pools.get(floor(x)*1024+floor(z));
-        if(lamps)for(const L of lamps){
-          const dx=L[0]-x,dy=L[1]-y,dz=L[2]-z,distSq=dx*dx+dy*dy+dz*dz;
-          const f=L[3]/(L[3]+7*distSq);
-          const lum=f*(.096+.51*max(0,(dx*nx+dy*ny+dz*nz)/sqrt(.001+distSq)));
-          r+=lum*L[4];g+=lum*L[5];bv+=lum*L[6];
+      // Dormant hyphae read as woody fibres. Keep caps ochre and
+      // cinnamon even on trees whose visitor colour is cyan or violet.
+      const mottled=.83+.19*sin(31*x+12*y+19*z);
+      const soft=(.33+.69*sat(.36+.58*moon+.34*pattern))*mottled;
+      if(m===7){
+        r=.17*soft;g=.134*soft;bv=.09*soft;
+      }else if(m>=13&&m<=19){
+        const cap=m===14||m===18,flower=m===16;
+        const striae=sin(y*134+x*3+z*4);
+        const shade=soft*(m===18?1.03+.17*striae:.99)*(.55+.47*sat(v[i+6]+v[i+7]));
+        r=shade*(cap?.48:flower?.8:m===19?.28:.56);
+        g=shade*(cap?.28:flower?.85:m===19?.39:.47);
+        bv=shade*(cap?.13:flower?.77:m===19?.14:.32);
+      }else if(m===20||m===21){
+        r=v[i+6]*soft*.68;g=v[i+7]*soft*.78;bv=v[i+8]*soft*.9;
+      }else if(m===0||m===3||m===4||m===8||m===10||m===11||m===12){
+        // Warmer bounced canopy light picks out the leaf litter and
+        // keeps flat fronds legible without giving them an emissive rim.
+        const under=sat((.6-y)*2);
+        r=r*(1+.31*under)+under*v[i+6]*.29;
+        g=g*(1-.26*under)+under*v[i+7]*.2;
+        bv=bv*(1-.48*under)+under*v[i+8]*.073;
+        if(m===0){
+          const shade=.6+.27*pattern+.26*sin(3.7*x+sin(z*6))*cos(4.4*z+x);
+          r+=shade*.081;g+=shade*.035;bv*=.79;
         }
       }
       v[i+6]=r;v[i+7]=g;v[i+8]=bv;

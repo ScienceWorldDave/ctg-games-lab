@@ -549,8 +549,8 @@ export function createPlan(canvas,room){
           ctx.beginPath();
           for(const p of path)ctx.lineTo(...map(p));
           ctx.lineWidth=path===tree.paths[0]?3:1.4;
-          ctx.globalAlpha=.64+tree.charge*.36;
-          ctx.strokeStyle=tint;ctx.stroke();
+          ctx.globalAlpha=.78+tree.charge*.22;
+          ctx.strokeStyle=tree.charge?tint:'#ad9274';ctx.stroke();
           if(tree.charge>.1){
             ctx.globalAlpha=tree.charge*.72;ctx.lineWidth=1;ctx.strokeStyle='white';ctx.stroke();
           }

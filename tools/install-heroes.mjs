@@ -48,6 +48,9 @@ fs.mkdirSync(resources,{recursive:true});
 const stage=fs.mkdtempSync(path.join(resources,'heroes-'));
 try{
   for(const name of ['main.mjs','host.mjs','package.json'])fs.copyFileSync(path.join(windows,name),path.join(stage,name));
+  fs.copyFileSync(path.join(source,'tools/kiosk-settings.mjs'),path.join(stage,'kiosk-settings.mjs'));
+  const config=path.join(dest,'kiosk-config.json');
+  if(!fs.existsSync(config))fs.copyFileSync(path.join(source,'kiosk-config.json'),config);
   for(const name of assets){
     const target=path.join(stage,name);
     fs.mkdirSync(path.dirname(target),{recursive:true});

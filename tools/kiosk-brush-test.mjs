@@ -4,7 +4,20 @@ import {heroes,createHero} from '../heroes/model.js';
 import {dimensions,camera,chart,views,paintSurface} from '../heroes/scene.js';
 
 const near=(a,b)=>assert(Math.abs(a-b)<.0001,[a,b].join(' vs '));
-assert.equal(brushDiameter(1000),460);
+assert.equal(brushDiameter(1000),150);
+// Launchers read the installation's file each time. The browser build
+// supplies its own value so visitors cannot set the size in the URL.
+try{
+  globalThis.location={search:'?role=editor&brushSizePercent=23.5'};
+  const installed=await import('../dist/kiosk-brush.js?installed');
+  assert.equal(installed.brushDiameter(1000),235);
+  globalThis.document={querySelector:()=>({content:'17'})};
+  const hosted=await import('../dist/kiosk-brush.js?hosted');
+  assert.equal(hosted.brushDiameter(1000),170);
+}finally{
+  delete globalThis.location;
+  delete globalThis.document;
+}
 assert.equal(defaultHardness,65);
 for(const h of [0,20,65,99,100]){
   assert.equal(coverage(0,100,h),1);

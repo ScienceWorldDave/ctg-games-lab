@@ -23,5 +23,11 @@ for(const name of ['Start Room 2.cmd','Preview on one screen.cmd','Enable startu
 for(const name of ['kiosk-brush','school-design','pelagia-mesh','spatial','game','forest','pads'])
  copy('dist/'+name+'.js',path.join(app,'dist',name+'.js'));
 copy('gallery/school-link.mjs',path.join(app,'school-link.mjs'));
-copy('ROOM2.md',path.join(root,'READ ME.txt'));
+copy('tools/kiosk-settings.mjs',path.join(app,'kiosk-settings.mjs'));
+if(!existsSync(path.join(root,'kiosk-config.json')))copy('kiosk-config.json',path.join(root,'kiosk-config.json'));
+// Point operators at their own saved setting rather than a fixed percentage.
+const guide=readFileSync(path.join(src,'ROOM2.md'),'utf8')
+ .replace(/As in Hero Studio, the brush spans [^.]+\./,
+  'Set brushSizePercent in kiosk-config.json beside Start Room 2.cmd, then restart. The value is a percentage of the longest dimension (1 to 100).');
+writeFileSync(path.join(root,'READ ME.txt'),guide);
 console.log('Room 2 installed in',root);

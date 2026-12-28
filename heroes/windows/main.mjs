@@ -1,12 +1,14 @@
 import {app,BrowserWindow,globalShortcut,Menu,powerSaveBlocker,screen} from 'electron';
 import {fileURLToPath} from 'node:url';
 import {displays,startHost} from './host.mjs';
+import {readBrushSize} from './kiosk-settings.mjs';
 
 if(!app.requestSingleInstanceLock())app.exit(0);
 app.commandLine.appendSwitch('disable-pinch');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 const preview=process.argv.includes('--preview');
+const brushSizePercent=readBrushSize(fileURLToPath(new URL('../../../',import.meta.url)));
 const windows=new Map();
 let host,timer,exiting=false;
 app.on('window-all-closed',()=>{});
@@ -50,7 +52,9 @@ function create(role,display){
     w.setKiosk(true);
     if(!w.isFullScreen())w.setFullScreen(true);
   });
-  w.loadURL(host.url(role)).catch(recover);
+  const url=new URL(host.url(role));
+  url.searchParams.set('brushSizePercent',brushSizePercent);
+  w.loadURL(url.href).catch(recover);
 }
 
 function layout(){

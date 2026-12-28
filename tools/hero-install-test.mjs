@@ -33,6 +33,11 @@ try{
   assert.notEqual(install(dest,path.join(test,'missing')).status,0);
   const first=install(dest,donor);
   assert.equal(first.status,0,first.stderr);
+  const config=path.join(dest,'kiosk-config.json');
+  const defaults=JSON.parse(fs.readFileSync(path.join(src,'kiosk-config.json'),'utf8'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(config,'utf8')),defaults);
+  const custom={...defaults,brushSizePercent:defaults.brushSizePercent===21?22:21};
+  fs.writeFileSync(config,JSON.stringify(custom));
   assert.equal(fs.readFileSync(path.join(donor,'resources/app/transfer.mjs'),'utf8'),'donor');
   assert.equal(fs.readFileSync(path.join(dest,'Runtime/locales/en-US.pak'),'utf8'),'donor');
   for(const name of ['resources/app/transfer.mjs','resources/default_app.asar','resources/app.asar','station.json']){
@@ -41,6 +46,9 @@ try{
   fs.writeFileSync(path.join(app,'heroes','stale.js'),'old');
   const update=install(dest);
   assert.equal(update.status,0,update.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(config,'utf8')),custom);
+  const {readBrushSize}=await import(pathToFileURL(path.join(app,'kiosk-settings.mjs')));
+  assert.equal(readBrushSize(dest),custom.brushSizePercent);
   assert(!fs.existsSync(path.join(app,'heroes','stale.js')));
   assert(fs.readFileSync(path.join(dest,'Start Heroes.cmd'),'utf8').includes('\r\n'));
   const main=JSON.parse(fs.readFileSync(path.join(app,'package.json'),'utf8')).main;

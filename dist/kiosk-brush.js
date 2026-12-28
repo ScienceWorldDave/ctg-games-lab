@@ -1,7 +1,11 @@
-// Both touchscreens use the same broad tip. Specify its diameter relative
+// Both touchscreens use the same tip. Specify its diameter relative
 // to the animal so extra space around a long or narrow species has no effect.
 export const defaultHardness=65;
-export const brushDiameter=longestSide=>.46*longestSide;
+// The preview embeds its setting. Installed launchers supply it on startup.
+const preset=globalThis.document?.querySelector('meta[name="brush-size-percent"]');
+const configured=Number(preset?.content??new URLSearchParams(globalThis.location?.search).get('brushSizePercent'));
+export const brushSizePercent=configured>=1&&configured<=100?configured:15;
+export const brushDiameter=longestSide=>longestSide*brushSizePercent/100;
 
 // The outer radius stays fixed. At the soft end only the central 16% of
 // that radius is solid, followed by a smooth transition to zero coverage.

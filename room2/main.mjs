@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {design,bytes} from './dist/school-design.js';
 import {station} from './transfer.mjs';
+import {readBrushSize} from './kiosk-settings.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 const installed=path.resolve(here,'../../..');
@@ -33,6 +34,7 @@ try{
   if(!conf||typeof conf!=='object')conf={};
   link=station(conf);
 }catch(e){log('Configuration',e.message);connection='Pair this station with Room 3';}
+const brushSizePercent=readBrushSize(root,log);
 const idle=Number.isInteger(conf.idleSeconds)&&conf.idleSeconds>=30?conf.idleSeconds:120;
 const preview=conf.preview===true||process.argv.includes('--preview');
 const editRole=preview?'preview':'editor';
@@ -126,7 +128,7 @@ function create(role,display){
     if(!w.isFullScreen())w.setFullScreen(true);
     log(role,'opened on',display.id,JSON.stringify(w.getBounds()));
   });
-  w.loadFile(path.join(here,'index.html'),{query:{role}}).catch(err=>log(role,err.message));
+  w.loadFile(path.join(here,'index.html'),{query:{role,brushSizePercent:String(brushSizePercent)}}).catch(err=>log(role,err.message));
 }
 function layout(){
   if(exiting)return;

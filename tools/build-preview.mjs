@@ -1,4 +1,5 @@
 import {readdirSync,cpSync,readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
+import {readBrushSize} from './kiosk-settings.mjs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
 rmSync('_site',{recursive:true,force:true});
@@ -16,6 +17,9 @@ function inject(file,marker,replacement){
  if(!html.includes(marker))throw Error('Missing preview hook '+marker);
  writeFileSync(file,html.replace(marker,replacement));
 }
+const brushSize=readBrushSize(process.cwd());
+for(const station of ['heroes','room2'])
+ inject('_site/'+station+'/index.html','<head>','<head>\n<meta name="brush-size-percent" content="'+brushSize+'">');
 inject('_site/index.html','</header>','<a class="open-editor" href="./room2/">Room 2 kiosk</a><a class="open-editor" href="./heroes/">Hero kiosk</a></header>');
 inject('_site/index.html','</head>','<style>.masthead{flex-wrap:wrap}</style></head>');
 inject('_site/room2/index.html','<script type="module" src="./app.js"></script>',`

@@ -88,6 +88,16 @@ try{
  const rt=join(kiosk,'Runtime');
  mkdirSync(rt,{recursive:true});writeFileSync(join(rt,'electron.exe'),'test placeholder');
  execFileSync(process.execPath,[tool('install-room2.mjs'),kiosk]);
+ assert.match(readFileSync(join(kiosk,'READ ME.txt'),'utf8'),/brushSizePercent/);
+ const config=join(kiosk,'kiosk-config.json');
+ const defaults=JSON.parse(readFileSync(new URL('../kiosk-config.json',import.meta.url),'utf8'));
+ assert.deepEqual(JSON.parse(readFileSync(config,'utf8')),defaults);
+ const custom={...defaults,brushSizePercent:defaults.brushSizePercent===21?22:21};
+ writeFileSync(config,JSON.stringify(custom));
+ execFileSync(process.execPath,[tool('install-room2.mjs'),kiosk]);
+ assert.deepEqual(JSON.parse(readFileSync(config,'utf8')),custom);
+ const {readBrushSize}=await import(pathToFileURL(join(rt,'resources/app/kiosk-settings.mjs')));
+ assert.equal(readBrushSize(kiosk),custom.brushSizePercent);
  const {station}=await import(pathToFileURL(join(rt,'resources/app/transfer.mjs')));
  let ms=Date.now();
  hub=receiver(opts,()=>ms);

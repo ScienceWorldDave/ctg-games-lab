@@ -1,14 +1,20 @@
 # Pelagia Heroes kiosk
 
-This station runs independently on one Windows PC. It uses an ELO touchscreen and an extended projector. The projector stays black behind the animal, including during its rightward exit. No pairing, station configuration or Room 3 connection is involved.
+This station uses one Windows PC with an ELO touchscreen and an extended projector. The projector stays black behind the animal, including during its rightward exit. It runs independently of Room 3 without pairing.
 
 ## Browser preview
 
 Open [Heroes](https://scienceworlddave.github.io/ctg-games-lab/heroes/) to try the kiosk on one screen. For a second display, choose **Projector** on the opening screen, move the new window to the second display and double-click to enter fullscreen. Keep both windows in the same browser on the same computer.
 
-Choose a manta or turtle to paint from above. The shark is painted from the side and repeats the design on its other flank. The brush spans 46% of the animal’s longest dimension. **Brush hardness** controls how gradually the colour fades at the edge. The outer radius stays fixed. **Fill** colours the whole animal. **Erase** uses the same broad tip to reveal the natural markings. **Clear paint** removes all colour in one tap. Undo and redo keep the last ten edits.
+Choose a manta or turtle to paint from above. The shark is painted from the side and repeats the design on its other flank. The brush diameter defaults to 15% of the animal’s longest dimension. **Brush hardness** controls how gradually the colour fades at the edge. The outer radius stays fixed. **Fill** colours the whole animal. **Erase** uses the same diameter to reveal the natural markings. **Clear paint** removes all colour in one tap. Undo and redo keep the last ten edits.
 
 **Reset** returns the three sliders to their starting positions and keeps the paint. **Release** plays the swim and returns to the animal choices. An unfinished design clears after three minutes of inactivity.
+
+## Adjust the brush size
+
+Open `kiosk-config.json` beside `Start Heroes.cmd`. Change `brushSizePercent` to a number from 1 to 100, save the file, then restart the kiosk. For example, `15` sets the diameter to 15% of the animal’s longest dimension. Updates keep this local setting. Missing or invalid settings fall back to 15%.
+
+The [repository configuration](kiosk-config.json) sets the size for both web previews and new installations.
 
 ## Install on Windows
 

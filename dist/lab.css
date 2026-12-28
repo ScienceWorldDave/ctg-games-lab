@@ -66,3 +66,25 @@ body[data-game=pelagia] .plan-stage{height:clamp(285px,36vh,435px)}
 #frusta{position:absolute;inset:0;pointer-events:none}
 #frusta[hidden]{display:none}
 #guides[aria-pressed=true]{color:var(--accent);border-color:#458e8a;background:#1b3938}
+
+/* The forest opens from the central eye. Keep the artwork clear in Present. */
+body[data-game=forest] .plan-stage{height:clamp(295px,38vh,430px)}
+body[data-game=forest] .orbit-stage{background:#071422}
+body[data-game=forest].presenting .score{display:none}
+body[data-game=forest].presenting #leave{opacity:.09;transition:opacity .3s}
+body[data-game=forest].presenting #leave:is(:hover,:focus-visible){opacity:1}
+body[data-game=forest] .orbit-panel .panel-head p{max-width:65ch;line-height:1.4}
+@media(max-width:760px){
+  body[data-game=forest] .orbit-panel .panel-head{gap:.58rem}
+  body[data-game=forest] #camera-hint{font: .8rem system-ui,sans-serif}
+  body[data-game=forest]:not(.presenting) .orbit-stage{height:clamp(305px,78vw,485px)}
+  body[data-game=forest] .camera-tools button{padding:.44rem .55rem}
+}
+
+html.grove-start body::before{
+  content:"Bioluminescent Forest";position:fixed;inset:0;z-index:500;
+  display:grid;place-content:center;pointer-events:none;color:#dbfff0;
+  font:500 clamp(1.2rem,3vw,2rem)/1.4 Georgia,serif;letter-spacing:.045em;
+  text-shadow:0 0 24px #77f8c980;
+  background:radial-gradient(ellipse at 50% 52%,#0c3440 0%,#04131d 55%,#020913);
+}

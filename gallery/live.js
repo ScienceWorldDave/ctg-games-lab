@@ -55,17 +55,7 @@ export function createLive(room){
       clock.push(data);
       const {charge,forest,players,...state}=data;
       Object.assign(view,state,{charge:new Map(charge)});
-      if(forest){
-        const previous=new Map(), strokes=[];
-        for(const h of forest.history){
-          const a=previous.get(h.id);
-          if(a&&h.time>(view.trailTime??data.time-1))
-            strokes.push({a:a.p,b:h.p,hue:175+(h.id*51)%145,width:.026});
-          previous.set(h.id,h);
-        }
-        view.trailTime=data.time;
-        view.forest={...forest,tracks:new Map(forest.tracks),strokes:[...(view.forest?.strokes??[]),...strokes]};
-      }
+      if(forest)view.forest={...forest,tracks:new Map(forest.tracks),strokes:[]};
       if(data.history)performancePanel.history=data.history;
       frame=data;received=performance.now();
       markers.disabled=false;markers.checked=!!data.settings?.markers;

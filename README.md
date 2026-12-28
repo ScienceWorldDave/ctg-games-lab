@@ -43,9 +43,14 @@ Run `node tools/pelagia-test.mjs` to check visitor response, the dive trajectory
 
 ## Bioluminescent Forest
 
-New visitors trigger entry waves by default. Enable Jump waves in Parameters to trigger a wave by clicking in Mouse mode or pressing Space. Use Drag players and + to test new visitors. The wave briefly previews the interactive foliage without charging it. Moving leaves a trail and scatters spores. Both controls can be set to zero. Twelve floor plants glow as you cross them.
+[Enter the forest](https://ctg-games-lab.science-worl-6076.chatgpt.site/#game=forest&mode=simulate&count=2&view=inside&present=1) or [watch two visitors from above](https://ctg-games-lab.science-worl-6076.chatgpt.site/#game=forest&mode=simulate&count=2&view=gallery&people=1). In the simulator, drag to look around and tap a trunk to send a visitor to its root for six seconds. Tap a second tree to move the other visitor. Exit presentation to explore the floor map, room projection and World view. Show people adds figures to the preview only.
 
-Stay on the main root or any branch of a foreground cedar. Light builds from the point of contact, reaching the crown in 4.5 seconds. Each tree has a shared charge. When the last person leaves it immediately drains at the rate set by Tree discharge time (1 to 20 seconds for a full charge, default 5). Returning resumes from the remaining level. Each long wall has two trees. The additional 5.56 m cedar spans their shared corner, and its root winds into the centre. The other three trees are on the shorter walls. The forest panorama stays fixed while light intensity and fireflies change.
+* Walk across the floor to send a spark toward a cedar. Step onto a root or its side branches to raise a moth. Its flight follows the light across the floor, through the wall and up the trunk.
+* Stay on a root for 4.5 seconds to wake its tree. Each of the eight trees shares its charge across all visitors. The last visitor to step away starts the discharge. The default is five seconds from full. Wake two trees together to send arcs of light through the grove.
+* Pause to invite a low owl pass. Watch the buck ford the creek, graze or turn toward the clearing. The coastal forest, ferns, trillium and wood sorrel take inspiration from the Pacific Northwest. The luminous wildlife and lighting effects are fantasy.
+* Adjust trail lifetime, spore density, tree discharge time, entry waves and jump waves in Parameters. Jump waves start enabled in a fresh browser simulation and remain opt-in for the gallery. The projection accepts live tracking. Tree taps are confined to the simulator.
+
+Run `node tools/forest-test.mjs` for mesh and animation checks, coverage of all four walls, clearance behind each screen, continuous root paths, cooperative activation, a 20-visitor simulation and an empty-room reset.
 
 ## Moth Debugger
 
@@ -53,7 +58,9 @@ Select an era or clear all 24 insects to advance. The six eras repeat with faste
 
 ## Rendering
 
-render.js renders the gallery, avatars and surface effects. laser.frag shades the surfaces and animated insects. forest.js integrates growth and keeps a persistent floor texture. The environment uses illustrated material plates plus real-time detail, light and movement. The era textures are resampled. The forest uses a 2172 × 724 distant panorama, separate cedar and flowering atlases, transparent roots, and a single clearing and trail texture mapped across the floor. These are browser preview assets. The simulator uses local state and does not ingest live tracking or output calibrated projector feeds.
+The forest uses a single 3D scene for the four walls and floor. `forest-habitat.js` builds the terrain and cedar roots in gallery metres. `forest.js` integrates foot contact, charge and decay. `forest-motion.js` drives the animals, flight paths and light. `forest-render.js` renders through the five calibrated off-axis views from a common eye 1.54 m above the floor. The GPU shares depth and bloom buffers across views. Inside room and World view provide direct views of the same geometry. Browsers without WebGL 2 use a reduced-detail software renderer that caches the habitat between camera movements. The gallery projection requires WebGL 2.
+
+For Moth Debugger, `render.js` renders the gallery and avatars. `laser.frag` shades the era textures, animated insects and surface effects. The public simulator runs locally in the browser without live tracking or projector output.
 
 The wall coordinate starts at the door and traverses panels 3, 0, 1, 2 in order. The two reels straddle the corner at 26.18 m. The floor material, current path data and component positions are generated together by tools/backplanes.py. Run node tools/test.mjs for simulation checks.
 

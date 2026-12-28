@@ -4,10 +4,10 @@ const step=(p,a,r)=>[p[0]+Math.cos(a)*r,p[1]+Math.sin(a)*r];
 const random=(a,b)=>a+Math.random()*(b-a);
 const tau=2*Math.PI;
 export function ecosystem(room,settings,cue){
-  const tracks=new Map(), roots=[], history=[], spores=[], plants=[], waves=[];
+  const tracks=new Map(),history=[],spores=[],plants=[],waves=[],signals=[];
   let time=0;
-  // Centre lines measured on the root cutout in UV coordinates. The same
-  // transform drives the floor, contact geometry, overview and simulator.
+  // Preserve the eight surveyed play zones. The 3D roots, floor hit tests
+  // and operator plan use exactly the same metric centre lines.
   const stem=[[.49,0],[.49,.07],[.58,.2],[.4,.37],[.57,.54],[.43,.69],[.52,.81],[.49,.955]];
   const forks=[[[.5,.09],[.36,.16],[.2,.18],[.06,.29]],
     [[.54,.25],[.81,.29],[.97,.4]],[[.4,.38],[.29,.43],[.15,.47],[.04,.59]],
@@ -69,173 +69,111 @@ export function ecosystem(room,settings,cue){
     if(nearest){
       if(!nearest.contact&&!nearest.charge)nearest.start=start;
       nearest.contact=1;nearest.hit=p;
+      return {tree:trees.indexOf(nearest),start};
     }
   }
-  function bud(p,hue,size){
-    plants.push({p,hue,size,born:time,phase:random(0,tau)});
-    if(plants.length>130)plants.shift();
-  }
-  function scatter(p,hue,count,angle,force){
-    count=Math.round(count*settings.spores);
-    for(let i=0;i<count;i++){
-      const a=angle+random(-1.6,1.6),speed=random(.3,1.5)*force;
-      spores.push({p,dx:speed*Math.cos(a),dy:speed*Math.sin(a),born:time,hue:hue+random(-24,24),a});
+  let quiet=0,harmony=0,solstice=-100,invite=-100;
+  function light(p,hue,n){
+    for(let j=0;j<Math.floor(n*(settings.spores??1));j++){
+      const a=random(0,tau),r=random(.12,.92);
+      spores.push({p:[...p],dx:r*Math.cos(a),dy:r*Math.sin(a),a,hue,born:time});
     }
-    if(spores.length>850)spores.splice(0,spores.length-850);
+    if(spores.length>520)spores.splice(0,spores.length-520);
   }
-  function branch(p,a,hue,size,depth){
-    if(roots.length<580)roots.push({p,a,hue,left:size,depth,bend:random(-1,1)});
+  function send(p,index,start,force=1){
+    signals.push({p:[...p],index,start,born:time,force});
+    if(signals.length>44)signals.shift();
   }
   function pulse(p,hue,scale=1,event='jump'){
     waves.push({p:[...p],born:time,hue,scale});
     if(waves.length>10)waves.shift();
-    for(let j=0;j<12;j++)branch(p,j*tau/12,hue,scale*random(.45,1.2),2);
-    scatter(p,hue,45,random(0,tau),2);
-    bud(p,hue,scale*.52);
+    light(p,hue,event==='entry'?12:38);
+    if(event!=='entry')for(let i=0;i<trees.length;i++)send(p,i,trees[i].length*.56,1.15);
     cue(event,p);
   }
-  function awaken(tree,idx){
-    cue('awake',tree.p);
-    const angle=Math.atan2(tree.base[1]-tree.p[1],tree.base[0]-tree.p[0]);
-    scatter(tree.hit,165+idx*17,36,angle,1.1);
-    for(let j=-3;j<=3;j++)branch(tree.hit,angle+j*.15,173+idx*12,1.45,2);
+  // Browser visits use the same contact map and charge clock as tracked
+  // feet. This only launches the light, it cannot award a completed tree.
+  function beckon(index){
+    const tree=trees[index];
+    send(tree.p,index,tree.length*.6,1.44);
+    light(tree.p,index,15);
   }
-  const strokes=[];
-  function line(a,b,hue,width){strokes.push({a,b,hue,width});}
   function tick(dt,players){
     time+=dt;
-    if(!settings.spores)spores.length=0;
+    for(const t of trees)t.contact=0;
+    for(const id of tracks.keys())if(!players.some(p=>p.id===id))tracks.delete(id);
     for(const fern of ferns){
       const occupied=players.some(p=>dist(p.point,fern.p)<fern.r+.14);
+      if(occupied&&!fern.light)light(fern.p,155,9);
       fern.light=occupied?Math.min(1,fern.light+dt*5):Math.max(0,fern.light-dt*.51);
     }
-    for(const tree of trees)tree.contact=0;
-    for(const id of tracks.keys())if(!players.some(p=>p.id===id))tracks.delete(id);
-    for(const player of players){
-      const p=player.point,id=player.id;
-      if(!tracks.has(id))tracks.set(id,{prev:p,anchor:p,last:p,still:0,speed:0,clock:0,hue:175+(id*51)%145});
-      const v=tracks.get(id),d=dist(p,v.prev),heading=Math.atan2(p[1]-v.prev[1],p[0]-v.prev[0]);
+    let resting=0;
+    for(const {point:p,id} of players){
+      if(!tracks.has(id))tracks.set(id,{prev:[...p],mark:[...p],anchor:[...p],still:0,speed:0,last:-10,lastBloom:-10,index:-1});
+      const v=tracks.get(id),d=dist(p,v.prev),hit=touch(p);
       v.speed+=(Math.min(6,d/Math.max(.001,dt))-v.speed)*(1-Math.exp(-dt*10));
-      const fast=Math.min(1,v.speed/2.5),hue=v.hue+fast*58;
-
-      if(d>.0001){
-        const n=Math.min(95,Math.ceil(d/.08));
-        for(let i=1;i<=n;i++){
-          const q=step(v.prev,heading,d*i/n);
-          line(step(v.prev,heading,d*(i-1)/n),q,hue,.035+.018*fast);
-          if(dist(v.last,q)<.13)continue;
-          v.last=q;
-          history.push({id,p:q,time});
-          if(history.length>1600)history.shift();
-          for(const sign of [-1,1])branch(q,heading+sign*random(.65,1.82),hue,random(.24,.82)*(1-.64*fast),2);
-          if(fast<.68&&Math.random()<.28)bud(q,hue,.24);
-          if(fast>.38)scatter(q,hue,6*fast,heading,fast*1.7);
+      if(dist(p,v.anchor)>.19){v.anchor=[...p];v.still=0;}
+      v.still+=dt;
+      if(v.still>1.15)resting++;
+      const idx=hit?.tree??trees.reduce((k,t,j)=>dist(p,t.p)<dist(p,trees[k].p)?j:k,0);
+      // Even the spaces between the roots answer. The first spark bridges
+      // from the actual foot position to the nearest living strand.
+      if(time-v.last>(hit&&idx!==v.index ? .38 : hit ? 1.93 : 3.29)){
+        send(p,idx,hit?.start??trees[idx].length*.6,hit?1:.7);
+        v.last=time;v.index=idx;
+      }
+      const stepLength=dist(v.mark,p);
+      if(stepLength>.056||time-v.lastBloom>.58){
+        const n=Math.min(18,Math.max(1,Math.ceil(stepLength/.064)));
+        for(let k=1;k<=n;k++)history.push({id,p:p.map((x,j)=>v.mark[j]+(x-v.mark[j])*k/n),time});
+        v.mark=[...p];
+        if(v.still>.41&&time-v.lastBloom>.58){
+          const a=random(0,tau);
+          plants.push({p:step(p,a,random(.12,.42)),born:time,phase:a,size:.21});
+          light(p,id,4);v.lastBloom=time;
+        }else if(time-v.lastBloom>.16){
+          if(stepLength>.056)light(p,id,2);
+          v.lastBloom=time;
         }
       }
-      if(dist(p,v.anchor)>.19){v.anchor=p;v.still=0;v.clock=0;}
-      v.prev=p;v.still+=dt;v.clock-=dt;
-      touch(p);
-      if(v.still>.42&&v.clock<=0){
-        // Space out persistent sprouts once the visitor has settled.
-        v.clock=.42+.58*Math.min(1,v.still/4.5);
-        const size=Math.min(1.12,.28+v.still*.2),a=random(0,tau);
-        branch(p,a,v.hue,size,2);
-        bud(step(p,a,size*random(.35,.86)),v.hue+random(-26,50),size*.26);
-        scatter(p,v.hue,5,a,.65);
-      }
+      v.prev=[...p];
     }
-    while(history.length&&time-history[0].time>settings.memory*1.8)history.shift();
-    for(let i=roots.length-1;i>=0;i--){
-      const r=roots[i],run=Math.min(r.left,dt*(.56+r.depth*.35));
-      r.a+=r.bend*run*3+random(-.7,.7)*Math.sqrt(dt);
-      const q=step(r.p,r.a,run);
-      line(r.p,q,r.hue,.009+r.depth*.007);
-      r.p=q;r.left-=run;
-      if(r.depth&&Math.random()<run*4)branch(q,r.a+(Math.random()<.5?-1:1)*random(.45,1.05),r.hue+9,r.left*.72,r.depth-1);
-      if(r.left<=0)roots.splice(i,1);
-    }
-    for(let i=spores.length-1;i>=0;i--){
-      const s=spores[i];
-      if(time-s.born>3){spores.splice(i,1);continue;}
-      s.dx*=Math.exp(-dt*1.4);s.dy*=Math.exp(-dt*1.4);
-      s.p=[s.p[0]+dt*(s.dx+.14*Math.cos(time*3+s.a)),s.p[1]+dt*(s.dy+.16*Math.sin(time*2+s.a))];
-    }
-    while(plants.length&&time-plants[0].born>settings.memory*1.7)plants.shift();
-    for(let j=waves.length-1;j>=0;j--)if(time-waves[j].born>7.5)waves.splice(j,1);
+    // A quiet clearing invites wildlife. Multiple awake cedars start a
+    // forest-wide flowering independent of the order of discovery.
+    quiet=Math.max(0,Math.min(1,quiet+dt*(resting?.69:-.5)));
+    if(quiet>.85&&time-invite>15)invite=time;
+    let awake=0;
     trees.forEach((tree,i)=>{
-      // Each tree charges at a fixed rate. Several visitors can sustain it,
-      // but crossing more branches never multiplies its charge rate.
       if(tree.contact){
         if(!tree.charge&&dt>0){cue('charge',tree.p);tree.born=time;tree.peak=0;}
         tree.charge=Math.min(1,tree.charge+dt/4.5);
-        if(tree.charge===1&&tree.peak<1)awaken(tree,i);
+        if(tree.charge===1&&tree.peak<1){
+          tree.bloom=time;cue('awake',tree.p);
+          light(tree.hit,i,36);send(tree.hit,i,tree.start,1.65);
+        }
         tree.peak=Math.max(tree.peak,tree.charge);
-      }else{
-        const charged=tree.charge>0;
+      }else if(tree.charge){
         tree.charge=Math.max(0,tree.charge-dt/(settings.linger??5));
-        if(tree.charge<1e-6)tree.charge=0;
-        if(charged&&!tree.charge)cue('sleep',tree.p);
+        if(tree.charge<1e-6){tree.charge=0;cue('sleep',tree.p);}
       }
+      if(tree.peak===1&&tree.charge>0)awake++;
     });
-    if(!settings.memory)strokes.length=history.length=plants.length=roots.length=0;
-    if(strokes.length>18000)strokes.splice(0,strokes.length-18000);
+    if(awake>=2&&time-solstice>18){
+      solstice=time;
+      trees.forEach((t,i)=>send(t.p,i,t.length*.6,1.37));
+    }
+    harmony=Math.max(0,Math.min(1,(time-solstice)*.54,(10-time+solstice)*.22));
+    function trim(list,age,max){
+      if(list.length>max)list.splice(0,list.length-max);
+      while(list.length&&time-(list[0].born??list[0].time)>age)list.shift();
+    }
+    trim(history,(settings.memory??13)*1.8,1600);
+    trim(plants,settings.memory??13,86);
+    trim(spores,3.4,520);trim(signals,6,44);trim(waves,7.5,10);
+    if(settings.memory===0)history.length=plants.length=0;
+    if(settings.spores===0)spores.length=0;
   }
-  return {tick,pulse,tracks,trees,ferns,get awake(){return trees.filter(h=>h.peak===1&&h.charge>0).length;},strokes,spores,plants,waves,history};
-}
-
-// A persistent phosphorescence map. The canopy, ground and volumetric glow
-// are sampled separately so the floor simulation can run at a lower cadence.
-export function growthMap(){
-  const side=1536,k=side/10.6;
-  const canvas=document.createElement('canvas');canvas.width=canvas.height=side;
-  const c=canvas.getContext('2d',{alpha:false});c.scale(k,k);c.lineCap='round';
-  const composite=document.createElement('canvas');
-  composite.width=composite.height=side;
-  const dust=composite.getContext('2d',{alpha:false});
-  let current,last=-1;
-  return function update(game,settings){
-    if(current!==game){current=game;last=-1;c.globalCompositeOperation='source-over';c.fillStyle='#000';c.fillRect(0,0,11,11);}
-    if(game.time-last<1/25)return;
-    const dt=last<0?0:game.time-last;last=game.time;
-    const f=game.forest;
-    c.globalCompositeOperation='source-over';
-    if(!settings.memory){c.fillStyle="#000";c.fillRect(0,0,11,11);}
-    else if(Math.floor(last*4)!==Math.floor((last-dt)*4)){
-      c.fillStyle='rgba(0,0,0,'+(1-Math.exp(-.65/settings.memory))+')';c.fillRect(0,0,11,11);
-    }
-    c.globalCompositeOperation='lighter';
-    for(const {a,b,hue,width} of f.strokes){
-      c.beginPath();c.moveTo(...a);c.lineTo(...b);
-      c.strokeStyle='hsla('+hue+',100%,60%,.09)';c.lineWidth=width*3;c.stroke();
-      c.strokeStyle='hsla('+hue+',100%,65%,.68)';c.lineWidth=width;c.stroke();
-    }
-    f.strokes.length=0;
-    for(const b of f.plants){
-      const age=last-b.born;
-      if(age>1.6)continue;
-      const r=b.size*Math.min(1,age/1.6);
-      c.save();c.translate(...b.p);c.rotate(b.phase);
-      for(let i=0;i<9;i++){
-        c.rotate(2.4);
-        const h=r*(.44+.06*i);
-        c.beginPath();c.moveTo(0,0);c.bezierCurveTo(h*.16,-h*.38,h*.69,-h*.1,h,0);
-        c.quadraticCurveTo(h*.32,h*.24,0,0);
-        c.fillStyle='hsla('+(b.hue+i*3)+',96%,54%,.031)';c.fill();
-        c.strokeStyle='hsla('+(b.hue+30)+',100%,71%,.12)';c.lineWidth=.009;c.stroke();
-        c.beginPath();c.arc(h,0,.014,0,tau);c.fillStyle='#ffdf9777';c.fill();
-      }
-      c.restore();
-    }
-    if(!f.spores.length)return canvas;
-    // Particles never bake into the persistent trails, even at long lifetimes.
-    dust.setTransform(1,0,0,1,0,0);dust.globalCompositeOperation='copy';
-    dust.drawImage(canvas,0,0);
-    dust.scale(k,k);dust.globalCompositeOperation='lighter';
-    for(const s of f.spores){
-      dust.fillStyle='hsla('+s.hue+',100%,78%,'+Math.max(0,1-(last-s.born)/3)+')';
-      dust.beginPath();dust.arc(...s.p,.013,0,tau);dust.fill();
-    }
-    return composite;
-
-  };
+  return {tick,pulse,beckon,tracks,trees,ferns,strokes:[],spores,plants,waves,history,signals,
+    get quiet(){return quiet;},get harmony(){return harmony;},get invite(){return invite;},
+    get awake(){return trees.filter(h=>h.peak===1&&h.charge>0).length;}};
 }

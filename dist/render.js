@@ -2,7 +2,8 @@ import {offAxis,perspective} from './spatial.js';
 import {pelagiaProjection} from './pelagia-render.js';
 import {flatViews} from './atlas.js';
 import {components} from './pads.js';
-import {growthMap} from './forest.js';
+import {creek,palette} from './forest-habitat.js';
+import {forestProjection} from './forest-render.js';
 import {MAX_PLAYERS, inside, clamp, sub, length} from './game.js';
 
 const sceneVertex = /* glsl */ '#version 300 es\n' +
@@ -63,17 +64,17 @@ const PLAYER_START=0, SHOT_START=300, TARGET_START=84;
 // A separate pivot keeps orbiting the reef independent of the gallery view.
 function worldCamera(canvas,room){
   const pointers=new Map(),fov=.94;
-  let lastView,active=false,yaw,pitch,radius,target;
+  let lastView,active=false,yaw,pitch,radius,target,forest=false;
   function reset(){
-    target=[room.center[0],.35,room.center[1]];
-    yaw=.39;pitch=.65;radius=18;
+    target=[room.center[0],.35,room.center[1]-(forest?1.24:0)];
+    yaw=forest ? -.16 : .39;pitch=forest ? .86 : .65;radius=forest ? 6.7 : 18;
   }
   reset();
   function limit(){
     radius=clamp(radius,.35,65);
-    target[1]=clamp(target[1],-1.42,18);
+    target[1]=clamp(target[1],forest ? .16 : -1.42,18);
     // Keep the eye clear of the rippled seabed, even at close range.
-    pitch=clamp(pitch,Math.asin(clamp((-1.21-target[1])/radius,-.999,.999)),1.565);
+    pitch=clamp(pitch,Math.asin(clamp(((forest ? .24 : -1.21)-target[1])/radius,-.999,.999)),1.565);
   }
   function camera(w,h){
     const d=radius*Math.cos(pitch);
@@ -126,7 +127,8 @@ function worldCamera(canvas,room){
     }
     e.preventDefault();
   }
-  return {camera,reset,key,zoom,get view(){return lastView;},get active(){return active;},get azimuth(){return yaw;},
+  return {camera,reset,key,zoom,get view(){return lastView;},get forest(){return forest;},get active(){return active;},get azimuth(){return yaw;},
+    setForest(on){if(on!==forest){forest=on;reset();}},
     set(on){if(active!==on)pointers.clear();active=on;}};
 }
 
@@ -162,20 +164,28 @@ export function orbitCamera(canvas,room,maxRatio=2){
     }
     e.preventDefault();
   });
+  // The software renderer re-bakes static shading for a new viewpoint.
+  // Use a smaller buffer during a drag and restore full detail on release.
+  let moving=false;
+  if(maxRatio===1){
+    canvas.addEventListener('pointermove',e=>{if(e.buttons&&world.forest)moving=true;});
+    for(const name of ['pointercancel','lostpointercapture','pointerup'])canvas.addEventListener(name,()=>{moving=false;});
+  }
   function camera(){
     if(world.active){
-      const cap=maxRatio===1?1100:2560;
+      const cap=maxRatio===1?(moving?480:1100):2560;
       const {w,h}=fitCanvas(canvas,Math.min(maxRatio,cap/Math.max(canvas.clientWidth,canvas.clientHeight,1)));
       return world.camera(w,h);
     }
-    const {w,h}=fitCanvas(canvas,maxRatio), aspect=w/h;
+    const cap=world.forest?(maxRatio===1?(moving?480:1400):2560):Infinity;
+    const {w,h}=fitCanvas(canvas,Math.min(maxRatio,cap/Math.max(canvas.clientWidth,canvas.clientHeight,1))), aspect=w/h;
     const target=[room.center[0],1.08,room.center[1]];
     const radius=23;
     const eye=[target[0]+radius*Math.cos(el)*Math.sin(az),target[1]+radius*Math.sin(el),target[2]+radius*Math.cos(el)*Math.cos(az)];
     let vp=projection(eye,target,aspect);
     if(insideRoom){
       eye.splice(0,3,target[0],1.54,target[2]);
-      vp=projection(eye,[eye[0]-Math.sin(az),eye[1]+Math.tan(tilt),eye[2]-Math.cos(az)],aspect,clamp(1.12*zoom,.52,1.55));
+      vp=projection(eye,[eye[0]-Math.sin(az),eye[1]+Math.tan(tilt),eye[2]-Math.cos(az)],aspect,clamp((world.forest?Math.max(1.12,2*Math.atan(.60/aspect)):1.12)*zoom,.52,world.forest?1.79:1.55));
     }else{
     // Fit the complete shell, including the skewed corner, at every azimuth.
     const bounds=room.shell.flatMap(([x,z])=>[0,room.height].map(y=>{
@@ -222,7 +232,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
   gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA32F,DATA_WIDTH,1);
   gl.useProgram(surface);
-  const paint=growthMap(), loaded=new Map(),ready=new Map(),textures=new Map();
+  const loaded=new Map(),ready=new Map(),textures=new Map();
   const aniso=gl.getExtension('EXT_texture_filter_anisotropic');
   function sampler(unit,name,source){
     gl.activeTexture(gl.TEXTURE0+unit);
@@ -284,7 +294,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
     });
     return names.every((n,j)=>ready.get(9+j)===n+((index+1)%6));
   }
-  let allocated=false,ocean;
+  let grove,ocean;
   const controls=orbitCamera(canvas,room);
   const data=new Float32Array(DATA_WIDTH*4);
   const write=(i,vec)=>data.set(vec,i*4);
@@ -307,9 +317,9 @@ export function createOrbit(canvas,room,fragment,layout=null){
   function draw(game,players,settings,profile){
     const {eye,vp,w,h,world}=flat?{w:canvas.width,h:canvas.height,vp:flat[0].vp}:controls.camera();
     view=vp;
-    if(game.tide){
-      ocean??=pelagiaProjection(gl,room,program,layout);
-      ocean(game,players,settings,{eye,vp,w,h,flat,world},drawPeople,profile);
+    if(game.tide||game.garden){
+      const drawScene=game.garden?(grove??=forestProjection(gl,room,program,layout)):(ocean??=pelagiaProjection(gl,room,program,layout));
+      drawScene(game,players,settings,{eye,vp,w,h,flat,world,inside:controls.inside},drawPeople,profile);
       for(const unit of [1,2,3,4,6]){
         gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,textures.get(unit));
       }
@@ -321,39 +331,20 @@ export function createOrbit(canvas,room,fragment,layout=null){
     if(flat)gl.clearColor(0,0,0,1);else gl.clearColor(.049,.067,.089,1);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     for(let i=0;i<players.length;i++){const p=players[i];write(PLAYER_START+i,[...p.point,...p.aim]);}
-    const waves=game.garden?game.forest.waves:game.bursts;
+    const waves=game.bursts;
     waves.slice(-10).forEach((wave,i)=>write(248+i,[...(wave.p||wave.point),wave.born??wave.at,wave.radius||wave.scale||1]));
     players.forEach((p,i)=>{
-      const v=game.forest?.tracks.get(p.id);
-      write(228+i,[v?.speed||game.charge.get(p.id)?.speed||0,v?.still||0,game.charge.get(p.id)?.value||0,p.id]);
+      write(228+i,[game.charge.get(p.id)?.speed||0,0,game.charge.get(p.id)?.value||0,p.id]);
     });
-    if(game.garden){
-      if(!loaded.has(3)){loadMap(3,'valley');loadMap(13,'root');loadMap(14,'grove');loadMap(15,'flora');loadMap(4,'moss');loadMap(12,'clearing');}
-      game.forest.ferns.forEach(({p,r,light},j)=>write(50+j,[...p,r,light]));
-      game.forest.trees.forEach((tree,j)=>{
-        write(30+j,[tree.sway,tree.design,tree.turns,0]);
-        write(20+j,[tree.start,tree.length,tree.width,tree.mirror]);
-        write(84+2*j,[...tree.axis,tree.at,tree.bend]);
-        write(85+2*j,[...tree.base,tree.charge,tree.charge*(tree.design===3?11.97:9.5625)]);
-      });
-      const map=paint(game,settings);
-      if(map){
-        gl.activeTexture(gl.TEXTURE5);
-        if(allocated)gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,map);
-        else{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,map);allocated=true;}
-        gl.activeTexture(gl.TEXTURE0);
-      }
-    }else{
-      game.mapsReady=stageMaps(game.era);
-      // One proximity calculation per physical component, shared by all its traces.
-      components[game.era].forEach(([x,z],j)=>{
-        if(!activeComponents[game.era][j]){write(20+j,[x,z,0,0]);return;}
-        let closest=1.18;
-        for(const {point} of players)closest=Math.min(closest,Math.hypot(x-point[0],z-point[1]));
-        const f=Math.min(1,(1.18-closest)/.72);
-        write(20+j,[x,z,f*f*(3-2*f),0]);
-      });
-    }
+    game.mapsReady=stageMaps(game.era);
+    // One proximity calculation per physical component, shared by all its traces.
+    components[game.era].forEach(([x,z],j)=>{
+      if(!activeComponents[game.era][j]){write(20+j,[x,z,0,0]);return;}
+      let closest=1.18;
+      for(const {point} of players)closest=Math.min(closest,Math.hypot(x-point[0],z-point[1]));
+      const f=Math.min(1,(1.18-closest)/.72);
+      write(20+j,[x,z,f*f*(3-2*f),0]);
+    });
     // Cull inactive beam segments per surface before fragment shading.
     const lists=[[],[],[],[],[]], ranges=[];
     for(const s of game.shots){
@@ -441,7 +432,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
     gl.disable(gl.BLEND);
     profile?.timer.end();
   }
-  return {draw,project,world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;}};
+  return {draw,project,camera:controls.camera,get inside(){return controls.inside;},world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;}};
 }
 
 function appendAvatar(result,offset,p,index){
@@ -519,7 +510,7 @@ export function createPlan(canvas,room){
     ctx.clearRect(0,0,w,h);
     ctx.beginPath();ctx.moveTo(...map(room.floor[0]));
     for(const p of room.floor.slice(1))ctx.lineTo(...map(p));
-    ctx.closePath();ctx.fillStyle=game.garden?'#08253f':'#102e32';ctx.fill();
+    ctx.closePath();ctx.fillStyle=game.garden?'#0b2631':'#102e32';ctx.fill();
     ctx.save();ctx.clip();
     for(let i=0;i<=11;i++){
       line([i,-1],[i,11],'#25434b');line([-1,i],[11,i],'#25434b');
@@ -546,25 +537,41 @@ export function createPlan(canvas,room){
         ctx.closePath();ctx.fillStyle='#83e4ff60';ctx.fill();
       }
     }else if(game.garden){
-      for(const f of game.forest.ferns)circle(f.p,k*f.r*.54,f.light?"#ff91dc":"#386448");
-      for(const tree of game.forest.trees){
-        const live=tree.charge>0;
-        const preview=game.forest.waves.some(w=>{
-          const elapsed=game.time-w.born-Math.hypot(tree.p[0]-w.p[0],tree.p[1]-w.p[1])/3;
-          return elapsed>=0&&elapsed<1.05;
-        });
-        const tint=live?'hsl('+(170+138*tree.charge)+' 93% '+(58+16*tree.charge)+'%)':preview?'#fff3b3':'#75c9bd';
-        if(live)circle(tree.p,k*.26*tree.charge,tint);
-        for(const path of tree.paths)for(let i=1;i<path.length;i++)
-          line(path[i-1],path[i],tint,path===tree.paths[0]?3:1);
+      const water=new Path2D();
+      for(let j=-1;j<=95;j++)water.lineTo(...map([creek(j*.1),j*.1]));
+      ctx.strokeStyle='#164557';ctx.lineWidth=k*.95;ctx.stroke(water);
+      ctx.strokeStyle='#2e7984';ctx.lineWidth=1;ctx.stroke(water);
+      for(const f of game.forest.ferns)circle(f.p,k*f.r*.55,f.light?'#b3ffce':'#397155');
+      ctx.lineJoin=ctx.lineCap='round';
+      for(const [i,tree] of game.forest.trees.entries()){
+        const tint='rgb('+palette[i].map(n=>Math.round(n*255)).join(',')+')';
+        for(const path of tree.paths){
+          ctx.beginPath();
+          for(const p of path)ctx.lineTo(...map(p));
+          ctx.lineWidth=path===tree.paths[0]?3:1.4;
+          ctx.globalAlpha=.64+tree.charge*.36;
+          ctx.strokeStyle=tint;ctx.stroke();
+          if(tree.charge>.1){
+            ctx.globalAlpha=tree.charge*.72;ctx.lineWidth=1;ctx.strokeStyle='white';ctx.stroke();
+          }
+        }
+        ctx.globalAlpha=1;
+        if(tree.charge){
+          ctx.beginPath();ctx.arc(...map(tree.p),10,-Math.PI*.5,Math.PI*(2*tree.charge-.5));
+          ctx.strokeStyle=tree.charge===1?'#fff9ce':tint;ctx.lineWidth=2.5;ctx.stroke();
+        }
+      }
+      for(const s of game.forest.signals??[]){
+        const t=game.forest.trees[s.index],f=(s.start-(game.time-s.born)*3.91)/t.length;
+        if(f>0)circle(t.paths[0][Math.floor(f*(t.paths[0].length-1))],2.3,'#fff2cc');
       }
       for(const h of game.forest.history){
-        ctx.globalAlpha=Math.max(0,1-(game.time-h.time)/(settings.memory*1.8));
+        ctx.globalAlpha=.48*Math.max(0,1-(game.time-h.time)/Math.max(.001,settings.memory*1.8));
         circle(h.p,2.1,'hsl('+(175+(h.id*51)%145)+' 86% 70%)');
       }
       ctx.globalAlpha=1;
       for(const b of game.forest.plants)circle(b.p,k*b.size*.55,'#ed90ff90',false);
-      for(const wave of game.forest.waves)circle(wave.p,k*3*(game.time-wave.born),'#9fffff91',false);
+      for(const wave of game.forest.waves)circle(wave.p,k*2.48*(game.time-wave.born),'#9fffff91',false);
     }
     ctx.restore();
     for(const [a,b] of room.walls)line(a,b,'#709397',2);

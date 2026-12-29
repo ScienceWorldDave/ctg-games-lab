@@ -1,4 +1,4 @@
-# Pelagia Audio 1.1
+# Pelagia Audio 1.2
 
 Windows x64 gallery player for VisVis OSC and six discrete ASIO outputs. The executable and all 24 original recordings are checked in. The audio PC needs Git for Windows for updates and a running Dante Virtual Soundcard for playback. It can run offline between updates.
 
@@ -11,7 +11,7 @@ Windows x64 gallery player for VisVis OSC and six discrete ASIO outputs. The exe
    ```
 
 2. Double-click **Update Pelagia Audio.cmd** at the checkout root. It pulls main with fast-forward only, stages and verifies the runtime files, backs up the previous application folder beside it when changed, and installs to `C:\CTG\Pelagia-Audio`. For another installation path, supply it as the first argument. Keep the installation outside the checkout. The helper uses the shell bundled with Git.
-3. Start `C:\CTG\Pelagia-Audio\Pelagia-Audio.exe`. Confirm version 1.1, the expected speaker assignments and a VisVis test pulse. Repeat steps 2 and 3 for subsequent updates. Windows sign-in and firewall rules that already reference this location can keep using it.
+3. Start `C:\CTG\Pelagia-Audio\Pelagia-Audio.exe`. Confirm version 1.2, the expected speaker assignments and a VisVis test pulse. Repeat steps 2 and 3 for subsequent updates. Windows sign-in and firewall rules that already reference this location can keep using it.
 4. For rollback close the player, rename the new installation and move the saved folder back to its original name. Remove old backup folders once the replacement is confirmed.
 
 The previous ZIP build can be upgraded in place. Its settings remain in `%LOCALAPPDATA%\PelagiaAudio\room.ini` under the same Windows account. The updater never writes this file. It keeps the prior application and any extra files in the backup. Copy any custom files forward separately. Keep PC settings outside Git.
@@ -34,7 +34,17 @@ For a checkout-only install, run `pelagia-audio\Pelagia-Audio.exe` directly. Clo
 | 15 | Right surround | 440 Hz |
 | 16 | Sub / LFE | 58 to 32 Hz over 3 seconds |
 
-Check master, trim, mute, routing and DSP filters if silent. The dedicated LFE feed is otherwise reserved for the manta drop. Physical calibration remains a room task.
+Check master, trim, mute, routing and DSP filters if silent. Physical calibration remains a room task.
+
+## Balance the subwoofer
+
+In **Live mix**, **Music to sub** starts enabled at 50%. This is the send level for the low end of each playing instrument. The pad and slit drums make the largest contributions. The five full-range outputs keep their original sound. Every part follows its own fader, mute, arrangement and animal cues. Quiet or high passages may produce little sub activity.
+
+- Toggle **Music to sub** while the pad or drums are playing to compare. Adjust the slider and click **Save & connect**. Switching it off restores the previous manta-only feed.
+- **Manta / Sub drop** adjusts the original effect independently. The music bass dips during the descent, goes silent on the sub for 150 ms at the crossing, then returns over 1.1 seconds. Muting the drop leaves the music bass alone.
+- **Sub / LFE** trim in Setup adjusts both signals on the assigned physical output. The speaker check sweep bypasses the music and drop faders. If the room DSP also sends bass from the main channels to the sub, compare with the new send disabled before raising the level. The player cannot mute bass routed separately by that DSP.
+
+The loader derives a mono bass track from each stereo recording, including one-shot bells and accordion trills. It filters forward and backward at 48 kHz with a 22 Hz high-pass and 100 Hz low-pass, and stores the result at 6 kHz. This uses about 50 MiB of extra memory. Each voice feeds the sub once before spatial panning. The existing 5.1 mapping, OSC messages and VisVis installation are unchanged.
 
 ## Link VisVis
 

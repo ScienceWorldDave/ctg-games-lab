@@ -1,11 +1,11 @@
 #include "win.h"
 static const int W=946,H=649;
-HWND win,widgets[250],audioLine,netLine,clockLine,sceneLine,logBox,masterValue,values[10],meters[6],labels[6];
+HWND win,widgets[250],audioLine,netLine,clockLine,sceneLine,logBox,masterValue,values[LayerCount],meters[6],labels[6];
 int pages[250],total,page,building;
 HFONT normal,bold,title;
 HBRUSH base,deep;
 COLORREF navy=RGB(9,40,54),paper=RGB(241,247,246),teal=RGB(0,117,115);
-const wchar_t* layers[]={L"Open water   /   Pad",L"Fish   /   Glockenspiel",L"Crabs   /   Accordion",L"Manta   /   Metallophone",L"Whale shark   /   Brass",L"Ukulele",L"Slit drums",L"Mandolin",L"Flute",L"Manta   /   Sub drop"};
+const wchar_t* layers[]={L"Open water   /   Pad",L"Fish   /   Glockenspiel",L"Crabs   /   Accordion",L"Manta   /   Metallophone",L"Whale shark   /   Brass",L"Ukulele",L"Slit drums",L"Mandolin",L"Flute",L"Manta   /   Sub drop",L"Music to sub"};
 const wchar_t* speakers[]={L"Left",L"Right",L"Centre",L"Sub / LFE",L"Left surround",L"Right surround"};
 const wchar_t* abbr[]={L"L",L"R",L"C",L"LFE",L"Ls",L"Rs"};
 enum {Live=1,Setup,Go,Stop,Master,Mute,Check,Save,Enable,DriverList,Bind,Peer,Port,Lead,Logon,Fallback,Rescan,Evolve,RoomMap,Volume=30,On=50,Route=70,Trim=80,Tone=90,Trigger=100};
@@ -51,7 +51,7 @@ void percent(HWND h,int v){wchar_t s[20];swprintf(s,20,L"%d%%",v);say(h,s);}
 void sync(){
  ctl.master.set(pos(Master));percent(masterValue,pos(Master));ctl.mute.set(checked(Mute));ctl.autoWhale.set(checked(Fallback));
  ctl.testing.set(checked(Check));ctl.evolving.set(checked(Evolve));
- for(int i=0;i<10;i++){ctl.level[i].set(checked(On+i)?pos(Volume+i):0);percent(values[i],pos(Volume+i));}
+ for(int i=0;i<LayerCount;i++){ctl.level[i].set(checked(On+i)?pos(Volume+i):0);percent(values[i],pos(Volume+i));}
  for(int i=0;i<6;i++)EnableWindow(get(Tone+i),started&&checked(Check));
  EnableWindow(get(Go),!active);EnableWindow(get(Stop),active);
 }
@@ -92,7 +92,7 @@ void readSettings(){
  EnableWindow(get(Evolve),arrangement.count>0);
  check(Enable,cfg.connect);check(Logon,cfg.logon);check(Fallback,readInt(L"whale",1,0,1));
  slide(Master,readInt(L"master",45,0,100));check(Mute,readInt(L"mute",0,0,1));
- for(int i=0;i<10;i++){
+ for(int i=0;i<LayerCount;i++){
   wchar_t k[30];swprintf(k,30,L"level%d",i);
   slide(Volume+i,readInt(k,initial[i],0,100));
   swprintf(k,30,L"enabled%d",i);check(On+i,readInt(k,1,0,1));
@@ -115,7 +115,7 @@ bool persist(){
  if(arrangement.count)ok&=writeInt(L"evolving",checked(Evolve));
  ok&=writeInt(L"connect",cfg.connect);ok&=writeInt(L"logon",cfg.logon);
  ok&=writeInt(L"master",pos(Master));ok&=writeInt(L"mute",checked(Mute));ok&=writeInt(L"whale",checked(Fallback));
- for(int i=0;i<10;i++){
+ for(int i=0;i<LayerCount;i++){
   wchar_t k[32];swprintf(k,32,L"level%d",i);ok&=writeInt(k,pos(Volume+i));
   swprintf(k,32,L"enabled%d",i);ok&=writeInt(k,checked(On+i));
   if(i<6){
@@ -251,8 +251,8 @@ void layout(){
  button(Save,L"Save && connect",728,592,192);
  building=Live;
  button(Evolve,L"Evolving mix",25,115,122,true);sceneLine=label(L"",150,118,186,true);clockLine=label(L"",340,118,132,true);
- for(int i=0;i<10;i++){
-  int y=153+40*i;button(On+i,layers[i],26,y,209,true);slider(Volume+i,240,y+3,170);values[i]=label(L"",419,y+2,56);
+ for(int i=0;i<LayerCount;i++){
+  int y=153+37*i;button(On+i,layers[i],26,y,209,true);slider(Volume+i,240,y+3,170);values[i]=label(L"",419,y+2,56);
  }
  label(L"OUTPUTS    /    5.1",500,118,365,true);
  for(int row=0;row<6;row++){
@@ -374,7 +374,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,char*,int){
  RegisterClass(&cls);
  RECT rect={0,0,W,H};DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
  AdjustWindowRect(&rect,style,FALSE);
- win=CreateWindow(cls.lpszClassName,L"Pelagia Audio 1.1    /    Gallery 5.1",style,CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,NULL,NULL,instance,NULL);
+ win=CreateWindow(cls.lpszClassName,L"Pelagia Audio 1.2    /    Gallery 5.1",style,CW_USEDEFAULT,CW_USEDEFAULT,rect.right-rect.left,rect.bottom-rect.top,NULL,NULL,instance,NULL);
  if(!win)return 1;
  arrangement.load();layout();readSettings();apply();show(cfg.connect?Live:Setup);
  ShowWindow(win,SW_SHOW);UpdateWindow(win);

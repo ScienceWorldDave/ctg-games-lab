@@ -15,7 +15,7 @@ int main(int argc,char** argv){
  arrangement.load();
  if(!arrangement.count||!loadMusic())return 2;
  FILE *f=fopen(argv[1],"wb");if(!f)return 3;
- for(int i=0;i<10;i++)ctl.level[i].set(initial[i]);
+ for(int i=0;i<LayerCount;i++)ctl.level[i].set(initial[i]);
  for(auto& t:ctl.trim)t.set(100);
  ctl.evolving.set(1);ctl.master.set(100);engine.reset();
  const int64_t length=(int64_t)arrangement.count*Arrangement::duration;

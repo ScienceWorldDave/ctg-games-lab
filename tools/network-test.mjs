@@ -1,5 +1,6 @@
 // node --experimental-eventsource tools/network-test.mjs
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {createSocket} from 'node:dgram';
 import {createServer} from 'node:http';
 import {execFileSync} from 'node:child_process';
@@ -41,6 +42,11 @@ for(const table of Object.values(channels))assert.equal(new Set(Object.values(ta
 const folder=mkdtempSync(join(tmpdir(),'ctg-test-')),root=pathToFileURL(folder+'/');
 const tx=createSocket('udp4'),sink=createSocket('udp4'),packets=[];
 let link,io,server,view;
+const bridges=[];
+function samePoint(actual,expected){
+  assert(actual&&Math.hypot(actual[0]-expected[0],actual[1]-expected[1])<1e-6,
+    'Expected '+expected+' m, received '+actual+' m');
+}
 async function until(check){
   for(let i=0;i<200;i++){if(check())return;await wait(10);}
   throw Error('Timed out: '+check+' '+JSON.stringify(packets));
@@ -50,7 +56,8 @@ try{
   install();
   const {network}=await import(new URL('network.mjs',root));
   const {operatorRelay}=await import(new URL('operator-relay.mjs',root));
-  const {parseGallery}=await import(new URL('dist/game.js',root));
+  const {parseGallery,createGame}=await import(new URL('dist/game.js',root));
+  const {paintFloorMarks}=await import(new URL('dist/alignment.js',root));
   const {pelagia}=await import(new URL('dist/pelagia.js',root));
   const {tracker}=await import(new URL('dist/tracking.js',root));
   const {connectProjection}=await import(new URL('dist/projection-link.js',root));
@@ -162,7 +169,10 @@ try{
   }
   const game=pelagia(room,key=>link?.cue(key)),settings={smooth:350,operatorOverrides:{}};
   const input=tracker(room,game,settings);
-  link=connectProjection(room,game,settings,input,9980,()=>{});
+  link=connectProjection(room,game,settings,input,9980,command=>{
+    Object.assign(settings.operatorOverrides,command.settings);
+    Object.assign(settings,settings.operatorOverrides);
+  });
   tx.send(Buffer.from('junk'),port,ip);
   tx.send(msg('/unknown','i',123),port,ip);
   tx.send(frame(1,.2),port,ip);
@@ -213,12 +223,54 @@ try{
   });
   assert.equal(diagnostic.renderFps,32);
   assert.deepEqual(diagnostic.performance,sample);
+
+  // Pelagia: a visitor 4 cm from wall 2 must be marked at the sensor
+  // centre even though movement keeps the game avatar 13 cm inside.
+  const operator='operator-test-0001';
+  assert.equal((await post('input',{id:operator,action:'configure',settings:{markers:1}})).status,204);
+  await until(()=>settings.markers===1);
+  const before=io.status().accepted;
+  assert.equal((await post('network',{x0:1,x1:9,z0:-2,z1:6,offsetZ:4})).status,204);
+  tx.send(bundle(alive(4),set(4,.25,.25,.2),seq(8)),port,ip);
+  await until(()=>active[0].sensor[1]===.04);
+  await until(()=>{
+    link.publish(performance.now(),active,32,sample);
+    return diagnostic?.settings.markers===1;
+  });
+  const visitor=diagnostic.players[0],rings=[];
+  samePoint(visitor.sensor,[3,.04]);
+  assert(visitor.point[1]>=.13&&visitor.point[1]<.131);
+  paintFloorMarks({beginPath(){},moveTo(){},lineTo(){},stroke(){},fill(){},fillText(){},save(){},restore(){},scale(){},translate(){},
+    arc(x,z,r){rings.push([x,z,r]);}},[visitor],room);
+  assert.deepEqual(rings[0],[3,.04,.24]);
   view.close();view=null;
+  await until(()=>settings.markers===0);
+  assert(!Object.hasOwn(settings.operatorOverrides,'markers'));
+
+  // Change all axes while retaining the live track. The next packet only
+  // says "alive", so a rebind or a lost UV sample would drop the visitor.
+  const alignment={x0:9,x1:1,z0:1,z1:7,offsetX:27,offsetZ:-14,scaleX:110,scaleZ:85,turnDeg:12};
+  // (.25,.25) maps to (7,2.5) m before the centre-relative trims.
+  const calibrated=[7.609866506,2.999433260];
+  assert.equal((await post('network',alignment)).status,204);
+  tx.send(bundle(alive(4),seq(9)),port,ip);
+  await until(()=>active[0].sensor[1]!==.04);
+  assert.equal(input.players(performance.now())[0],active[0]);
+  samePoint(active[0].sensor,calibrated);
+  samePoint(active[0].point,calibrated);
+  assert.equal(io.status().accepted,before+2);
+  assert.equal(io.status().bound,ip+':'+port);
+  const saved=readFileSync(file,'utf8');
+  for(const patch of [{x1:9},{z0:7},{scaleX:74.9},{scaleZ:125.1},{turnDeg:-15.1},{offsetX:151},{offsetZ:null}]){
+    assert.equal((await post('network',patch)).status,400);
+  }
+  assert.equal(readFileSync(file,'utf8'),saved);
+  for(const [key,value] of Object.entries(alignment))assert.equal(io.status().config[key],value);
   assert.equal(input.players(performance.now()+510).length,0);
   assert.equal((await post('network',{source:'mouse'})).status,204);
   await until(()=>input.received===-Infinity);
   assert.equal((await status()).receiving,false);
-  const pointer={id:'operator-test-0001',x:3,z:2};
+  const pointer={id:operator,x:3,z:2};
   assert.equal((await post('input',{...pointer,action:'move'})).status,204);
   await until(()=>link.players(performance.now()).length);
   for(let i=0;i<12;i++)game.tick(.05,link.players(performance.now()));
@@ -236,6 +288,43 @@ try{
   await until(()=>!io.status().closing);
   const takeover=createSocket('udp4');takeover.bind(port,ip);await once(takeover,'listening');
   takeover.close();await once(takeover,'close');
+
+  // Forest: use the installed WebSocket client with a minimal loopback
+  // TouchDesigner sender. Trimming in place must keep this TCP stream.
+  server.on('upgrade',(request,socket)=>{
+    assert.equal(request.url,'/ctg');
+    const key=request.headers['sec-websocket-key'];
+    const accept=createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n'+
+      'Sec-WebSocket-Accept: '+accept+'\r\n\r\n');
+    bridges.push(socket);
+  });
+  const forest=createGame(room,settings,'forest'),tracks=tracker(room,forest,settings);
+  let mapping;
+  link=connectProjection(room,forest,settings,{...tracks,setMapping(data){
+    mapping=data;tracks.setMapping(data);
+  }},server.address().port,()=>{});
+  await until(()=>bridges.length===1);
+  assert.deepEqual(mapping,alignment);
+  // One metric-only row, one UV row with deliberately wrong legacy XZ.
+  // Both should reach the same location with exactly one correction.
+  const body=Buffer.from(JSON.stringify({players:[{id:91,x:7,z:2.5},{id:92,u:.25,v:.25,x:2,z:2}]}));
+  assert(body.length<126);
+  function sendTracks(){bridges[0].write(Buffer.concat([Buffer.from([0x81,body.length]),body]));}
+  sendTracks();
+  await until(()=>tracks.players(performance.now()).length===2);
+  const pair=tracks.players(performance.now());
+  for(const person of pair)samePoint(person.point,calibrated);
+  alignment.offsetX=-13;
+  assert.equal((await post('network',{offsetX:alignment.offsetX})).status,204);
+  await until(()=>mapping.offsetX===alignment.offsetX);
+  sendTracks();
+  await until(()=>pair[0].sensor[0]<7.3);
+  for(const person of pair)samePoint(person.sensor,[calibrated[0]-.4,calibrated[1]]);
+  assert.equal(bridges.length,1);
+  link.close();link=null;
+  bridges[0].destroy();
+  console.log('Pelagia and forest alignment passed live UV, metric, seam, marker and socket continuity checks.');
   // Rapid saves during socket teardown must land on the final source.
   io.save({source:'tuio'});io.save({source:'bridge'});io.save({source:'tuio',sender:''});
   await until(()=>io.status().receiving);
@@ -246,8 +335,10 @@ try{
   install();io=network(file);
   assert.equal(io.status().config.outPort,sink.address().port);
   assert.equal(io.status().config.source,'mouse');
+  for(const [key,value] of Object.entries(alignment))assert.equal(io.status().config[key],value);
   console.log('Installed gallery passed TUIO, relay, height, jump, treasure, pulse edges, bind recovery, source switch and persistence checks.');
 }finally{
+  for(const socket of bridges)socket.destroy();
   view?.close();link?.close();server?.close();server?.closeAllConnections();io?.close();sink.close();tx.close();
   rmSync(folder,{recursive:true,force:true});
 }

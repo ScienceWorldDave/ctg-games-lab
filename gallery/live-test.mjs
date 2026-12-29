@@ -61,3 +61,12 @@ mask.update({players:[dual]},2);
 assert.deepEqual(mask.players(2)[0].point,[5.8,3.5]);
 mask.update({players:[{id:3,x:4,z:3}]},3);
 assert.deepEqual(mask.players(3)[0].point,[4,3]);
+
+// An overextended calibration can put every track beyond the floor. Keep
+// rejected positions in the readout while debug is running, never in play.
+const outside=tracker(room,createGame(room,settings,'forest'),{...settings,markers:1});
+outside.update({players:[{id:42,x:4,z:-.2}]},10);
+assert.equal(outside.players(10).length,0);
+assert.deepEqual(outside.outside,[[4,-.2]]);
+outside.players(511);
+assert.deepEqual(outside.outside,[]);

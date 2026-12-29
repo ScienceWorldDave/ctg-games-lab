@@ -1,3 +1,4 @@
+import {planMarks} from './alignment.js';
 import {offAxis,perspective} from './spatial.js';
 import {pelagiaProjection} from './pelagia-render.js';
 import {flatViews} from './atlas.js';
@@ -166,7 +167,7 @@ export function orbitCamera(canvas,room,maxRatio=2){
   });
   // The software renderer re-bakes static shading for a new viewpoint.
   // Use a smaller buffer during a drag and restore full detail on release.
-  let moving=false;
+  let moving=false,viewMatrix;
   if(maxRatio===1){
     canvas.addEventListener('pointermove',e=>{if(e.buttons&&world.forest)moving=true;});
     for(const name of ['pointercancel','lostpointercapture','pointerup'])canvas.addEventListener(name,()=>{moving=false;});
@@ -175,7 +176,7 @@ export function orbitCamera(canvas,room,maxRatio=2){
     if(world.active){
       const cap=maxRatio===1?(moving?480:1100):2560;
       const {w,h}=fitCanvas(canvas,Math.min(maxRatio,cap/Math.max(canvas.clientWidth,canvas.clientHeight,1)));
-      return world.camera(w,h);
+      const view=world.camera(w,h);viewMatrix=view.vp;return view;
     }
     const cap=world.forest?(maxRatio===1?(moving?480:1400):2560):Infinity;
     const {w,h}=fitCanvas(canvas,Math.min(maxRatio,cap/Math.max(canvas.clientWidth,canvas.clientHeight,1))), aspect=w/h;
@@ -201,9 +202,10 @@ export function orbitCamera(canvas,room,maxRatio=2){
       vp[i+1]=(vp[i+1]-vp[i+3]*offsetY)*fit;
     }
     }
+    viewMatrix=vp;
     return {eye,vp,w,h};
   }
-  return {world,camera,reset,toggle(){insideRoom=!insideRoom;reset();return insideRoom;},
+  return {get viewMatrix(){return viewMatrix;},world,camera,reset,toggle(){insideRoom=!insideRoom;reset();return insideRoom;},
     get inside(){return insideRoom;},get azimuth(){return world.active?world.azimuth:az;}};
 }
 
@@ -432,7 +434,7 @@ export function createOrbit(canvas,room,fragment,layout=null){
     gl.disable(gl.BLEND);
     profile?.timer.end();
   }
-  return {draw,project,camera:controls.camera,get inside(){return controls.inside;},world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;}};
+  return {draw,project,get viewMatrix(){return view;},camera:controls.camera,get inside(){return controls.inside;},world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;}};
 }
 
 function appendAvatar(result,offset,p,index){
@@ -500,7 +502,7 @@ export function createPlan(canvas,room){
     if(filled){ctx.fillStyle=color;ctx.fill();}
     else{ctx.strokeStyle=color;ctx.lineWidth=1.3;ctx.stroke();}
   }
-  function draw(game,players,selected,settings,az=0){
+  function draw(game,players,selected,settings,az=0,marks=null){
     const size=fitCanvas(canvas);w=size.w/size.ratio;h=size.h/size.ratio;
     cos=Math.cos(az);sin=Math.sin(az);
     const points=room.shell.map(rotate), xs=points.map(p=>p[0]), ys=points.map(p=>p[1]);
@@ -622,6 +624,7 @@ export function createPlan(canvas,room){
       ctx.fillStyle='#142029';ctx.font='bold 9px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
       if(p.trackingId==null)ctx.fillText(String(i+1),...map(p.point),12);
     });
+    if(marks)planMarks(ctx,marks,map,players);
   }
   return {draw,fromPointer,hitRadius:()=>13/k};
 }

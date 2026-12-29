@@ -18,9 +18,10 @@ export const channels={
 const defaults={
   source:'bridge',bind:'0.0.0.0',port:3333,sender:'',profile:'auto',
   x0:0,x1:9.938725,z0:0,z1:7.840770979201356,wScale:4,jumpSpeed:.65,
+  offsetX:0,offsetZ:0,scaleX:100,scaleZ:100,turnDeg:0,
   enabled:false,host:'127.0.0.1',outPort:9000,pulse:60
 };
-const axes=['x0','x1','z0','z1'];
+const axes=['x0','x1','z0','z1','offsetX','offsetZ','scaleX','scaleZ','turnDeg'];
 const mapping=c=>Object.fromEntries(axes.map(k=>[k,c[k]]));
 const profiles=['3Dcur','25Dcur','2.5Dcur','3Dblb','25Dblb','2.5Dblb','2Dcur','2Dblb'];
 function validate(input){
@@ -30,6 +31,8 @@ function validate(input){
     !isIPv4(c.bind)||!isIPv4(c.host)||c.sender!==''&&!isIPv4(c.sender)||
     typeof c.enabled!=='boolean'||![c.port,c.outPort].every(x=>Number.isInteger(x)&&range(x,1,65535))||
     !range(c.pulse,20,500)||!range(c.wScale,1,6)||!range(c.jumpSpeed,.1,3)||
+    !range(c.offsetX,-150,150)||!range(c.offsetZ,-150,150)||!range(c.turnDeg,-15,15)||
+    !range(c.scaleX,75,125)||!range(c.scaleZ,75,125)||
     ![c.x0,c.x1,c.z0,c.z1].every(x=>range(x,-100,100))||c.x0===c.x1||c.z0===c.z1)
     throw Error('Check IPv4 addresses, ports, calibration and pulse length.');
   return c;
@@ -147,7 +150,7 @@ export function network(file){
     const saved=JSON.parse(readFileSync(file,'utf8'));
     // Migrate the old full-raster preset once. Keep deliberately custom spans.
     if(!saved.floorVersion&&saved.z0===0&&saved.z1===10.287333)saved.z1=defaults.z1;
-    config=validate(saved);
+    config=validate({...defaults,...saved});
   }
   catch(e){if(e.code!=='ENOENT')saveError='Settings unreadable. Using defaults.';}
   function write(res,event,data){

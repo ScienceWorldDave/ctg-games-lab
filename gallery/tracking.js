@@ -1,3 +1,4 @@
+import {registration,floorRange} from './alignment.js';
 import {MAX_PLAYERS,inside,createPlayer,move,constrain,clamp} from './game.js';
 
 // A duck can be slower than a jump. Compare each filtered centroid with
@@ -66,15 +67,14 @@ function vertical(p,w,t,scale,threshold,pelagia){
 
 // A frame is a complete snapshot, including an empty array when the room is empty.
 export function tracker(room,game,settings){
-  const people=new Map(),lastSeen=new Map();
+  const people=new Map(),lastSeen=new Map(),outside=[];
   // The atlas includes the exit, the normalized visitor feed does not.
-  const xs=room.floor.map(p=>p[0]),zs=room.floor.map(p=>p[1]);
-  let bounds={x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs)};
-  function setMapping(next){bounds=next;}
+  let mapping=registration(room,floorRange(room));
+  function setMapping(next){mapping=registration(room,next);}
   let received=-Infinity,serial=0,lastControls;
   function update(frame,now){
     if(!Array.isArray(frame?.players))return;
-    received=now;
+    received=now;outside.length=0;
     for(const [id,time] of lastSeen)if(now-time>1500)lastSeen.delete(id);
     if(frame.controls)lastControls=frame.controls;
     const controls={...lastControls,...settings.operatorOverrides};
@@ -92,10 +92,14 @@ export function tracker(room,game,settings){
       if(!row||!(typeof row.id==='string'||Number.isSafeInteger(row.id)))continue;
       const key=String(row.id);
       const uv=[row.u,row.v].every(n=>Number.isFinite(n)&&n>=0&&n<=1);
-      const {x0,x1,z0,z1}=bounds;
       // TD may supply both raw UV and a legacy Math CHOP conversion.
-      const pos=uv?[x0+row.u*(x1-x0),z0+row.v*(z1-z0)]:[row.x,row.z];
-      if(!key||seen.has(key)||!pos.every(Number.isFinite)||!inside(pos,room,0))continue;
+      if(!uv&&![row.x,row.z].every(Number.isFinite))continue;
+      const pos=uv?mapping.uv(row.u,row.v):mapping.metric([row.x,row.z]);
+      if(!key||seen.has(key)||!pos.every(Number.isFinite))continue;
+      if(!inside(pos,room,0)){
+        if(settings.markers&&outside.length<MAX_PLAYERS)outside.push(pos);
+        continue;
+      }
       seen.add(key);
       let p=people.get(key);
       const entering=!p&&!lastSeen.has(key);
@@ -105,6 +109,8 @@ export function tracker(room,game,settings){
         p.trackingId=key;
         people.set(key,p);
       }else move(p,pos,room,smooth/1000,now,game.garden?0:minCm/100);
+      // Keep the measured centre even where movement uses a 13 cm wall inset.
+      p.sensor=pos;
       const detected=vertical(p,row.w,time,scale,threshold,game.tide);
       const jump=row.w==null?row.jump===true:detected==='jump',fire=row.fire===true;
       const duck=game.tide&&!jump&&(row.w==null?row.duck===true:detected==='duck');
@@ -124,7 +130,7 @@ export function tracker(room,game,settings){
     }
   }
   function players(now){
-    if(people.size&&now-received>500){
+    if((people.size||outside.length)&&now-received>500){
       const last=received;
       update({players:[]},now);
       received=last;
@@ -135,7 +141,7 @@ export function tracker(room,game,settings){
     update({players:[]},performance.now());
     lastSeen.clear();lastControls=undefined;received=-Infinity;
   }
-  return {update,players,clear,setMapping,get received(){return received;},
+  return {update,players,clear,setMapping,outside,get received(){return received;},
     get controls(){return {...lastControls,...settings.operatorOverrides};}};
 }
 export function listen(tracker,port,status=()=>{}){

@@ -1,4 +1,5 @@
 import {readdirSync,cpSync,readFileSync,writeFileSync,mkdirSync,rmSync} from 'node:fs';
+import {writeMaps} from './experience-maps.mjs';
 import {readBrushSize} from './kiosk-settings.mjs';
 import {fileURLToPath} from 'node:url';
 process.chdir(fileURLToPath(new URL('../',import.meta.url)));
@@ -17,6 +18,14 @@ function inject(file,marker,replacement){
  if(!html.includes(marker))throw Error('Missing preview hook '+marker);
  writeFileSync(file,html.replace(marker,replacement));
 }
+// Maps are generated from the same revision as the simulator. Keep them
+// outside the calibrated projector package and the machine settings.
+writeMaps('_site/maps');
+inject('_site/index.html','</body>',`
+<template id="map-links"><nav aria-label="SVG floor maps" class="map-links">
+  <a href="./maps/Bioluminescent-Forest-Map.svg" target="_blank" rel="noopener">Forest map · SVG</a>
+  <a href="./maps/Pelagia-Map.svg" target="_blank" rel="noopener">Pelagia map · SVG</a>
+</nav></template></body>`);
 const brushSize=readBrushSize(process.cwd());
 for(const station of ['heroes','room2'])
  inject('_site/'+station+'/index.html','<head>','<head>\n<meta name="brush-size-percent" content="'+brushSize+'">');

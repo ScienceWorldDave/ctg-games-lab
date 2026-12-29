@@ -2,9 +2,12 @@ import {clamp,inside} from './game.js';
 import {post} from './projection-link.js';
 import {timings} from './performance.js';
 
-export function createLive(room){
-  const markers=networkPanel(room);
-  markers.onchange=()=>configure({settings:{markers:Number(markers.checked)}});
+export function createLive(room,alignment){
+  networkPanel(alignment);
+  alignment.connect({
+    save:values=>post('network',values),
+    markers:checked=>configure({settings:{markers:Number(checked)}})
+  });
   const performancePanel=createPerformancePanel(),clock=previewClock();
   const id=crypto.randomUUID(), labels=new Map();
   const layer=document.createElement('div');layer.id='labels';
@@ -37,7 +40,7 @@ export function createLive(room){
     pointer=null;queue('release');
   }
   function clear(){
-    markers.checked=false;markers.disabled=true;
+    alignment.markers(null);
     clock.clear();frame=null;view=null;release();gameGeneration++;
     performancePanel.clear();
     labels.clear();layer.replaceChildren();panel.replaceChildren();
@@ -58,7 +61,7 @@ export function createLive(room){
       if(forest)view.forest={...forest,floor:room.floor,tracks:new Map(forest.tracks),strokes:[]};
       if(data.history)performancePanel.history=data.history;
       frame=data;received=performance.now();
-      markers.disabled=false;markers.checked=!!data.settings?.markers;
+      alignment.markers(!!data.settings?.markers);
       if(requestedGame){
         if(requestedGame!==data.id)configure({game:requestedGame});
         requestedGame=null;
@@ -71,7 +74,7 @@ export function createLive(room){
     window.addEventListener('blur',release);
   }
   function stop(){
-    if(markers.checked)configure({settings:{markers:0}});
+    if(alignment.on)configure({settings:{markers:0}});
     stream?.close();stream=null;clear();
     clearTimeout(settingsTimer);pendingSettings={};
     clearInterval(heartbeat);panel.hidden=true;
@@ -136,7 +139,7 @@ export function createLive(room){
 
 // Independent of projection health so the operator can commission both sockets
 // before opening the Web Render TOP. Never overwrite a form being edited.
-function networkPanel(room){
+function networkPanel(alignment){
   const panel=document.createElement('section');
   panel.className='panel network';
   document.querySelector('.parameter-panel').before(panel);
@@ -183,56 +186,6 @@ function networkPanel(room){
       </form>
     </details>`;
   const [input,output]=panel.querySelectorAll('form');
-  const calibration=document.createElement('details');
-  calibration.innerHTML=`<summary>Floor tracking</summary>
-    <div class="calibration">
-      <label class="enable"><input type="checkbox" disabled>Show floor markers</label>
-      <small>Position in metres at each end of the UV range</small>
-      <div class="axes"></div>
-      <div class="actions"><button disabled>Reset to floor</button><output aria-live="polite"></output></div>
-    </div>`;
-  panel.prepend(calibration);
-  const toggle=calibration.querySelector('input'),reset=calibration.querySelector('button');
-  const message=calibration.querySelector('output'),axes=calibration.querySelector('.axes');
-  const ranges={},sliders={},defaults={};
-  let dirty=false,timer,saving=false,revision=0;
-  function show(key,value){
-    ranges[key]=value;
-    const slider=sliders[key];
-    slider.min=Math.min(-2,value);slider.max=Math.max(13,value);
-    slider.value=value;
-    slider.previousElementSibling.textContent=value.toFixed(2)+' m';
-  }
-  async function save(){
-    if(saving)return;
-    const at=revision;
-    saving=true;
-    const ok=await post('network',ranges);
-    saving=false;
-    if(at!==revision){if(!timer)save();return;}
-    dirty=!ok;
-    message.textContent=ok?'Saved':'Save failed · check ranges';
-  }
-  function change(){
-    dirty=true;revision++;message.textContent='Saving…';
-    if(!timer)timer=setTimeout(()=>{timer=null;save();},100);
-  }
-  for(const [axis,index] of [['x',0],['z',1]]){
-    const points=room.floor.map(p=>p[index]);
-    for(const end of [0,1]){
-      const key=axis+end,label=document.createElement('label');
-      defaults[key]=end?Math.max(...points):Math.min(...points);
-      label.textContent=(index?'V':'U')+' = '+end;
-      const slider=sliders[key]=document.createElement('input');
-      slider.type='range';slider.step='.01';slider.disabled=true;
-      slider.oninput=()=>{show(key,slider.valueAsNumber);change();};
-      label.append(document.createElement('span'),slider);axes.append(label);
-    }
-  }
-  reset.onclick=()=>{
-    for(const key in defaults)show(key,defaults[key]);
-    change();
-  };
   const [rx,tx]=panel.querySelectorAll('summary span');
   const test=output.querySelector('button[type=button]');
   const note=(form,text)=>form.querySelector('output').textContent=text;
@@ -266,17 +219,12 @@ function networkPanel(room){
   }
   test.onclick=async()=>note(output,await post('test',{})?'Sent /ctg/test':'Check output settings');
   async function refresh(){
-    const current=++generation;
+    const current=++generation,at=alignment.revision;
     try{
       const r=await fetch('./operator/network',{cache:'no-store'});
       const s=await r.json(),c=s.config;
       if(generation!==current)return;
-      if(!dirty&&!axes.contains(document.activeElement)){
-        for(const key in sliders){
-          show(key,c[key]);sliders[key].disabled=false;
-        }
-        reset.disabled=false;
-      }
+      alignment.sync(c,at);
       for(const form of [input,output]){
         form.querySelector('button').disabled=false;
         if(form.dataset.dirty||form.contains(document.activeElement))continue;
@@ -319,7 +267,6 @@ function networkPanel(room){
   }
   refresh();
   setInterval(()=>{if(!document.hidden&&document.body.classList.contains('live-mode'))refresh();},1000);
-  return toggle;
 }
 
 // Local preview measurements are independent of the authoritative atlas.

@@ -88,3 +88,25 @@ html.grove-start body::before{
   text-shadow:0 0 24px #77f8c980;
   background:radial-gradient(ellipse at 50% 52%,#0c3440 0%,#04131d 55%,#020913);
 }
+#registration summary{cursor:pointer;font-weight:650;font-size:.94rem;padding:.9rem 1rem}
+#registration summary span{float:right;font:500 .8rem system-ui;color:var(--cyan)}
+#registration.marked{border-color:#776d39}
+#registration.marked summary span{color:#ffef71}
+#registration .adjust{padding:0 1rem 1rem;display:grid;gap:.65rem}
+#registration p{margin:0;color:var(--muted);font-size:.79rem;line-height:1.45}
+#registration fieldset{border:0;padding:0;margin:0;min-width:0;display:grid;gap:.76rem}
+#registration .fine,#registration .ends{display:grid;grid-template-columns:1fr 1fr;gap:.68rem 1rem}
+#registration .fine label:last-child{grid-column:1/-1}
+#registration label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.35rem;font-size:.8rem;color:var(--muted)}
+#registration label span{font-variant-numeric:tabular-nums;color:var(--text)}
+#registration .show-marks{display:flex;gap:.5rem;font-size:.9rem;color:var(--text)}
+#registration input{accent-color:#ffef71;margin:0;cursor:pointer}
+#registration input[type=range]{width:100%;grid-column:1/-1;accent-color:var(--cyan)}
+#registration pre{margin:0;max-height:6.4rem;overflow:auto;font: .8rem/1.55 ui-monospace,monospace;color:#ffef71;background:var(--base);padding:.4rem .55rem;border-radius:6px}
+#registration .undo{display:flex;align-items:center;gap:.6rem}
+#registration output{font-size:.78rem;color:var(--accent)}
+#registration details{border-top:1px solid var(--edge)}
+#registration details summary{font-size:.82rem;padding:.78rem 0 .3rem;font-weight:550}
+#registration details p,#registration .ends{margin:.75rem 0}
+.orbit-stage canvas[aria-hidden=true]{display:block}
+#registration .map-links{display:flex;gap:1rem;border-top:1px solid var(--edge);padding:.8rem 1rem;font-size:.82rem}#registration .map-links a{color:var(--cyan);text-underline-offset:.2rem}

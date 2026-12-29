@@ -1,6 +1,7 @@
 // Metres in CTGWalls.obj coordinates. No part of a posed animal should
 // enter the observer's room, even at the turn beyond the open doorway.
 import {earth,sat} from './forest-habitat.js';
+import {stagJoints} from './forest-stag.js';
 const {PI,sin,cos,hypot,atan2,floor}=Math,tau=2*PI;
 const smooth=x=>sat(x)**2*(3-2*sat(x));
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -44,28 +45,90 @@ function owl(t,visit,arrival){
     motion:[beat,flap,mix(.48*sin(a*1.22),visit?-.81:-.43,ford),sat((cos(t*1.11)-.993)*155)]};
 }
 
+// A continuous trail through the ford. The derivative of the same curve
+// drives yaw, including the approaches to both browsing spots. Unwrap it
+// across full revolutions so even an interpolating camera sees no jump.
+const buckSize=1.09,near=tau-.20,far=PI+.20;
+export const buckPeriod=38;
+function ford(a){
+  const x=5.48+1.19*sin(a),z=-2.84+1.32*cos(a);
+  const dx=1.19*cos(a),dz=-1.32*sin(a);
+  const yaw=PI/2-a+atan2(dz*cos(a)+dx*sin(a),dx*cos(a)-dz*sin(a));
+  return {x,z,yaw};
+}
+
+// Footfall timing from filmed Odocoileus hemionus walks. See Table 7 of
+// Dagg, Gaits and Their Development in the Infraorder Pecora (1967). 35%
+// hind-only swing, 39% fore-only swing and 20% diagonal / 6% lateral
+// support give 30.5% hind swing, 32.5% fore swing and 27.5% separation.
+// Start and end the steps individually so a stop never freezes a lifted toe.
+function crossing(start,end,strides,period){
+  const duration=strides+.1,ramp=.84;
+  const ease=x=>x<=0?0:x>=1?x-.5:x**3*(1-.5*x);
+  const travel=u=>ramp*(ease(u/ramp)-ease((u-duration+ramp)/ramp))/(duration-ramp);
+  const angle=u=>mix(start,end,travel(Math.min(duration,Math.max(0,u))));
+  const legs=Array.from({length:4},(_,j)=>{
+    const fore=j<2,side=j%2?1:-1;
+    const first=(fore?.275:0)+(side>0?.5:0),span=fore?.325:.305;
+    const right=(fore?.109:.118)*side*buckSize,forward=(fore?.402:-.356)*buckSize;
+    // Plan contacts once in world space. Each foot stays on its own
+    // print while the shoulders and hips turn over it. Shorten the
+    // first and last steps instead of contracting a stride in midair.
+    const prints=Array.from({length:strides+1},(_,i)=>{
+      const on=first+i-1+span,off=first+i;
+      const mid=i===0?start:i===strides?end:(angle(on)+angle(off))/2;
+      const {x,z,yaw}=ford(mid),s=sin(yaw),c=cos(yaw);
+      const stagger=i===0||i===strides?(fore?.05:-.035)*side:0;
+      const u=x+right*c+(forward+stagger)*s,v=z+right*s-(forward+stagger)*c;
+      return {x:u,y:earth(u,v)-.012,z:v,yaw,mid:(on+off)/2};
+    });
+    return {first,span,prints};
+  });
+  return function walk(seconds){
+    const u=Math.min(duration,Math.max(0,seconds/period));
+    const {x,z,yaw}=ford(angle(u));
+    const speed=smooth(u/ramp)*smooth((duration-u)/ramp);
+    const feet=legs.map(({first,span,prints})=>{
+      const k=Math.min(strides-1,Math.max(0,floor(u-first))),a=prints[k],b=prints[k+1];
+      const swing=u===duration?1:sat((u-first-k)/span),t=smooth(swing);
+      // Ease the supporting plane from one mid-stance height to the next.
+      // It follows the bank without snapping to each individual pebble.
+      const i=Math.min(strides-1,Math.max(0,floor(u-prints[0].mid)));
+      const p=prints[i],q=prints[i+1];
+      const level=mix(p.y,q.y,smooth((u-Math.max(0,p.mid))/(Math.min(duration,q.mid)-Math.max(0,p.mid))));
+      const fx=mix(a.x,b.x,t),fz=mix(a.z,b.z,t);
+      const lift=16*swing**2*(1-swing)**2;
+      const y=mix(a.y,b.y,t)+.104*lift;
+      return {x:fx,z:fz,y:Math.max(y,earth(fx,fz)-.012+.04*lift),yaw:mix(a.yaw,b.yaw,t),level,lift,swing};
+    });
+    const front=.5*(feet[0].level+feet[1].level),rear=.5*(feet[2].level+feet[3].level);
+    const pitch=atan2(front-rear,.758*buckSize),y=mix(rear,front,.47)-.015*speed;
+    return {p:[x,y,z],pitch,yaw,feet,speed,phase:tau*u,duration:duration*period};
+  };
+}
+const approach=crossing(far,near,5,1.43),depart=crossing(near,far+tau,6,1.31);
+
 function buck(time,calm){
-  const phase=(time+1.35)%38,returning=phase>=19,u=phase%19;
-  const walk=smooth(u/.7)-smooth((u-4.55)/1.1)+smooth((u-13)/1.1)-smooth((u-15.35)/1.1);
-  // Integral of smoothstep. Stopping to browse never slides the hooves.
-  const ease=x=>x<0?0:x>1?x-.5:x**3*(1-x*.5);
-  const arc=.7*ease(u/.7)-1.1*ease((u-4.55)/1.1)+1.1*(ease((u-13)/1.1)-ease((u-15.35)/1.1));
-  const dist=arc*(3.01/7.1),turn=smooth((u-16.31)/2.69),direction=returning?-1:1;
-  const x=returning?6.75-dist:3.74+dist,bow=PI*(x-3.74)/3.01;
-  // Approach the front from the stream bank, then turn on the deeper
-  // part of the path so the nose stays behind the wall during the pivot.
-  const z=-1.95+.42*sin(bow);
-  const tangent=atan2(.42*PI*cos(bow),3.01);
-  const yaw=direction*(PI*.5+PI*turn)+tangent+.042*sin(time*1.21);
-  const watch=calm*(1-walk),graze=(1-watch)*smooth((u-6)/1.2)*(1-smooth((u-9.7)/1.1));
-  // Sample the support plane under the fore and hind hooves. Preserve a
-  // little immersion when fording the creek instead of skating over it.
-  const hoof=d=>earth(x+d*sin(yaw),z-d*cos(yaw));
-  const front=hoof(.437),back=hoof(-.388);
-  const pitch=atan2(front-back,.825);
-  const p=[x,.47*front+.53*back-.024,z];
-  return {kind:'stag',p,size:1.09,pitch,bank:0,yaw,
-    motion:[(dist+3.01*(returning?1:0))*tau/1.417,walk,direction*(.43+.52*watch+.16*sin(.77*time))*(1-2*turn),graze]};
+  const t=time+5.25,lap=floor(t/buckPeriod),local=t-lap*buckPeriod;
+  const coming=local<20,age=coming?local:local-20;
+  const {p,pitch,yaw,feet,speed,phase,duration}=(coming?approach:depart)(age);
+  const rest=age-duration;
+  const pause=smooth(rest/1.15)*smooth(((coming?20:18)-age)/1.45);
+  const watch=smooth(calm)*pause;
+  const forage=smooth((rest-(coming?2.15:1.3))/1.85)*smooth(((coming?8.6:7.25)-rest)/1.45);
+  // Look through a turn while walking, then swivel the neck and ears
+  // independently of the planted body to acknowledge a quiet visitor.
+  const interest=.42+.42*watch+.17*sin(.85*time+.48*sin(1.8*time));
+  const graze=forage*(1-watch);
+  const look=mix(-.24,interest*sin(yaw),pause)*(1-.81*graze)+.046*sin(2.18*time);
+  const motion=[phase,speed,look,graze];
+  // At full extension the nose reaches past the poll and onto the next
+  // bank. Leave enough space for the lower lip to browse the sedges.
+  const reach=1.14*buckSize;
+  const herbs=earth(p[0]+reach*sin(yaw),p[2]-reach*cos(yaw));
+  const slope=.052+(herbs-p[1]-reach*sin(pitch))/buckSize;
+  motion.joints=stagJoints(motion,time,feet,p,pitch,yaw,buckSize,slope);
+  return {kind:'stag',p,size:buckSize,pitch,bank:0,yaw:yaw-lap*tau,motion};
 }
 export function animalsAt(time,calm=0,invite=-100){
   const arrival=time-invite;

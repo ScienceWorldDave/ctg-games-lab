@@ -219,40 +219,110 @@ export function stag(reduced=false){
   return mesh;
 }
 
-// motion = gait phase in radians, stride weight, look toward +X,
-// grazing weight. The stride covers 1.3 m. Legs use a four-beat
-// lateral sequence with an extended planted phase and a short swing.
+// Small shared joint palette. Solve it once per animal, before the
+// gallery cameras draw their views. The GPU and software preview receive
+// exactly the same foot locks, flexion and independent head/ear timing.
+export function stagJoints(motion,time=0,feet,p,pitch=0,yaw=0,size=1,slope=0){
+  const [phase,walk,look,eat]=motion;
+  const breath=sin(time*1.94+.38*sin(.93*time));
+  const flick=(speed,offset)=>smooth((cos(speed*time+offset)-.974)/.026);
+  const tail=.024*walk*sin(phase+.85)+.064*(flick(.93,.7)-.67*flick(.93,.38));
+  const bob=.012*walk*sin(2*phase-.34)+.0025*breath-.012*eat;
+  const sway=.014*walk*sin(phase-.81)+.008*look;
+  const nod=walk*(1-eat),browse=sin(time*4.9+sin(3.1*time));
+  const bend=(-1.69+1.62*slope+.021*browse)*eat+.022*nod*sin(2*phase+.54)
+    +.008*breath-.052*walk-.41*pitch*(1-eat);
+  const gaze=(-.85+.049*browse)*eat+.033*nod*sin(2*phase+.13)
+    +.027*sin(1.51*time)+.065*abs(look)-.73*pitch*(1-eat);
+  const joints=new Float32Array(14*4);
+  joints.set([sway,bob,breath,tail,bend,gaze,
+    .13*sin(1.35*time)+.33*look-.37*flick(1.18,.65),
+    .09*sin(1.72*time+.45)-.33*look+.42*flick(1.42,2.27)]);
+  const s=sin(yaw),c=cos(yaw),sp=sin(pitch),cp=cos(pitch);
+  for(let j=0;j<4;j++){
+    const fore=j<2,side=j%2?1:-1;
+    const x=side*(fore?.109:.118),z=fore?-.402:.356;
+    let dx=0,dy=0,dz=0,turn=0,curl=0,lift;
+    if(feet){
+      const foot=feet[j],u=(foot.x-p[0])/size,v=(foot.y-p[1])/size,w=(foot.z-p[2])/size;
+      // Invert the actor transform. Undo pitch and yaw on the hoof
+      // itself too, so the paired toes stay still through weight transfer.
+      const forward=w*c-u*s;
+      dx=u*c+w*s-x;dy=v*cp+forward*sp;dz=forward*cp-v*sp-z;
+      turn=foot.yaw-yaw;
+      lift=foot.lift;
+      curl=-.46*lift*(1.34-foot.swing);
+    }else{
+      // Free-standing rig previews have no world or contact plan.
+      const t=phase/tau+(side>0?.5:0)+(fore?.038:.313),q=t-Math.floor(t);
+      const support=fore?.675:.695,sw=sat((q-support)/(1-support));
+      lift=walk*16*sw*sw*(1-sw)**2;
+      dy=.104*lift;dz=.8*walk*(q-.5*support-smooth(sw));
+    }
+
+    // Bend in the vertical plane between the shoulder / hip and the
+    // foot. Elbows sweep back and the carpus forward, while the stifle
+    // and hock flex the opposite way. Straighten when reaching downhill.
+    const root=fore?-.364:.362,run=z+dz-root,drop=.82+bob-dy;
+    const reach=Math.hypot(drop,run),along=run/reach,down=drop/reach;
+    const fold=1-.64*smooth((reach-.81)/.095);
+    const elbow=fore?.302:.315,knee=fore?.616:.592;
+    const e=(fore?.074+.042*lift:-.098-.066*lift)*fold;
+    const k=(fore?.015-.119*lift:.095+.062*lift)*fold;
+    const joint=(t,b,y,v)=>[
+      sway+(dx-sway)*t,
+      .82+bob-drop*t+along*b-y,
+      root+run*t+down*b-v
+    ];
+    joints.set([dx,dy,dz,turn,
+      ...joint(knee,k,fore?.315:.335,fore?-.372:.453),curl,
+      ...joint(elbow,e,fore?.572:.562,fore?-.302:.266),-pitch],8+12*j);
+  }
+  return joints;
+}
+
 export const stagRig=`
+uniform vec4 stagJoints[14];
 mat2 buckTurn(float a) {
   float s=sin(a),c=cos(a);
   return mat2(c,s,-s,c);
 }
 void poseStag(inout vec3 p,inout vec3 n,float m,vec4 motion){
-  float phase=motion.x,walk=motion.y,look=motion.z,eat=motion.w;
-  float bob=.013*walk*(1.-eat)*sin(2.*phase-.45);
-  float sway=.016*walk*sin(phase);
+  vec4 body=stagJoints[0],head=stagJoints[1];
+  float look=motion.z;
   if(m>=50.){
     bool fore=m<52.;
-    float q=fract(phase/6.28318530718+.5*mod(m,2.)+(fore?0.:.218));
-    float sw=clamp((q-.58)/.42,0.,1.);
-    float sweep=sin(3.14159265*sw);
-    float stride=walk*(1.3*(q-.29)-1.3*sw*sw*(3.-2.*sw));
-    float lift=walk*sweep*sweep;
-    float foot=1.-smoothstep(.1,.84,p.y);
-    float hinge=smoothstep(.11,.35,p.y)*(1.-smoothstep(.35,.63,p.y));
-    p.z+=foot*stride+hinge*lift*(fore?-.095:.065);
-    p.y+=foot*(.105*lift)+(1.-foot)*bob;
-    p.x+=sway*(1.-foot);
+    int j=2+3*(int(m)-50);
+    vec4 foot=stagJoints[j],knee=stagJoints[j+1],elbow=stagJoints[j+2];
+    float h=p.y,b=fore?.315:.335,e=fore?.572:.562;
+    vec3 d=vec3(body.xy,0.);
+    if(h<.82){
+      if(h>=e) d=mix(elbow.xyz,d,(h-e)/(.82-e));
+      else if(h>=b) d=mix(knee.xyz,elbow.xyz,(h-b)/(e-b));
+      else{
+        vec3 pin=vec3(sign(p.x)*(fore?.109:.118),0.,fore?-.402:.356);
+        float w=clamp((h-.068)/(b-.068),0.,1.);
+        vec3 v=p-pin,r=n;
+        mat2 curl=buckTurn(knee.w),turn=buckTurn(foot.w),level=buckTurn(elbow.w);
+        v.yz=curl*v.yz;r.yz=curl*r.yz;
+        v.xz=turn*v.xz;r.xz=turn*r.xz;
+        v.yz=level*v.yz;r.yz=level*r.yz;
+        d=mix(foot.xyz+v+pin-p,knee.xyz,w);
+        n=mix(r,n,w);
+      }
+    }
+    p+=d;
     return;
   }
-  if(m==46.){
+  if(m==40.){
+    p.x*=1.+.023*body.z*(1.-smoothstep(.04,.38,abs(p.z+.05)));
+  }else if(m==46.){
     float f=smoothstep(0.,.23,.9-p.y);
-    p.x+=f*(.047*sin(3.*phase+.7)+.022*look);
-    p.z+=f*.033*(1.+sin(2.*phase));
+    p.x+=f*body.w;p.z+=f*abs(body.w)*.7;
   }else if(m>=41.){
     vec3 root=vec3(0.,.755,-.33);
     vec3 poll=vec3(0.,1.327,-.677);
-    float pitch=-1.695*eat+.024*walk*(1.-eat)*sin(2.*phase+.5);
+    float pitch=head.x;
     if(m==41.){
       float k=smoothstep(-.126,.075,dot(p-root,vec3(0.,.855,-.519)));
       mat2 bend=buckTurn(pitch*k),turn=buckTurn(.25*look*k);
@@ -263,23 +333,21 @@ void poseStag(inout vec3 p,inout vec3 n,float m,vec4 motion){
     }else{
       if(m==45.){
         float side=sign(p.x);
-        float angle=side*(.105*sin(phase*1.5+side)-.5*look);
         vec2 pin=vec2(side*.067,-.654);
-        mat2 ear=buckTurn(angle);
+        mat2 ear=buckTurn(side<0.?head.z:head.w);
         p.xz=pin+ear*(p.xz-pin); n.xz=ear*n.xz;
       }
       vec3 hinge=poll-root;
       hinge.yz=buckTurn(pitch)*hinge.yz;
       hinge.xz=buckTurn(.25*look)*hinge.xz;
-      mat2 bend=buckTurn(-.85*eat+.031*walk*(1.-eat)*sin(2.*phase+.18)),turn=buckTurn(look);
+      mat2 bend=buckTurn(head.y),turn=buckTurn(look);
       p-=poll;
       p.yz=bend*p.yz; n.yz=bend*n.yz;
       p.xz=turn*p.xz; n.xz=turn*n.xz;
       p+=hinge+root;
     }
   }
-  p.y+=bob;
-  p.x+=sway;
+  p.xy+=body.xy;
 }
 `;
 
@@ -288,34 +356,52 @@ void poseStag(inout vec3 p,inout vec3 n,float m,vec4 motion){
 export function poseStagCPU(mesh,motion,target){
   const v=mesh.vertices;
   target.set(v);
-  const [phase,walk,look,eat]=motion;
-  const bob=.013*walk*(1.-eat)*sin(2*phase-.45),sway=.016*walk*sin(phase);
-  const pitch=-1.695*eat+.024*walk*(1.-eat)*sin(2*phase+.5);
-  const gaze=-.85*eat+.031*walk*(1.-eat)*sin(2*phase+.18);
+  const joints=motion.joints??stagJoints(motion),look=motion[2];
+  const [sway,bob,breath,tail,pitch,gaze]=joints;
   const ny=.572*cos(pitch)+.347*sin(pitch),nz=.572*sin(pitch)-.347*cos(pitch);
   const hx=sway-nz*sin(.25*look),hy=.755+bob+ny,hz=-.33+nz*cos(.25*look);
   const sy=sin(gaze),cy=cos(gaze),sx=sin(look),cx=cos(look);
-  const legs=[];
-  for(let j=0;j<4;j++){
-    const t=phase/tau+.5*(j%2)+(j<2?0:.218),q=t-Math.floor(t),sw=sat((q-.58)/.42);
-    legs.push(walk*(1.3*(q-.29)-1.3*smooth(sw)),walk*sin(PI*sw)**2);
-  }
+  const legs=Array.from({length:4},(_,i)=>{
+    const j=8+12*i,fore=i<2;
+    const turn=joints[j+3],curl=joints[j+7],level=joints[j+11];
+    return {j,k:fore?.315:.335,e:fore?.572:.562,x:(i%2?1:-1)*(fore?.109:.118),z:fore?-.402:.356,
+      st:sin(turn),ct:cos(turn),sr:sin(curl),cr:cos(curl),sl:sin(level),cl:cos(level)};
+  });
   for(let i=0;i<v.length;i+=10){
     const m=v[i+9];
     let x=v[i],y=v[i+1],z=v[i+2],a=v[i+3],b=v[i+4],c=v[i+5];
     if(m>=50){
-      const s=2*(m-50),foot=1-smooth((y-.1)/.74),hinge=smooth((y-.11)/.24)*(1-smooth((y-.35)/.28));
-      target[i]=x+(1-foot)*sway;
-      target[i+1]=y+foot*.105*legs[s+1]+(1-foot)*bob;
-      target[i+2]=z+foot*legs[s]+hinge*legs[s+1]*(m<52?-.095:.065);
+      const {j,k,e,x:px,z:pz,st,ct,sr,cr,sl,cl}=legs[m-50];
+      let dx=sway,dy=bob,dz=0;
+      if(y>=e){
+        const f=sat((.82-y)/(.82-e));
+        dx+=(joints[j+8]-dx)*f;dy+=(joints[j+9]-dy)*f;dz=joints[j+10]*f;
+      }else if(y>=k){
+        const f=(y-k)/(e-k);
+        dx=joints[j+4]*(1-f)+joints[j+8]*f;
+        dy=joints[j+5]*(1-f)+joints[j+9]*f;
+        dz=joints[j+6]*(1-f)+joints[j+10]*f;
+      }else{
+        const f=sat((y-.068)/(k-.068)),g=1-f;
+        const u=x-px,v=y,w=z-pz;
+        const h=v*cr-w*sr,l=v*sr+w*cr,q=u*st+l*ct;
+        dx=(joints[j]+u*ct-l*st-u)*g+joints[j+4]*f;
+        dy=(joints[j+1]+h*cl-q*sl-v)*g+joints[j+5]*f;
+        dz=(joints[j+2]+h*sl+q*cl-w)*g+joints[j+6]*f;
+        const nh=b*cr-c*sr,nl=b*sr+c*cr,nq=a*st+nl*ct;
+        target[i+3]=a*f+(a*ct-nl*st)*g;
+        target[i+4]=b*f+(nh*cl-nq*sl)*g;
+        target[i+5]=c*f+(nh*sl+nq*cl)*g;
+      }
+      target[i]=x+dx;target[i+1]=y+dy;target[i+2]=z+dz;
       continue;
     }
     if(m===40||m===46){
       if(m===46){
         const f=smooth((.9-y)/.23);
-        x+=f*(.047*sin(3*phase+.7)+.022*look);
-        target[i+2]=z+f*.033*(1+sin(2*phase));
-      }
+        x+=f*tail;
+        target[i+2]=z+f*.7*abs(tail);
+      }else x*=1+.023*breath*(1-smooth((abs(z+.05)-.04)/.34));
       target[i]=x+sway;
       target[i+1]=y+bob;
       continue;
@@ -328,7 +414,7 @@ export function poseStagCPU(mesh,motion,target){
       tx=sway;ty=.755+bob;tz=-.33;
     }else{
       if(m===45){
-        const side=Math.sign(x),angle=side*(.105*sin(phase*1.5+side)-.5*look),s=sin(angle),r=cos(angle);
+        const side=Math.sign(x),angle=joints[side<0?6:7],s=sin(angle),r=cos(angle);
         const u=x-.067*side,w=z+.654,na=a*r-c*s;
         x=.067*side+u*r-w*s;
         z=-.654+u*s+w*r;

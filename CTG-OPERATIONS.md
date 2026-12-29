@@ -100,6 +100,36 @@ separately. The server saves both in `ctg-network.json` next to `server.mjs` on
 VisVis. Updates preserve this file. Start with the existing TouchDesigner bridge
 and OSC output disabled until the endpoints are configured.
 
+### Check floor alignment in Live
+
+Open **Tracking debug** below Floor view and turn on **Show floor markers**.
+The game can be paused while tracking remains live. Each track has a yellow
+48 cm ring and a cross at its corrected centre on the floor. Match the number
+to the X and Z readout. The ring is clipped at the floor boundary. Near the
+walls, game movement keeps its 13 cm inset. **OUT** reports a position outside
+the tracked floor, including the exit. **M** is a test mouse in floor coordinates
+and bypasses the tracking correction.
+
+1. Face wall 2. The origin is its junction with wall 1. Positive X goes right
+   along wall 2 and positive Z goes toward the exit. Start at the centre and
+   check several known points along opposite edges.
+2. If both ends miss by the same amount, use **Shift X** or **Shift Z** in cm.
+   If opposite ends miss in opposite directions, adjust **Width X** or **Depth Z**.
+   Use **Rotation** for a tilted axis. Positive angles turn clockwise on the plan.
+   Scale and rotation use the common projection centre, then the shifts apply.
+3. **Input ranges · UV** sets each normalized endpoint in metres before those
+   adjustments. Only normalized sources use these endpoints. Reverse a pair
+   to flip an axis. Metric-only bridge rows still use all five trims. **Reset
+   trims** preserves the UV ranges. **Reset ranges to floor** preserves trims.
+4. Look for **Saved locally** and check the floor again. Turn off the markers
+   before resuming. Trims persist on VisVis across games and restarts. Markers
+   switch off on game reload or when the last Live viewer disconnects.
+
+The public simulator previews corrections on synthetic markers only. The dots
+remain the simulated walkers. Its sliders never read or change VisVis settings.
+The two SVG links in Tracking debug show the same surveyed wall orientation.
+Regenerate the standalone maps with `node tools/experience-maps.mjs <output-folder>`.
+
 ### TUIO in
 
 1. On Augmenta, send TUIO over UDP to the IPv4 address of VisVis. Use an unused port such as 3333. If TouchDesigner already owns that port, disable its TUIO In DAT or use a second destination port. Allow inbound UDP on the gallery network. Leave the Web Render TOP and projection mapping running.

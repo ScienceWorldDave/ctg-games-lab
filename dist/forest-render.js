@@ -510,6 +510,7 @@ export function forestProjection(gl,room,program,layout){
         gl.uniform4f(u.animal,...a.p,a.size);
         gl.uniform3f(u.angles,a.yaw,a.pitch,a.bank);
         gl.uniform4fv(u.motion,a.motion);
+        if(a.kind==='stag')gl.uniform4fv(u.stagJoints,a.motion.joints);
         draw(animalMeshes[a.kind]);
       }
       u=use('wood',cam);

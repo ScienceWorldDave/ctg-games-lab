@@ -32,9 +32,17 @@ export function connectProjection(room,game,settings,input,port,configure){
     }
     controller=null;
   };
-  relay.addEventListener('viewers',event=>{viewers=+event.data;});
+  function viewersChanged(count){
+    viewers=count;
+    // Operator tabs can be closed without a final configure message.
+    if(!count&&settings.markers){
+      settings.markers=0;
+      if(settings.operatorOverrides)delete settings.operatorOverrides.markers;
+    }
+  }
+  relay.addEventListener('viewers',event=>viewersChanged(+event.data));
   relay.addEventListener('configure',event=>configure(JSON.parse(event.data)));
-  relay.onerror=()=>{viewers=0;release();};
+  relay.onerror=()=>{viewersChanged(0);release();};
   relay.addEventListener('input',event=>{
     const {id,action,x,z}=JSON.parse(event.data),now=performance.now();
     if(action==='release'){
@@ -109,9 +117,10 @@ export function connectProjection(room,game,settings,input,port,configure){
         frame.history=history;sentHistory=history;
       }
       frame.forestJumps=input.controls?.forestJumps??settings.forestJumps;
-      frame.players=active.map(({id,trackingId,point,aim,travel,height,w,slope,jumpUntil})=>({
-        id,trackingId,point,aim,travel,height,w,slope,jumpMs:Math.max(0,(jumpUntil??0)-now)
+      frame.players=active.map(({id,trackingId,point,sensor,aim,travel,height,w,slope,jumpUntil})=>({
+        id,trackingId,point,sensor,aim,travel,height,w,slope,jumpMs:Math.max(0,(jumpUntil??0)-now)
       }));
+      if(settings.markers)frame.outside=input.outside;
       frame.charge=[...game.charge];
       frame.tracking=now-input.received<=500;
       if(game.garden){

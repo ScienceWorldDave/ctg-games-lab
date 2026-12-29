@@ -1,3 +1,4 @@
+import {alignmentPanel,orbitMarks} from './alignment.js';
 import {galleryGuides} from './pelagia-guides.js';
 import {pelagia,swimDemo} from './pelagia.js';
 import {MAX_PLAYERS, clamp, sub, length, add, parseGallery, createGame, createPlayer, spawn, move, simulate, inside} from './game.js';
@@ -57,7 +58,7 @@ if((initial.get('game')??saved.game)==='pelagia'){
   if(initial.has('game')&&!initial.has('mode'))mode='simulate';
 }
 let paused=false,selected=0,drag=null,copyTimer;
-let players=[],game,orbit=null,previous=0,live=null;
+let players=[],game,orbit=null,previous=0,live=null,alignment;
 const floor=$('floor'),viewport=$('orbit');
 async function readAsset(name){
   const response=await fetch(new URL(name,import.meta.url));
@@ -119,6 +120,7 @@ function updateTriggers(){
   $('jump').disabled=disabled||(game.garden&&!settings.forestJumps)||(mode==='visit'&&!(players[selected]?.restUntil>game.time));
 }
 function updateControls(){
+  alignment.mode(mode==='live',game.garden||!!game.tide);
   $('visit').hidden=!game.garden;
   $('player-count').textContent=mode==='mouse'?'1 / 1':(mode==='visit'?currentPlayers().length:count)+' / '+MAX_PLAYERS;
   $('population').hidden=mode==='mouse'||mode==='live'||mode==='visit';$('fewer').disabled=count===1;$('more').disabled=count===MAX_PLAYERS;
@@ -166,11 +168,13 @@ function updateStatus(){
 async function main(){
   const [obj,shader]=await Promise.all([readAsset('CTGWalls.obj'),readAsset('laser.frag').catch(e=>e)]);
   const room=parseGallery(obj),plan=createPlan(floor,room);
+  alignment=alignmentPanel(room,initial.get('debug')==='1');
+  const marks3D=orbitMarks(viewport);
   // The local operator server advertises its input module. The public
   // simulator never opens a socket or imports machine-specific code.
   if(location.hostname==='127.0.0.1'&&document.querySelector('meta[name="ctg-live"]')){
     const {createLive}=await import('./live.js');
-    live=createLive(room,settings);
+    live=createLive(room,alignment);
     if(requestedMode==='live'||location.pathname==='/operator.html')mode='live';
   }
   players=readPositions(room);
@@ -181,7 +185,7 @@ async function main(){
     if(viewport.getContext('2d')){
       const controls=orbitCamera(viewport,room,1);
       let reef,grove;
-      orbit={preview:true,camera:controls.camera,get inside(){return controls.inside;},world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;},
+      orbit={preview:true,get viewMatrix(){return controls.viewMatrix;},camera:controls.camera,get inside(){return controls.inside;},world:controls.world,reset:controls.reset,toggle:controls.toggle,get azimuth(){return controls.azimuth;},
         draw(game,players,settings){
           if(game.garden){
             grove??=forestPreview(viewport,room,controls);
@@ -494,6 +498,14 @@ async function main(){
     steer(players[selected],add(players[selected].point,delta),e);persist();
   });
   let lastStatus="",previousGame,previousCount=0;
+  const planCaption=document.querySelector('.plan-panel .panel-head p');
+  function drawTracking(active,now,selection,skipPreview=false){
+    const marks=alignment.points(active,now,mode==='live'?live.frame?.outside:undefined);
+    const caption=marks?'Wall 2 at top · X →  Z ↓':'Aligned to camera';
+    if(planCaption.textContent!==caption)planCaption.textContent=caption;
+    marks3D(skipPreview?null:marks,orbit?.viewMatrix);
+    if(!document.body.classList.contains('presenting'))plan.draw(game,active,selection,settings,marks?0:orbit?.azimuth,marks);
+  }
   function linkedFrame(now){
     const frameStart=performance.now();
     if(!live.performancePanel.paused)live.smooth?.(now);
@@ -528,7 +540,7 @@ async function main(){
     const previewStart=performance.now();
     if(!live.performancePanel.paused)drawView(active);
     const previewMs=performance.now()-previewStart;
-    if(!document.body.classList.contains('presenting'))plan.draw(game,active,-1,settings,orbit?.azimuth);
+    drawTracking(active,now,-1,live.performancePanel.paused);
     live.display(orbit?.preview||orbit?.world.active||game.tide?.hidePeople||game.forest?.hidePeople||live.performancePanel.paused?null:orbit,now);
     live.performancePanel.update(snapshot,now,previewMs,performance.now()-frameStart-previewMs);
   }
@@ -580,7 +592,7 @@ async function main(){
       game.tick(dt,active);
     }
     drawView(active);
-    if(!document.body.classList.contains("presenting"))plan.draw(game,active,mode==='simulate'||mode==='live'?-1:selected,settings,orbit?.azimuth);
+    drawTracking(active,now,mode==='simulate'?-1:selected);
     const status=[game.tide?.status,game.level,game.pops,game.forest?.awake,Math.ceil(game.frozen),Math.ceil(game.boost),game.celebration>0,game.celebration>.65].join("/");
     if(status!==lastStatus){updateStatus();lastStatus=status;}
     requestAnimationFrame(frame);

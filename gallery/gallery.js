@@ -1,3 +1,4 @@
+import {paintFloorMarks} from './alignment.js';
 import {pelagia,swimDemo} from './pelagia.js';
 import {parseGallery,createGame,createPlayer,spawn,simulate,clamp} from './game.js';
 import {createOrbit} from './render.js';
@@ -94,13 +95,7 @@ function floorMarkers(layout,room){
     }
     const ctx=layer.getContext('2d');
     ctx.clearRect(0,0,width,depth);
-    for(const {point:[a,b]} of people){
-      ctx.beginPath();ctx.arc(a,b,.22,0,2*Math.PI);
-      ctx.moveTo(a-.10,b);ctx.lineTo(a+.10,b);
-      ctx.moveTo(a,b-.10);ctx.lineTo(a,b+.10);
-      ctx.lineWidth=.05;ctx.strokeStyle='#071622';ctx.stroke();
-      ctx.lineWidth=.023;ctx.strokeStyle='#fff95a';ctx.stroke();
-    }
+    paintFloorMarks(ctx,people,room);
   };
 }
 async function main(){
@@ -269,7 +264,7 @@ async function main(){
     phase=cpu.now();
     profile.timer.frame();
     renderer.draw(game,active,settings,profile);
-    markers(settings.markers?input.players(nowMs):null);
+    markers(settings.markers?active:null);
     link?.rendered(gl);
     profile.timer.finish();
     queue.submit();

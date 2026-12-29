@@ -1,0 +1,6 @@
+source/*.obj
+source/*.o
+source/*.pdb
+*.ini
+*.f32
+*.bin

@@ -6,7 +6,8 @@ import {readFileSync,writeFileSync,renameSync} from 'node:fs';
 export const channels={
   pelagia:{
     shoal:'visitor/enter',rush:'school/scare',curious:'school/curious',jump:'jump/cavitation',
-    call:'manta/approach',dive:'manta/dive',pass:'manta/pass',pearl:'pearl',
+    crabOn:'crab/show',crabOff:'crab/hide',crabWave:'crab/wave',whaleNear:'whale/approach',
+    call:'manta/approach',glide:'manta/start',dive:'manta/dive',pass:'manta/pass',pearl:'pearl',
     flush:'flounder/scurry',knock:'chest/open',reach:'octopus/reach',clunk:'chest/close',
     return:'flounder/return',bury:'flounder/bury'
   },

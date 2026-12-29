@@ -222,8 +222,9 @@ export function whaleSpine(phase){
 // Derive the route from simulation time, including for a late-joining mirror.
 // Each broadside is separated by open water. The high outer legs clear the
 // distant reef skyline. Leave extra room behind the western arch.
+export const whalePeriod=158,firstBroadside=14.2;
 export function whalePass([cx,cz],time){
-  const cycle=158,index=floor((time+65)/cycle),age=time-index*cycle-14.2;
+  const index=floor((time+65)/whalePeriod),age=time-index*whalePeriod-firstBroadside;
   const wall=index%4,angle=[0,PI,.5*PI,-.5*PI][wall];
   const direction=(index%3===1?-1:1);
   const along=direction*(age*1.06+.31*sin(age*.24));

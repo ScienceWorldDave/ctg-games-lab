@@ -1,4 +1,5 @@
 // The operator receives the shallow shoals' poses from the projection.
+import {whalePeriod,firstBroadside} from './pelagia-whale.js';
 import {createCrabs} from './pelagia-crabs.js';
 import {treasure} from './pelagia-treasure.js';
 import {shallows} from './pelagia-school.js';
@@ -12,6 +13,25 @@ export function pelagia(room,cue=()=>{}){
   const [cx,cz]=room.center;
   const tide={currents:[],runs:[],rays:[],pass:null,status:'Open water'};
   const crabs=createCrabs(room);
+  let crabsVisible=false,crabRefresh=0,waving=0;
+  // The brass envelope peaks 4.16 seconds after the pulse.
+  let nextWhale=firstBroadside-4.16;
+  function animalCues(now){
+    const visible=tide.crabs.length>0;
+    // Refresh a sustained bed for late receivers. A wave is an edge per ledge.
+    if(visible!==crabsVisible||(visible&&now>=crabRefresh)){
+      cue(visible?'crabOn':'crabOff',room.center);
+      crabsVisible=visible;crabRefresh=now+8;
+    }
+    let hands=0;
+    for(const c of tide.crabs)if(c.wave)hands|=1<<c.panel;
+    if(hands&~waving)cue('crabWave',room.center);
+    waving=hands;
+    if(now>=nextWhale){
+      cue('whaleNear',room.center);
+      nextWhale+=whalePeriod*(1+Math.floor((now-nextWhale)/whalePeriod));
+    }
+  }
   const encounter=treasure(room,tide,cue);
   const navigation=mantaNavigation(room,tide);
   const advance=shallows(room,tide,navigation),alarms=new Map();
@@ -114,6 +134,7 @@ export function pelagia(room,cue=()=>{}){
     tide.rays=navigation.poses(now,tide.rays);
     profile?.end('manta',phase);phase=profile?.now();
     tide.crabs=crabs(dt,now,tide.currents,tide.runs);
+    animalCues(now);
     encounter(now);
     profile?.end('treasure',phase);phase=profile?.now();
     advance(dt,now,profile,ms);
@@ -124,6 +145,9 @@ export function pelagia(room,cue=()=>{}){
       else if(!c.calm)c.investigated=false;
     }
     const p=tide.pass;
+    // The invitation can precede this by a full circuit. Start the recording
+    // against the scheduled crossing and keep the old dive as a sync point.
+    if(p&&!p.musicStarted&&now>=p.arrival-5.775087){p.musicStarted=true;cue('glide',p.focus,p.group);}
     if(p&&!p.sounded&&now>=p.arrival-2.2){p.sounded=true;cue('dive',p.focus,p.group);}
     if(p&&!p.passed&&now>=p.arrival){p.passed=true;cue('pass',p.focus,p.group);}
     tide.status=tide.currents.some(c=>c.active&&c.shy)?'Fish keeping their distance':p?(now<p.time?'Manta approaching from the reef':now-p.time>p.duration*.65?'Returning to the reef':p.group>1?'Group dive':'Manta diving'):

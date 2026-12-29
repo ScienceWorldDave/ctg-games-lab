@@ -222,10 +222,10 @@ Per-view instance counts exclude the shared full-school shadow pass.
 
 ### OSC out
 
-1. On the audio PC, set a TouchDesigner OSC In CHOP to an unused UDP port such as 9000. Allow inbound UDP from VisVis. Route sound and Dante entirely on this PC.
+1. On the audio PC, set [Pelagia Audio](pelagia-audio/README.md) to an unused UDP port such as 9000. Allow inbound UDP from VisVis. Route sound and Dante entirely on this PC.
 2. In **OSC out**, set Audio PC IP and the same port, select **Send event pulses**, then **Apply output**. **Test pulse** sends `/ctg/test`. Verify it at the receiver. The local counter records sends without confirming delivery.
 3. Trigger on the rising edge. Each address carries one OSC int32 argument, 1 immediately then 0 after 60 ms by default (20–500 ms adjustable). Overlapping triggers on the same channel share the current pulse. Different channels are independent. The recent list shows the last 20 pulses, filterable by game.
-4. The live projection is the single event source. Operator windows, demo playback, hosted and independent simulators stay silent. No positions, IDs, levels, continuous parameters or heartbeat packets go to the audio PC.
+4. The live projection is the single event source. Operator windows, demo playback, hosted and independent simulators stay silent. The sender repeats crab presence every eight seconds while visible so receivers can join mid-scene. Positions, IDs and levels stay local.
 
 | OSC channel | Trigger |
 | --- | --- |
@@ -236,7 +236,12 @@ Per-view instance counts exclude the shared full-school shadow pass.
 | `/ctg/pelagia/jump/cavitation` | Accepted jump |
 | `/ctg/pelagia/pearl` | Pearl illuminates |
 | `/ctg/pelagia/manta/approach` | Manta invited |
-| `/ctg/pelagia/manta/dive` | Dive begins |
+| `/ctg/pelagia/manta/start` | Begin the long bell phrase 5.775 s before the scheduled crossing |
+| `/ctg/pelagia/manta/dive` | Resync the bass drop 2.2 s before the crossing |
+| `/ctg/pelagia/crab/show` | First crab visible and periodic refresh while crabs remain |
+| `/ctg/pelagia/crab/hide` | Last visible crab retreats |
+| `/ctg/pelagia/crab/wave` | A claw starts a greeting |
+| `/ctg/pelagia/whale/approach` | Brass starts 4.16 s before whale shark broadside |
 | `/ctg/pelagia/manta/pass` | Manta reaches visitors |
 | `/ctg/pelagia/flounder/scurry` | Flounder leaves sand |
 | `/ctg/pelagia/chest/open` | Flounder hits lid |

@@ -7,7 +7,7 @@ import {skinLibrary} from './school-skins.js';
 import {cofferRig} from './pelagia-coffer.js';
 import {frames,offAxis,diff,dot,referenceLayout} from './spatial.js';
 import {manta,pilchard,reefs,seabed,scallop} from './pelagia-mesh.js';
-import {treasureSite} from './pelagia-treasure.js';
+import {treasureSite,shut,returnAt} from './pelagia-treasure.js';
 import {schools,maxNear,deepCount} from './pelagia-school.js';
 import * as S from './pelagia-shaders.js';
 
@@ -339,10 +339,13 @@ export function pelagiaProjection(gl,room,program,layout){
     if(previousScale!==size){release();previousScale=size;}
     let phase=profile?.cpu.now();
     stats=profile?.draws;
-    const resting=game.tide.treasure.age<0;
-    const changed=!resting||!cached;
+    const age=game.tide.treasure.age,resting=age<0;
+    // Between the lid closing and the flounder returning there are no
+    // moving parts. Never reuse the buried flounder for this empty interval.
+    const still=resting||(age>=shut&&age<returnAt);
+    const changed=!still||!cached||resting!==(cached.pose.age<0);
     const batch=changed?buildCoffer(game,resting):cached;
-    cached=resting?batch:null;
+    cached=still?batch:null;
     profile?.cpu.end('cofferMesh',phase);
     if(changed)profile?.timer.begin('gpuUpload');
     phase=profile?.cpu.now();
@@ -357,15 +360,18 @@ export function pelagiaProjection(gl,room,program,layout){
     if(changed){
       gl.bindVertexArray(coffer.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[0]);
-      gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.vertices);
+      // A new bubble can change the tail of the index and rest buffers.
+      // Reuse everything in front of it, including the octopus topology.
+      const {vertexStart,indexStart,restStart}=batch;
+      gl.bufferSubData(gl.ARRAY_BUFFER,vertexStart*4,batch.vertices,vertexStart);
       if(batch.dirty){
-        gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,0,batch.indices);
+        gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,indexStart*4,batch.indices,indexStart);
         gl.bindBuffer(gl.ARRAY_BUFFER,coffer.buffers[2]);
-        gl.bufferSubData(gl.ARRAY_BUFFER,0,batch.rest);
-        if(stats)stats.bytes+=batch.indices.byteLength+batch.rest.byteLength;
+        gl.bufferSubData(gl.ARRAY_BUFFER,restStart*4,batch.rest,restStart);
+        if(stats)stats.bytes+=batch.indices.byteLength+batch.rest.byteLength-4*(indexStart+restStart);
       }
       coffer.n=batch.opaque;
-      if(stats)stats.bytes+=batch.vertices.byteLength;
+      if(stats)stats.bytes+=batch.vertices.byteLength-4*vertexStart;
     }
     profile?.cpu.end('upload',phase);profile?.timer.end();phase=profile?.cpu.now();
     const {data,count,overhead}=updateFish(game);
@@ -478,9 +484,18 @@ export function pelagiaProjection(gl,room,program,layout){
       if(!cam||world||cam.frame.panel===4)draw(shell);
       if(cam?.ground)draw(cam.ground);
       else if(cam&&world)draw(floor);
+      // The screen triangle sits at the far plane. Draw the water surface
+      // only in samples still clear after the reef, sand and animals, before
+      // any bubbles blend against it. Preserve the depth map for scattering.
+      if(cam){
+        gl.depthMask(false);gl.depthFunc(gl.LEQUAL);
+        const sky=use('sky');axes(sky,cam.frame,cam);sample(sky.flux,flux.rgb,3);fullscreen();
+        gl.depthFunc(gl.LESS);gl.depthMask(true);
+      }
       const air=batch.indices.length-batch.opaque;
       if(cam)segment(name,'gpuAlpha');
       if(cam&&air){
+        gl.useProgram(programs.shaded.p);
         if(stats){stats.calls++;stats.transparent++;stats.triangles+=air/3;}
         // Only the thin reflecting shell contributes. No solid silhouettes
         // in the shadow map or the depth used for water absorption.
@@ -509,8 +524,6 @@ export function pelagiaProjection(gl,room,program,layout){
       profile?.timer.begin(name,split?'gpuOpaque':undefined);
       const {scene,lit,bloom}=buffers(width,height);
       select(scene);gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.disable(gl.DEPTH_TEST);
-      let u=use('sky');axes(u,s,cam);sample(u.flux,flux.rgb,3);fullscreen();
       gl.enable(gl.DEPTH_TEST);objects(cam,name);
       gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       if(stats){stats.calls++;stats.transparent++;}
@@ -519,7 +532,7 @@ export function pelagiaProjection(gl,room,program,layout){
       segment(name,'gpuResolve');
       resolve(scene);
       segment(name,'gpuPost');
-      select(lit);u=use('fog');
+      select(lit);let u=use('fog');
       // Thin the water for wide overviews so the reef remains visible.
       gl.uniform1f(u.waterScale,world?Math.min(1,6/world.radius):1);
       axes(u,s,cam);sample(u.flux,flux.rgb,3);

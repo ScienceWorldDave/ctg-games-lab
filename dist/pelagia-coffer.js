@@ -365,7 +365,7 @@ export function cofferRig(room,preview=false){
   // The animated rig changes shape far more often than topology. Only
   // regenerate indices and rest coordinates from the first changed part.
   const sequence=[];
-  let cursor,count,part=0,dirty=true;
+  let cursor,count,part=0,dirty=true,indexStart,restStart;
   // Append to a single dynamic batch. Avoid uploading hidden models.
   function add(mesh,p,angle=0,size=1,options={}){
     const {limb,fish,octo,membrane,roll=0}=options;
@@ -374,7 +374,11 @@ export function cofferRig(room,preview=false){
     const h=octo?.head,cr=h?cos(h.roll):1,sr=h?sin(h.roll):0;
     const cy=h?cos(h.yaw):1,sy=h?sin(h.yaw):0;
     const ca=fish?cos(fish.yaw):C,sa=fish?-sin(fish.yaw):S;
-    if(sequence[part]!==mesh)dirty=true;
+    if(!dirty&&sequence[part]!==mesh){
+      dirty=true;
+      indexStart=count;
+      restStart=start*3;
+    }
     sequence[part++]=mesh;
     if(dirty)for(let i=0;i<ids.length;i++)indices[count++]=start+ids[i];
     else count+=ids.length;
@@ -461,7 +465,10 @@ export function cofferRig(room,preview=false){
   add(base,[0,0,0]);
   const baseCursor=cursor,baseCount=count;
   return function build({time,tide},resting=false){
-    cursor=baseCursor;count=baseCount;part=1;dirty=false;
+    // On first use the GPU needs the base too. After that it never moves.
+    const first=sequence.length===1;
+    cursor=baseCursor;count=baseCount;part=1;dirty=first;
+    indexStart=restStart=0;
     const pose=treasurePose(site,tide.treasure?.age??-1,time);
     const {lid,age,fish}=pose;
     add(top,[0,1.15,-.76],-lid);
@@ -504,6 +511,8 @@ export function cofferRig(room,preview=false){
       }
     }
     sequence.length=part;
-    return {opaque,chestEnd,dirty,vertices:vertices.subarray(0,cursor),rest:rest.subarray(0,cursor/10*3),indices:indices.subarray(0,count),capacity:[vertices.byteLength,indices.byteLength,rest.byteLength],pose};
+    return {opaque,chestEnd,dirty,vertexStart:first?0:baseCursor,indexStart,restStart,
+      vertices:vertices.subarray(0,cursor),rest:rest.subarray(0,cursor/10*3),indices:indices.subarray(0,count),
+      capacity:[vertices.byteLength,indices.byteLength,rest.byteLength],pose};
   };
 }

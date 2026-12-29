@@ -129,7 +129,7 @@ export function createLive(room,alignment){
       }
     }
   }
-  return {smooth:now=>clock.display(view,now),start,stop,display,connected,configure,setting,startDrag,moveDrag,performancePanel,
+  return {smooth:now=>clock.display(view,now),previewDue:clock.previewDue,start,stop,display,connected,configure,setting,startDrag,moveDrag,performancePanel,
     release:event=>{if(event.pointerId===pointer)release();},
     trigger:action=>{if(connected()&&!frame.paused&&point)queue(action);},
     get generation(){return gameGeneration;},get canTrigger(){return connected()&&!!point;},
@@ -320,9 +320,10 @@ function createPerformancePanel(){
       (p.failed?' · '+p.failed+' fence errors':'')+
       (p.p95?' · p95 ms (RAF / CPU / GPU) '+[p.p95.interval,p.p95.cpu,p.p95.gpu].map(fmt).join(' / '):'')+
       (p.draws?.calls?' · per atlas '+p.draws.calls+' draws, '+p.draws.instanced+' instanced, '+p.draws.transparent+' blended, '+p.draws.triangles+' triangles, '+p.draws.resolves+' resolves, '+p.draws.bytes+' dynamic bytes, '+p.draws.fish+'/'+p.draws.possible+' view fish instances':'');
-    operator.textContent=op?'Operator · '+(op.rows.interval?.avg?1000/op.rows.interval.avg:0).toFixed(1)+' callbacks/s · Preview '+(freeze.checked?'paused':fmt(op.rows.preview?.avg)+' ms CPU')+
+    operator.textContent=op?'Operator · '+(op.rows.interval?.avg?1000/op.rows.interval.avg:0).toFixed(1)+' callbacks/s · Preview '+(freeze.checked?'paused':fmt((op.rows.preview?.n??0)*1000/op.elapsed)+' draws/s · '+fmt(op.rows.preview?.avg)+' ms CPU')+
       ' · Floor/UI '+fmt(op.rows.ui?.avg)+' ms CPU':'Operator · measuring…';
-    note.textContent=(p.gpuState==='unsupported'?'GPU timer extension unavailable. Use fence latency, skips and CPU times.':
+    note.textContent=(p.gpuState==='off'?'GPU timers are off for playback. Use ?perf=1 on the Web Render TOP for GPU timing.':
+      p.gpuState==='unsupported'?'GPU timer extension unavailable. Use fence latency, skips and CPU times.':
       p.gpuState==='disjoint'?'GPU clock changed; invalid GPU samples discarded.':
       !p.gpu.gpuTotal?'Waiting for GPU timer samples.':
       'GPU timings sampled asynchronously ('+p.gpu.gpuTotal.n+' samples).')+
@@ -349,7 +350,9 @@ function createPerformancePanel(){
     clear(){history='';latest=null;op=null;last=0;report=timings();button.disabled=true;stat.textContent='Waiting for atlas…';meta.textContent='Waiting for the projection.';operator.textContent=note.textContent=out.textContent='';tbody.replaceChildren();},
     update(snapshot,now,preview,ui){
       if(last)report.add('interval',now-last);
-      last=now;report.add('preview',preview);report.add('ui',ui);report.frame();
+      last=now;
+      if(preview!=null)report.add('preview',preview);
+      report.add('ui',ui);report.frame();
       const measured=report.report();
       if(measured)op=measured;
       const next=snapshot?.performance;
@@ -365,7 +368,17 @@ function createPerformancePanel(){
 // running a second simulation or predicting motion through a sudden turn.
 export function previewClock(){
   const samples=[],fish=[],deep=[];
-  let play,last;
+  let play,last,nextPreview;
+  // The operator shares the gallery GPU. Pace just the secondary 3D
+  // render, keeping controls, the floor plan and pose sampling responsive.
+  function previewDue(now,limited){
+    if(!limited){nextPreview=undefined;return true;}
+    const period=1000/30;
+    if(nextPreview!=null&&now+1<nextPreview)return false;
+    if(nextPreview==null||now-nextPreview>=period)nextPreview=now;
+    nextPreview+=period;
+    return true;
+  }
   function blend(a,b,t,out,stride,scale){
     out.length=a.length;
     const period=2*Math.PI*scale;
@@ -380,6 +393,7 @@ export function previewClock(){
     }
     return out;
   }
+  // Pose resets (including every paused snapshot) do not reset the drawing deadline.
   function clear(){samples.length=0;play=last=undefined;}
   function push(frame){
     const prev=samples.at(-1);
@@ -422,5 +436,5 @@ export function previewClock(){
     view.tide={...x,rays,crabs,treasure:{...x.treasure,age},pearl:mix(x.pearl,y.pearl),
       fish:blend(x.fish,y.fish,t,fish,8,1),deep:blend(x.deep,y.deep,t,deep,6,1000)};
   }
-  return {clear,push,display};
+  return {clear,push,display,previewDue};
 }

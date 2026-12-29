@@ -2,6 +2,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {parseGallery,createGame} from '../dist/game.js';
 import {tracker} from '../dist/tracking.js';
+import {previewClock} from '../dist/live.js';
+
+// Operator-only pacing follows a deadline even at fractional display rates.
+for(const hz of [30,59.94,60,90,120,144]){
+  const clock=previewClock();
+  let draws=0;
+  for(let i=0;i<Math.round(10*hz);i++){
+    if(i%3===0)clock.push({tide:{},paused:true});
+    if(clock.previewDue(i*1000/hz,true))draws++;
+  }
+  assert(Math.abs(draws-300)<=1,hz+' Hz preview pacing');
+  assert(clock.previewDue(12000,true));
+  assert(!clock.previewDue(12001,true));
+  assert(clock.previewDue(12002,false));
+  assert(clock.previewDue(12003,false));
+  assert(clock.previewDue(12004,true));
+}
 const room=parseGallery(fs.readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
 const settings={smooth:350,aimMinCm:6,beam:1.25,spores:1,memory:10,entryWaves:true,forestJumps:false,linger:5,era:1};
 const a={id:'789123456789',u:.4,v:.5,w:.21},b={id:'9',u:.6,v:.35,w:.16};

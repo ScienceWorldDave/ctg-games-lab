@@ -219,9 +219,11 @@ async function main(){
   settings.paused=!!config.paused;
   link?.setPaused(settings.paused);
   const mode=params.get('perf'),detail=mode==='1'||mode==='hud';
-  const profile=atlasProfiler(gl,()=>performance.now(),detail),cpu=profile.cpu;
+  // Keep fence and CPU measurements during the show. Only ask the driver
+  // for Pelagia's individual GPU pass timings in a diagnostic run.
+  const profile=atlasProfiler(gl,()=>performance.now(),detail,detail||!game.tide),cpu=profile.cpu;
   const limit=game.tide&&params.get('queue')!=='1'?2:1;
-  const queue=atlasQueue(gl,profile,limit),record=detail?localHistory(mode==='hud'):null;
+  const queue=atlasQueue(gl,profile,limit),record=detail||game.tide?localHistory(mode==='hud'):null;
   let previous=0,lastReport,history;
   function frame(now){
     const start=performance.now();
@@ -239,10 +241,12 @@ async function main(){
     cpu.end('tracking',phase);phase=cpu.now();
     if(!config.paused)game.tick(dt,active,cpu);
     cpu.end('simulation',phase);
-    phase=cpu.now();
-    link?.publish(nowMs,active,lastReport?.atlasFps==null?undefined:Math.round(lastReport.atlasFps),lastReport,history);
-    cpu.end('relay',phase);
     function finish(){
+      // Let the GPU start on the atlas before serializing the Live snapshot
+      // of every fish. Still service the relay on queue-full callbacks.
+      const relayStart=cpu.now();
+      link?.publish(nowMs,active,lastReport?.atlasFps==null?undefined:Math.round(lastReport.atlasFps),lastReport,history);
+      cpu.end('relay',relayStart);
       const spent=performance.now()-start;
       cpu.add('callbackWork',spent);
       const report=profile.finish({

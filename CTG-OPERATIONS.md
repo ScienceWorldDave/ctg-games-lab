@@ -159,14 +159,29 @@ TouchDesigner with visitors active. Keep the independent frame-difference
 counter running. The Live panel counts GPU fences observed by the browser.
 A completed fence cannot tell whether the TOP received that frame.
 
+For an intermittent hitch, leave the Web Render TOP on the normal gallery
+URL. In Pelagia, open **Live → Performance → Copy diagnostics** a couple
+of seconds after a hitch, before reloading. The copy includes up to 120
+one-second samples with peak callback and submission intervals in ms.
+Compare those gaps with the peak CPU, render, relay and fence times in the
+same second. At 60 Hz a 33 ms submission gap is about two frame intervals.
+If the submission intervals stay near 16.7 ms while the image stalls, check
+the unique TOP frames and the output chain as well.
+
+The Pelagia operator window targets 30 draws/s for its 3D preview to leave
+more GPU time for the projection. **Present** restores unrestricted preview
+updates. The floor plan, inputs and projection keep their own update rates.
+The normal show skips GPU timer queries. For a detailed GPU comparison,
+follow these steps between shows.
+
 1. Use `http://127.0.0.1:8080/gallery.html?perf=1` in the existing Web Render TOP. Select Pelagia in Live after changing the URL. Keep 7420 × 2400, native projection resolution, MSAA and tracking unchanged. Let textures and shaders warm up.
 2. Run for at least 70 seconds with multiple people walking, chasing schools and triggering the chest. This covers a full 63-second manta circuit. Record the unique TOP FPS and use **Live → Performance → Copy diagnostics** before changing the URL. The copy includes recent per-second measurements.
 3. For a one-frame queue comparison, repeat with `http://127.0.0.1:8080/gallery.html?perf=1&queue=1` and reselect Pelagia. This changes the queue limit alone. The default allows up to two unfinished submissions for Pelagia. A second submission can cost latency under sustained GPU load. Other games retain the original limit of one.
 4. To isolate a disconnect, keep the same URL loaded, stop the CTG server for 20 seconds and restart it. Leave the TOP running throughout. Reopen Live if needed and copy diagnostics after reconnection. Compare the offline rows with connected rows without visitors, since disconnecting also clears tracking. A page reload, game switch or URL change starts a fresh history.
 5. Restore `http://127.0.0.1:8080/gallery.html` for the final unique-frame measurement with detailed instrumentation off. Confirm the game and native setting in Live.
 
-The projection page keeps the last 120 one-second samples in memory with
-`perf=1`. The page console function `window.ctgPerformance()` returns the
+The projection page keeps the last 120 one-second samples in memory for
+Pelagia and for any game with `perf=1`. The page console function `window.ctgPerformance()` returns the
 full JSON history even while disconnected. For a standalone visual readout,
 use `?perf=hud` and capture the TOP directly. The HUD changes pixels and
 can bias frame differencing. Use the clean `?perf=1` URL for comparisons.

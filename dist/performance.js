@@ -27,8 +27,8 @@ export function timings(clock=()=>performance.now()){
   };
 }
 
-export function gpuTimings(gl,record,clock=()=>performance.now()){
-  const ext=gl.getExtension('EXT_disjoint_timer_query_webgl2');
+export function gpuTimings(gl,record,clock=()=>performance.now(),enabled=true){
+  const ext=enabled&&gl.getExtension('EXT_disjoint_timer_query_webgl2');
   // Never block for a timer result. Bound the number of outstanding queries
   // even when CEF/the graphics driver delays availability.
   const pending=[];
@@ -39,9 +39,9 @@ export function gpuTimings(gl,record,clock=()=>performance.now()){
   };
   return {
     get supported(){return !!ext;},
-    get state(){return !ext?'unsupported':disjoint?'disjoint':last==null||clock()-last>3000?'waiting':'ready';},
+    get state(){return !enabled?'off':!ext?'unsupported':disjoint?'disjoint':last==null||clock()-last>3000?'waiting':'ready';},
     poll(){
-      if(!ext||clock()<nextPoll)return;
+      if(!ext||(!pending.length&&!disjoint)||clock()<nextPoll)return;
       nextPoll=clock()+100;
       if(gl.getParameter(ext.GPU_DISJOINT_EXT)){
         discard();disjoint=true;last=null;return;
@@ -108,13 +108,13 @@ export function atlasQueue(gl,profile,limit){
   };
 }
 
-export function atlasProfiler(gl,clock=()=>performance.now(),detail=false){
+export function atlasProfiler(gl,clock=()=>performance.now(),detail=false,sampleGpu=true){
   const cpu=timings(clock),gpu=timings(clock);
   const timer=gpuTimings(gl,rows=>{
     for(const key in rows)gpu.add(key,rows[key]);
     if(detail)gpuTimes.push(rows.gpuTotal);
     gpu.frame();
-  },clock);
+  },clock,sampleGpu);
   let lastReport,lastFrame,lastSubmit,callbacks=0,submitted=0,completed=0,skipped=0,busy=0,failed=0;
   const pending=[],intervals=[],work=[],gpuTimes=[];
   const draws=detail?{calls:0,fish:0,possible:0,instanced:0,triangles:0,transparent:0,resolves:0,bytes:0}:null;
@@ -172,7 +172,7 @@ export function atlasProfiler(gl,clock=()=>performance.now(),detail=false){
 // The clean mode never touches the atlas or schedules its own callbacks.
 export function localHistory(hud){
   const entries=[],lines=[];
-  const headline='UTC,link,visibility,game,visitors,queue,raf/s,submit/s,fence/s,busy%,skip%,p95 interval,cpu,p95 cpu,sim,schools,render,gpu,p95 gpu,draws,view fish,msaa,native,raf delay,submit interval,fence ms,coffer,relay,opaque,fish,alpha,resolve,post,shadows,composite,triangles,bytes';
+  const headline='UTC,link,visibility,game,visitors,queue,raf/s,submit/s,fence/s,busy%,skip%,p95 interval,cpu,p95 cpu,sim,schools,render,gpu,p95 gpu,draws,view fish,msaa,native,raf delay,submit interval,fence ms,coffer,relay,opaque,fish,alpha,resolve,post,shadows,composite,triangles,bytes,peak callback interval,peak submit interval,peak cpu,peak render,peak relay,peak fence ms';
   const fmt=n=>Number.isFinite(n)?n.toFixed(2):'-';
   const recent=()=>[headline,...lines].join('\n');
   window.ctgPerformance=()=>JSON.stringify(entries);
@@ -183,14 +183,15 @@ export function localHistory(hud){
     document.body.append(overlay);
   }
   return p=>{
-    const {cpu:c,gpu:g,p95,draws:d}=p;
+    const {cpu:c,gpu:g,p95={},draws:d={}}=p;
     p.utc=new Date().toISOString();
     const rates=[p.callbackFps,p.submitFps,p.atlasFps,p.busyPercent,p.skippedPercent];
     const row=[p.utc,p.connection,p.visibility,p.game,p.visitors,p.queue,
       ...[...rates,p95.interval,c.callbackWork?.avg,p95.cpu,c.simulation?.avg,c.schools?.avg,
          c.renderSubmit?.avg,g.gpuTotal?.avg,p95.gpu].map(fmt),d.calls,d.fish,p.msaa,p.native,
       ...[c.rafDelay,c.submitInterval,c.fenceLatency,c.cofferMesh,c.relay,g.gpuOpaque,g.gpuFish,
-        g.gpuAlpha,g.gpuResolve,g.gpuPost,g.gpuShadows,g.gpuComposite].map(v=>fmt(v?.avg)),d.triangles,d.bytes].join(',');
+        g.gpuAlpha,g.gpuResolve,g.gpuPost,g.gpuShadows,g.gpuComposite].map(v=>fmt(v?.avg)),d.triangles,d.bytes,
+      ...[c.callbackInterval,c.submitInterval,c.callbackWork,c.renderSubmit,c.relay,c.fenceLatency].map(v=>fmt(v?.peak))].join(',');
     lines.push(row);entries.push(p);
     if(lines.length>120){lines.shift();entries.shift();}
     if(overlay)overlay.textContent=[

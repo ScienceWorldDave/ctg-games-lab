@@ -85,6 +85,24 @@ let csv;
 for(let i=0;i<130;i++)csv=history({cpu:{},gpu:{},draws:{},p95:{},connection:i===90?'offline':'online',i});
 const rows=JSON.parse(window.ctgPerformance());
 assert.equal(rows[0].i,10);assert.equal(rows.length,120);assert(csv.includes('offline'));
+
+// A single late frame vanishes in the average and even the p95. Keep the
+// peak in ordinary playback, without querying the GPU for any pass timings.
+const playback=atlasProfiler({getExtension:()=>assert.fail('queried driver')},clock,false,false);
+let sample;
+for(let frame=0;frame<60;frame++){
+  t+=frame===30?50:16.5;
+  playback.start(t);
+  playback.timer.frame();playback.timer.begin('gpuUpload');playback.timer.end();playback.timer.finish();
+  playback.submitted();playback.completed();playback.cpu.add('callbackWork',2);
+  sample=playback.finish({game:'pelagia'});
+}
+assert.equal(sample.gpuState,'off');
+assert.equal(sample.cpu.submitInterval.peak,50);
+const [columns,data]=localHistory(false)(sample).split('\n').map(line=>line.split(','));
+assert.equal(columns.length,data.length);
+assert.equal(data[columns.indexOf('peak submit interval')],'50.00');
+assert.equal(data[columns.indexOf('peak cpu')],'2.00');
 delete globalThis.window;
 console.log('Delayed and stalled fences, callback limits and offline history passed');
 
@@ -101,3 +119,20 @@ const indices=new Uint32Array([0,1,2,3,4,5,6,4,5]);
 assert.deepEqual([...viewIndices({vertices,indices},box)],[0,1,2,3,4,5]);
 assert(box(1.15,0,0,.2));assert(!box(1.25,0,0,.2));
 console.log('Crossing triangles, moving kelp and seam padding passed');
+
+// Reconstruct the three dynamic GPU buffers using only changed ranges.
+// Include particle births, hiding the octopus, and the return to rest.
+const {cofferRig}=await import('../dist/pelagia-coffer.js');
+const build=cofferRig(room),buffers=[];
+let partial=false;
+for(const age of [-1,0,.12,1.8,2.25,2.30,3.7,4.1,6.6,8,12,15.9,-1]){
+  const b=build({time:20+age,tide:{treasure:{age}}},age<0);
+  if(b.dirty&&b.indexStart>0)partial=true;
+  for(const [i,src,offset] of [[0,b.vertices,b.vertexStart],[1,b.indices,b.indexStart],[2,b.rest,b.restStart]]){
+    const dst=buffers[i]??=new src.constructor(b.capacity[i]/4);
+    if(i===0||b.dirty)dst.set(src.subarray(offset),offset);
+    assert.deepEqual(dst.subarray(0,src.length),src);
+  }
+}
+assert(partial);
+console.log('Partial Pelagia uploads reconstruct all chest, octopus and particle buffers');

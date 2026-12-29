@@ -537,12 +537,16 @@ async function main(){
     }
     $('player-count').textContent=active.filter(p=>p.trackingId!=='Mouse').length+' / '+MAX_PLAYERS;
     updateTriggers();
-    const previewStart=performance.now();
-    if(!live.performancePanel.paused)drawView(active);
-    const previewMs=performance.now()-previewStart;
+    const limited=!!game.tide&&!document.body.classList.contains('presenting');
+    let previewMs;
+    if(!live.performancePanel.paused&&live.previewDue(now,limited)){
+      const previewStart=performance.now();
+      drawView(active);
+      previewMs=performance.now()-previewStart;
+    }
     drawTracking(active,now,-1,live.performancePanel.paused);
     live.display(orbit?.preview||orbit?.world.active||game.tide?.hidePeople||game.forest?.hidePeople||live.performancePanel.paused?null:orbit,now);
-    live.performancePanel.update(snapshot,now,previewMs,performance.now()-frameStart-previewMs);
+    live.performancePanel.update(snapshot,now,previewMs,performance.now()-frameStart-(previewMs??0));
   }
   function frame(now){
     // Pelagia substeps its swimmers. Let a slow CPU preview advance

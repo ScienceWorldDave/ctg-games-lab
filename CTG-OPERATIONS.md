@@ -159,6 +159,18 @@ TouchDesigner with visitors active. Keep the independent frame-difference
 counter running. The Live panel counts GPU fences observed by the browser.
 A completed fence cannot tell whether the TOP received that frame.
 
+For the projection TOP at `/project1/webrender1`, set **Number of Frame Buffers**
+to **6**, **Maximum Render Frame Rate** to **60** and **Use Shared Texture**
+to **On**. Fresh installs use these settings. The installer preserves existing
+projects, so update the calibrated project in place between shows and save it.
+Changing the buffer count restarts the embedded browser. Reselect Pelagia in Live.
+
+At 7420 × 2400 on VisVis, three buffers sometimes displayed frames out of
+order even at 60 FPS (for example, 56 → 57 → 55 → 59). Six buffers eliminated
+backward steps in 7,844 measured transitions, with 11 repeated images. After a
+change, watch a full 63-second swim circuit and check frame order at the TOP.
+The WebGL submission queue described below is a separate setting.
+
 For an intermittent hitch, leave the Web Render TOP on the normal gallery
 URL. In Pelagia, open **Live → Performance → Copy diagnostics** a couple
 of seconds after a hitch, before reloading. The copy includes up to 120

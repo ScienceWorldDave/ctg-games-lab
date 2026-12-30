@@ -12,6 +12,7 @@ import {parseGallery,rayHit,createPlayer} from '../dist/game.js';
 import {pelagia} from '../dist/pelagia.js';
 import {channels,network,decode} from '../gallery/network.mjs';
 import {firstBroadside,whalePeriod} from '../dist/pelagia-whale.js';
+import {circuit} from '../dist/pelagia-navigation.js';
 
 const room=parseGallery(readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
 const events=[];
@@ -26,6 +27,32 @@ function ledge(c,i){
  const [cx,cz]=room.center,edge=rayHit(room.center,[x-cx,z-cz],room).point;
  return createPlayer(edge.map((v,k)=>v*.97+room.center[k]*.03),100+i);
 }
+// A late invitation schedules the next circuit while this one is still
+// crossing the floor. Both swoops need a single, correctly timed sequence.
+function checkFlybys(late){
+ const cues=[];
+ const sim=pelagia(room,key=>{
+  if(['call','glide','dive','pass'].includes(key))cues.push({key,t:sim.time});
+ });
+ const person=createPlayer([room.center[0]+1,room.center[1]],1);
+ let invited,first;
+ for(let i=0;i<(circuit+17)*fps;i++){
+  sim.tick(1/fps,late&&i>=5*fps&&i<10*fps?[person]:[]);
+  invited??=sim.tide.pass;
+  if(!first&&sim.tide.rays[0].p[0]>=room.center[0])first=sim.time;
+ }
+ assert.equal(!!invited,late);
+ assert.equal(cues.filter(e=>e.key==='call').length,late?1:0);
+ if(late)assert(invited.arrival>first+circuit+.5);
+ for(const [key,lead] of [['glide',5.775087],['dive',2.2],['pass',0]]){
+  const hits=cues.filter(e=>e.key===key);
+  assert.equal(hits.length,2,key+' once per circuit');
+  assert(Math.abs(hits[0].t+lead-first)<1/fps,key);
+  assert(Math.abs(hits[1].t+lead-(invited?.arrival??first+circuit))<1/fps,key);
+ }
+}
+checkFlybys(false);
+checkFlybys(true);
 advance(3,[createPlayer([4.2,3.7],1),createPlayer([5.5,4.1],2)]);
 const arrival=game.tide.pass.arrival;
 advance(17);

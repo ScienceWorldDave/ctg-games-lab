@@ -47,7 +47,7 @@ Run `Start.cmd` in the installation folder and open
 [the operator view](http://127.0.0.1:8080/operator.html). Open the installed
 `touchdesigner/WebGL Games.toe`, point the external wall component at the
 adjacent `.tox` as described above, and check tracking and projector routing.
-The Web Render TOP uses `http://127.0.0.1:8080/gallery.html`.
+Configure [frame recovery](#performance) before the first show. The gallery URL is `http://127.0.0.1:8080/gallery.html`.
 
 ## Update a GitHub installation
 
@@ -159,17 +159,30 @@ TouchDesigner with visitors active. Keep the independent frame-difference
 counter running. The Live panel counts GPU fences observed by the browser.
 A completed fence cannot tell whether the TOP received that frame.
 
-For the projection TOP at `/project1/webrender1`, set **Number of Frame Buffers**
-to **6**, **Maximum Render Frame Rate** to **60** and **Use Shared Texture**
-to **On**. Fresh installs use these settings. The installer preserves existing
-projects, so update the calibrated project in place between shows and save it.
-Changing the buffer count restarts the embedded browser. Reselect Pelagia in Live.
+Set **Number of Frame Buffers** to **12**, **Maximum Render Frame Rate**
+to **60** and **Use Shared Texture** to **On** on `/project1/webrender1`.
+Use the normal gallery URL without `perf=1` during shows. The checked-in
+template still has six buffers and needs the following setup. When
+TouchDesigner misses ticks, the recovery DAT consumes one extra queued image per
+recovery frame, up to twelve. It leaves normal frames alone. The WebGL
+submission queue described below is independent.
 
-At 7420 × 2400 on VisVis, three buffers sometimes displayed frames out of
-order even at 60 FPS (for example, 56 → 57 → 55 → 59). Six buffers eliminated
-backward steps in 7,844 measured transitions, with 11 repeated images. After a
-change, watch a full 63-second swim circuit and check frame order at the TOP.
-The WebGL submission queue described below is a separate setting.
+The installer preserves calibrated projects. For new and existing installations,
+back up the project and make these changes between shows. A buffer change
+restarts the embedded browser. If the DAT is missing, create an Execute DAT
+named `atlas_catchup` under `/project1`, paste the contents of
+[`atlas_catchup.py`](touchdesigner/atlas_catchup.py) into it and enable
+**Frame Start**. Keep a single copy separate from the tracking DAT.
+Save the project, reselect Pelagia in Live and check the output for
+several 63-second circuits. Run `python tools/atlas-catchup-test.py`
+to check the recovery logic outside TouchDesigner.
+
+At 7420 x 2400 on VisVis, six buffers still allowed backward steps after
+missed ticks. In matching tests with five deliberate stalls of 50 to 120 ms,
+twelve buffers alone produced 116 reversals in 1,919 transitions. With
+recovery enabled, the TOP skipped forward over the 17 missed ticks with
+no reversals or repeats. The next 11,459 transitions advanced one image
+each. This checks image order at the TOP, before the projectors.
 
 For an intermittent hitch, leave the Web Render TOP on the normal gallery
 URL. In Pelagia, open **Live → Performance → Copy diagnostics** a couple
@@ -236,13 +249,13 @@ Per-view instance counts exclude the shared full-school shadow pass.
 | `/ctg/pelagia/jump/cavitation` | Accepted jump |
 | `/ctg/pelagia/pearl` | Pearl illuminates |
 | `/ctg/pelagia/manta/approach` | Manta invited |
-| `/ctg/pelagia/manta/start` | Begin the long bell phrase 5.775 s before the scheduled crossing |
+| `/ctg/pelagia/manta/start` | Begin the long bell phrase 5.775 s before each large manta crossing, including uninvited passes |
 | `/ctg/pelagia/manta/dive` | Resync the bass drop 2.2 s before the crossing |
 | `/ctg/pelagia/crab/show` | First crab visible and periodic refresh while crabs remain |
 | `/ctg/pelagia/crab/hide` | Last visible crab retreats |
 | `/ctg/pelagia/crab/wave` | A claw starts a greeting |
 | `/ctg/pelagia/whale/approach` | Brass starts 4.16 s before whale shark broadside |
-| `/ctg/pelagia/manta/pass` | Manta reaches visitors |
+| `/ctg/pelagia/manta/pass` | Large manta reaches the basin centre or its invited target |
 | `/ctg/pelagia/flounder/scurry` | Flounder leaves sand |
 | `/ctg/pelagia/chest/open` | Flounder hits lid |
 | `/ctg/pelagia/octopus/reach` | Arm starts to reach |

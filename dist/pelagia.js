@@ -34,6 +34,9 @@ export function pelagia(room,cue=()=>{}){
   }
   const encounter=treasure(room,tide,cue);
   const navigation=mantaNavigation(room,tide);
+  // The large ray crosses the basin every circuit. Use the route's centre
+  // timing for sound only, without steering the ray or inviting visitors.
+  let flyby=navigation.invite(0,room.center,1);
   const advance=shallows(room,tide,navigation),alarms=new Map();
   tide.pearl=0;
   let nextCall=1.7,open=false;
@@ -145,11 +148,13 @@ export function pelagia(room,cue=()=>{}){
       else if(!c.calm)c.investigated=false;
     }
     const p=tide.pass;
-    // The invitation can precede this by a full circuit. Start the recording
-    // against the scheduled crossing and keep the old dive as a sync point.
-    if(p&&!p.musicStarted&&now>=p.arrival-5.775087){p.musicStarted=true;cue('glide',p.focus,p.group);}
-    if(p&&!p.sounded&&now>=p.arrival-2.2){p.sounded=true;cue('dive',p.focus,p.group);}
-    if(p&&!p.passed&&now>=p.arrival){p.passed=true;cue('pass',p.focus,p.group);}
+    // A late invitation belongs to the next circuit. Only replace the
+    // current crossing's timing if the invited ray arrives before this exit.
+    if(now>=flyby.time+flyby.duration)flyby=navigation.invite(now,room.center,1);
+    const swoop=p&&p.arrival<flyby.time+flyby.duration?p:flyby;
+    if(!swoop.musicStarted&&now>=swoop.arrival-5.775087){swoop.musicStarted=true;cue('glide',swoop.focus,swoop.group);}
+    if(!swoop.sounded&&now>=swoop.arrival-2.2){swoop.sounded=true;cue('dive',swoop.focus,swoop.group);}
+    if(!swoop.passed&&now>=swoop.arrival){swoop.passed=true;cue('pass',swoop.focus,swoop.group);}
     tide.status=tide.currents.some(c=>c.active&&c.shy)?'Fish keeping their distance':p?(now<p.time?'Manta approaching from the reef':now-p.time>p.duration*.65?'Returning to the reef':p.group>1?'Group dive':'Manta diving'):
       tide.currents.some(c=>c.visiting)?'Curious fish':tide.runs.length?'School in flight':'Open water';
   }

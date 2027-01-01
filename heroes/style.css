@@ -143,7 +143,7 @@ body:is([data-screen=projector],[data-screen=release]) :is(.utilities,main,#noti
  #release{height:11cqw}
 }
 
-#turn{position:absolute;right:.6cqw;bottom:.6cqw;padding:0 .9cqw;font-size:1.03cqw;min-height:2.9cqw;background:#15272adb;color:var(--accent)}
+#turn{position:absolute;z-index:1;right:.6cqw;bottom:.6cqw;padding:0 .9cqw;font-size:1.03cqw;min-height:2.9cqw;background:#15272adb;color:var(--accent)}
 #textures{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:.48cqw}
 #textures button{flex-direction:column;min-width:0;padding:.26cqw;gap:.28cqw;font-size:.97cqw;line-height:1.25;color:#d0e3e5}
 #textures canvas{position:static;height:2.65cqw;object-fit:cover;border-radius:.32cqw}

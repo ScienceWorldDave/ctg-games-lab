@@ -51,7 +51,7 @@ for(const reduced of [true,false]){
           if(v[i]>.85){low=Math.min(low,y);high=Math.max(high,y);}
         }
       }
-      if(id==='turtle')assert(high-low>.72,'Keep full strokes on short blades');
+      if(id==='turtle')assert(high-low>settings.flippers*.96,'Angular stroke must survive the change in arm length');
       assert.deepEqual(pose(settings),edited);
     }
     if(id==='turtle'){

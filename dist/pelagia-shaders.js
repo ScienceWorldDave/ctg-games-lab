@@ -106,6 +106,7 @@ out vec2 paintUV;
 uniform int depthOnly,galleryView;
 flat out float overhead;
 uniform vec4 animal,pose;
+uniform vec3 heroShape;
 uniform vec3 crabWave;
 uniform vec4 spine[33],paddle[78];
 uniform vec2 restingYaw;
@@ -120,10 +121,16 @@ mat3 orientation(float yaw,float pitch,float bank){
 }
 vec3 flap(vec3 p){
   float span=abs(p.x)/2.86,beat=pose.w-span*1.62-p.z*.68;
+  float reach=1.;
+  if(heroShape.x>0.){
+    reach=heroShape.x;
+    p.z+=smoothstep(.62,1.36,abs(p.x))*(heroShape.y-1.)*(p.z-.45*span)+max(0.,p.z-1.67)*(heroShape.z-1.);
+    p.x+=sign(p.x)*max(0.,abs(p.x)-.68)*2.86/(2.86-.68)*(reach-1.);
+  }
   float arch=(1.-smoothstep(1.7,5.1,abs(animal.x-center.x+13.4)))*(1.-smoothstep(1.3,4.3,abs(animal.z-center.y)));
   float shelf=(1.-smoothstep(1.9,5.,abs(animal.x-center.x-8.7)))*(1.-smoothstep(1.5,5.,abs(animal.z-center.y)));
   float lift=(.43+.57*smoothstep(-.62,.7,animal.y))*(1.-.76*arch)*(1.-.38*shelf)*(.82+.18*smoothstep(-.58,.82,animal.y));
-  p.y+=lift*span*span*(1.47*sin(beat)+.19)+.041*sin(pose.w-p.z*1.6);
+  p.y+=reach*lift*span*span*(1.47*sin(beat)+.19)+.041*sin(pose.w-p.z*1.6);
   p.x*=1.-.136*span*span*sq(sin(beat))*lift;
   float tail=max(p.z-1.2,0.);
   p.x+=.097*tail*sin(pose.w*.86-p.z*1.46);
@@ -209,7 +216,9 @@ flat in int school;
 in vec2 paintUV;
 uniform highp sampler2DArray schoolPaint;
 uniform vec3 schoolFins[6];
-uniform sampler2D rock,sand,skin,flux,whaleSkin;
+uniform sampler2D rock,sand,skin,flux,whaleSkin,heroPaint;
+uniform vec3 heroShape;
+uniform float heroFade;
 uniform sampler2DShadow shade;
 uniform vec4 eddy[20];
 uniform int visitors;
@@ -458,6 +467,17 @@ void main(){
     
     if(length((L.zy-vec2(-.339,.021))*vec2(.91,1.))<.039*eyeScale){base=vec3(.006);emission*=.06;}
     spec=.27;gloss=29.;
+  }
+  if(heroFade>0.&&hash(floor(gl_FragCoord.xy))<heroFade)discard;
+  if(heroShape.x>0.){
+    vec4 pigment=texture(heroPaint,paintUV);
+    bool protectedPart=kind>=33||(kind==32&&C.x<130.&&abs(C.z)<4.)||
+      (kind==27&&(L.z> -4.6||L.z< -6.2||abs(L.z+5.89)<.105));
+    if(!protectedPart){
+      vec3 dye=pow(pigment.rgb,vec3(2.1));
+      base=mix(base,dye*(.74+.36*min(1.,dot(base,vec3(.33)))),pigment.a*.95);
+      emission=mix(emission,.21*dye,pigment.a);
+    }
   }
   vec2 st=solar(P).xy*2.36;
   float light=filteredCaustic(st)*6.3+filteredCaustic(st.yx*1.41+.2)*2.1;

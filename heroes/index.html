@@ -12,7 +12,9 @@
  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
  <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></symbol>
  <symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></symbol>
- <symbol id="undo-mark" viewBox="0 0 24 24"><path d="M9 4 4 9l5 5M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+ <symbol id="brush" viewBox="0 0 24 24"><path d="M9 14 18.4 3.4q2-2 3 .3.3 1.1-1 2.6L12 16m-3-2c-5-1-3 5-7 6 5 2 11 .2 10-4Z"/></symbol>
+ <symbol id="fill" viewBox="0 0 24 24"><path d="m3 12 9-9 8 8-9 9zM7 2l6 6M4 12h15M21 15q-4 5 0 6 4-1 0-6Z"/></symbol>
+ <symbol id="erase" viewBox="0 0 24 24"><path d="m3 14 11-11 7 7-10 10H8zm4-4 7 7m-4 3h11"/></symbol>
  <symbol id="reset-mark" viewBox="0 0 24 24"><path d="M3 4v6h6M4 10a8.6 8.6 0 1 1 1 7"/></symbol>
 </svg>
 <nav class="utilities" hidden>
@@ -37,6 +39,7 @@
    </div>
    <div id="tank">
     <div id="stage"><canvas id="swim" aria-label="Swimming preview"></canvas></div>
+    <button id="turn" hidden>Turn over</button>
    </div>
    <div id="sliders"></div>
   </section>
@@ -45,20 +48,13 @@
    <div class="pad"><canvas id="paint" aria-label="Animal painting surface"></canvas><div id="cursor" hidden></div></div>
    <div class="base"><span>Tool</span>
     <div id="modes" role="group" aria-label="Painting tool">
-     <button data-mode="brush" aria-pressed="true">Brush</button>
-     <button data-mode="fill" aria-pressed="false">Fill</button>
-     <button data-mode="erase" aria-pressed="false">Erase</button>
+     <button data-mode="brush" aria-pressed="true"><svg><use href="#brush"/></svg>Brush</button>
+     <button data-mode="fill" aria-pressed="false"><svg><use href="#fill"/></svg>Fill</button>
+     <button data-mode="erase" aria-pressed="false"><svg><use href="#erase"/></svg>Erase</button>
     </div>
    </div>
    <div id="colors" role="group" aria-label="Brush colours"></div>
-   <div class="brush">
-    <label><span class="lab">Brush hardness <output id="hardness-value" for="hardness">65%</output></span>
-     <input type="range" id="hardness" aria-label="Brush hardness" min="0" max="100" value="65">
-    </label>
-    <button id="undo" disabled><svg><use href="#undo-mark"/></svg>Undo</button>
-    <button id="redo" disabled><svg class="flip"><use href="#undo-mark"/></svg>Redo</button>
-    <button id="clear" disabled>Clear paint</button>
-   </div>
+   <div id="textures" role="group" aria-label="Paint texture"></div>
   </section>
   <footer>
    <button id="back"><svg class="flip"><use href="#arrow"/></svg>Back to animals</button>

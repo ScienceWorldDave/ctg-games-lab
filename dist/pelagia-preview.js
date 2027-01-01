@@ -1,3 +1,6 @@
+import {createHero} from './hero-model.js';
+import {charts} from './hero-design.js';
+import {previewPaint} from './hero-skins.js';
 import {turtlePose} from './pelagia-turtle-route.js';
 import {seaTurtle,previewTurtle} from './pelagia-turtle.js';
 import {crab,crabShelters,previewCrab} from './pelagia-crabs.js';
@@ -184,7 +187,19 @@ export function reefPreview(canvas,room,controls){
         depth[idx]=f;
         if(mesh){
           const col=projected[a+3],fog=min(1,12*f);
-          if(mesh.paint){
+          if(mesh.hero){
+            const {uv,paint,w,h,visibility}=mesh.hero;
+            const interp=k=>A*uv[a/2+k]+B*uv[b/2+k]+C*uv[c/2+k];
+            const j=4*(min(w-1,max(0,interp(0)*w|0))+w*min(h-1,max(0,interp(1)*h|0)));
+            const alpha=paint?paint[j+3]/255:0,prev=atlas[idx];
+            const shade=.65+.35*abs(det)/(abs(det)+5);
+            const channel=k=>{
+              const base=(col>>8*k)&255;
+              const ink=alpha?base+(paint[j+k]-base)*alpha:base;
+              return ((prev>>8*k)&255)*(1-visibility)+visibility*shade*ink;
+            };
+            atlas[idx]=rgb(channel(0),channel(1),channel(2));
+          }else if(mesh.paint){
             const {uv,paint,fade}=mesh;
             const u=A*uv[a]+B*uv[b]+C*uv[c],v=A*uv[a+1]+B*uv[b+1]+C*uv[c+1];
             const mark=u<0?0:paint.bytes[(u|0)+(v|0)*paint.width]/255;
@@ -279,14 +294,40 @@ export function reefPreview(canvas,room,controls){
       atlas[k]=rgb((v&255)+84*g,((v>>8)&255)+112*g,((v>>16)&255)+134*g);
     }
   }
+  const models=new Map();
+  function guestAnimal(job,panels){
+    const {style,pose:a}=job;
+    if(!a)return;
+    const id=style.species;
+    if(!models.has(id)){
+      const model=createHero(id,true),points=new Float32Array(model.base.length/3*4);
+      models.set(id,{model,points,indices:model.indices,screen:new Float32Array(points.length)});
+    }
+    const body=models.get(id),{model,points}=body;
+    const {width:w,height:h}=charts[id];
+    body.hero={uv:model.uv,w,h,paint:previewPaint(job.id),visibility:job.visibility*(a.fade??1)};
+    const local=model.pose(style,0,a.phase),v=model.vertices;
+    const sy=sin(a.yaw),cy=cos(a.yaw),sp=sin(a.pitch),cp=cos(a.pitch),sb=sin(a.bank),cb=cos(a.bank);
+    for(let j=0,i=0,k=0;j<points.length;j+=4,i+=3,k+=10){
+      const x=local[i],y=local[i+1],z=local[i+2],right=x*cb-y*sb,up=x*sb+y*cb,back=z*cp+up*sp;
+      points[j]=a.p[0]+cy*right-sy*back;
+      points[j+1]=a.p[1]+cp*up-sp*z;
+      points[j+2]=a.p[2]+sy*right+cy*back;
+      const kind=v[k+9];
+      points[j+3]=kind===26?rgb(42,88,117):kind===3?rgb(32,52,74):rgb(230*v[k+6],235*v[k+7],238*v[k+8]);
+    }
+    for(const view of panels)if(!view.s||((id==='ray'||view.s.panel!==4)&&(!(a.gate>=0)||a.gate===view.s.panel)))animal(view,body);
+  }
   function wildlife(game,panels){
+    const guests=game.tide.heroes;
+    for(const guest of Object.values(guests??{}))if(guest.id)guestAnimal(guest,panels);
     const pass=whalePass(room.center,game.time);
-    if(pass){
+    if(pass&&!guests?.shark?.id){
       const body=previewWhale(shark,pass);
       for(const view of panels)if(view.s?.panel!==4)animal(view,body);
     }
     const green=previewTurtle(turtle,turtlePose(room.center,game.time));
-    for(const view of panels)if(view.s?.panel!==4)animal(view,green);
+    if(!guests?.turtle?.id)for(const view of panels)if(view.s?.panel!==4)animal(view,green);
     for(const c of game.tide.crabs||[]){
       const body=previewCrab(crawler,c);
       for(const view of panels)if(!view.s||view.s.panel===c.panel)animal(view,body);
@@ -311,7 +352,7 @@ export function reefPreview(canvas,room,controls){
       }else{atlas.set(plate);depth.set(plateDepth);}
       wildlife(game,[view]);
       animal(view,treasureMesh(game));
-      for(const ray of game.tide.rays){pose(ray);animal(view);}
+      for(const ray of game.tide.heroes?.ray?.id?game.tide.rays.slice(0,1):game.tide.rays){pose(ray);animal(view);}
       fish(view,school(game));
       pixels.set(atlas.subarray(0,w*h));ctx.putImageData(image,0,0);
       return people(game,players,camera);
@@ -330,7 +371,7 @@ export function reefPreview(canvas,room,controls){
     wildlife(game,map.panels);
     const prop=treasureMesh(game);
     for(const view of map.panels)animal(view,prop);
-    for(const a of game.tide.rays){pose(a);for(const view of map.panels)animal(view);}
+    for(const a of game.tide.heroes?.ray?.id?game.tide.rays.slice(0,1):game.tide.rays){pose(a);for(const view of map.panels)animal(view);}
     const shoal=school(game);
     for(const v of map.panels)fish(v,shoal);
     for(let i=0;i<pixels.length;i++){

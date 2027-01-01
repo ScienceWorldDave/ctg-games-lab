@@ -252,7 +252,13 @@ export const whaleVertexGLSL=`
     vec4 joint=mix(spine[i],spine[i+1],s-float(i));
     mat2 bend=mat2(joint.w,-joint.z,joint.z,joint.w);
     vec3 p=pos;
-    p.xz=joint.xy+bend[0]*pos.x;
+    if(heroShape.x>0.){
+      float caudal=smoothstep(3.33,4.35,pos.z);
+      float body=smoothstep(-5.8,-3.3,pos.z)*(1.-caudal)*(heroShape.y-1.);
+      p.x*=1.+.45*body;p.y*=1.+body+caudal*(heroShape.z-1.);
+      joint.xy*=heroShape.x;
+    }
+    p.xz=joint.xy+bend[0]*p.x;
     N.xz=bend*normal.xz;
     float fin=max(0.,abs(pos.x)-1.06);
     p.y+=fin*fin*.059*sin(.62*pose.w-.85*pos.z);

@@ -1,3 +1,4 @@
+import {tile,textures,texturePixels} from './textures.js';
 import {brushDiameter,brushPreview,defaultHardness,paintSegment} from '../dist/kiosk-brush.js';
 import {heroes,createHero} from './model.js';
 import {duration,prepare,viewport} from './scene.js';
@@ -12,10 +13,12 @@ const types={ray:'Mobula birostris',turtle:'Chelonia mydas',shark:'Rhincodon typ
 const palette={'Coral':'#ed584d','Orange':'#ff8c36','Sunshine':'#ffd54b','Lime':'#9cdc55',
   'Turquoise':'#19c398','Cyan':'#34c9eb','Blue':'#407dea','Purple':'#a279ed',
   'Pink':'#f076bf','White':'#f8f9ec','Ink':'#202436'};
-const hardness=$('hardness');
+const preview=!installed&&!display&&typeof BroadcastChannel==='function'
+  ?new BroadcastChannel('pelagia-hero-preview:'+room):null;
+let texture='Solid',turn=0,flipped=false,submitting=false;
 let image,strength,projectorSeen=0,lastRevision=-1;
 let hero,style,started,departure,waiting=0,lastTouch=Date.now(),activePointer;
-let mode='brush',colour=palette.Coral,edits=[],redos=[],trace,previous,dirty=false,update=false;
+let mode='brush',colour=palette.Coral,trace,previous,dirty=false,update=false;
 const assets=new Map();
 let alertTimer;
 function notify(message){
@@ -50,29 +53,19 @@ function send(force=false){
   if(display||!bus||Date.now()-projectorSeen>15000)return;
   if(!hero){bus.postMessage({type:'idle'});lastRevision=-1;return;}
   const paint=force||lastRevision!==hero.revision?image:null;
-  bus.postMessage({type:'design',id:hero.id,style,started,departure,paint,revision:hero.revision});
+  bus.postMessage({type:'design',id:hero.id,style,started,departure,flipped,paint,revision:hero.revision});
   lastRevision=hero.revision;
 }
 function reset(){
   waiting++;hero=null;departure=0;started=0;activePointer=trace=previous=null;
-  image=strength=null;edits=[];redos=[];dirty=false;
+  image=strength=null;flipped=false;turn=0;dirty=false;
   $('cursor').hidden=true;
   show(display?'projector':'pick');viewer.draw(null);send();
-}
-function remember(){
-  edits.push(image.data.slice());
-  if(edits.length>10)edits.shift();
-  redos=[];
-  return edits.at(-1);
 }
 function showPaint(){
   hero.ink.putImageData(image,0,0);
   hero.revision++;
   changed();
-}
-function restore(from,to){
-  if(!from.length)return;
-  finish();to.push(image.data.slice());image.data.set(from.pop());showPaint();
 }
 if(bus)bus.onmessage=async({data})=>{
   if(!display){
@@ -91,19 +84,15 @@ if(bus)bus.onmessage=async({data})=>{
   const token=++waiting;
   const obj=await asset(data.id);
   if(token!==waiting)return;
-  hero=obj;style=data.style;started=data.started;departure=data.departure;
+  hero=obj;style=data.style;started=data.started;departure=data.departure;flipped=data.flipped;
   if(data.paint){obj.ink.putImageData(data.paint,0,0);obj.revision++;obj.sourceRevision=data.revision;}
 };
 function changed(){
   dirty=update=true;
-  $('undo').disabled=!edits.length;
-  $('redo').disabled=!redos.length;
-  $('clear').disabled=!edits.length;
 }
 function tool(name){
   mode=name;
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
-  hardness.disabled=mode==='fill';
   $('cursor').hidden=true;
   $('hint').textContent=mode==='fill'?'Tap your hero to colour the whole animal.':
     mode==='erase'?'Rub over the paint to uncover the original markings.':'Draw on your hero to add colour.';
@@ -111,6 +100,12 @@ function tool(name){
 function select(button){
   colour=button.style.getPropertyValue('--color');
   for(const other of $('colors').children)other.setAttribute('aria-pressed',String(other===button));
+  if(mode==='erase')tool('brush');
+  for(const b of $('textures').children)b.replaceChildren(tile(b.title,colour),b.title);
+}
+function pattern(name){
+  texture=name;
+  for(const b of $('textures').children)b.setAttribute('aria-pressed',String(b.title===name));
   if(mode==='erase')tool('brush');
 }
 function progress(input){
@@ -122,27 +117,29 @@ async function choose(spec){
   try{obj=await asset(spec.id);}
   catch{assets.delete(spec.id);notify('The animal could not load. Please try again.');return;}
   if(token!==waiting)return;
-  hero=obj;style={};edits=[];redos=[];started=Date.now();departure=0;
+  hero=obj;style={};flipped=false;turn=0;started=Date.now();departure=0;
   image=hero.ink.createImageData(hero.width,hero.height);
   strength=new Uint8Array(hero.width*hero.height);
   hero.ink.clearRect(0,0,hero.width,hero.height);hero.revision++;
   lastRevision=-1;
   $('name').textContent=spec.name.toLowerCase();
-  $('angle').textContent=spec.id==='shark'?'Side view · both sides':'Top view';
+  $('angle').textContent=spec.id==='shark'?'Side view · both sides':spec.id==='turtle'?'UV map · shell, belly, head & flippers':'Top view';
+  $('turn').hidden=spec.id!=='turtle';$('turn').textContent='Turn over';
   $('sliders').replaceChildren();
-  for(const {label,key,min,max} of spec.controls){
+  for(const {label,key,min,max,metres} of spec.controls){
     const el=document.createElement('label');
-    el.innerHTML='<span class="lab">'+label+' <output></output></span><input type="range" step="1" min="'+Math.round(min*100)+'" max="'+Math.round(max*100)+'" value="100" aria-label="'+label+'">';
+    const unit=ratio=>(ratio*metres).toFixed(6);
+    el.innerHTML='<span class="lab">'+label+' <output></output></span><input type="range" step="'+unit(.01)+'" min="'+unit(min)+'" max="'+unit(max)+'" value="'+unit(1)+'" aria-label="'+label+'">';
     const input=el.querySelector('input');
     input.oninput=()=>{
-      previous=null;style[key]=input.valueAsNumber/100;progress(input);
-      el.querySelector('output').textContent=input.value+'%';
-      input.setAttribute('aria-valuetext',input.value+'%');
+      previous=null;style[key]=Math.round(100*input.valueAsNumber/metres)/100;progress(input);
+      el.querySelector('output').textContent=(style[key]*metres).toFixed(2)+' m';
+      input.setAttribute('aria-valuetext',el.querySelector('output').textContent);
       dirty=update=true;
     };
     $('sliders').append(el);input.oninput();
   }
-  hardness.value=defaultHardness;hardness.oninput();
+  pattern('Solid');
   tool('brush');select($('colors').firstElementChild);
   show('paint');changed();editor.draw(hero,style);send();
 }
@@ -158,18 +155,38 @@ function init(){
   }
   for(const b of $('modes').children)b.onclick=()=>tool(b.dataset.mode);
   $('back').onclick=reset;
-  $('reset').onclick=()=>{for(const el of $('sliders').querySelectorAll('input')){el.value=100;el.oninput();}};
-  hardness.oninput=()=>{
-    progress(hardness);
-    $('hardness-value').textContent=hardness.value+'%';
-    hardness.setAttribute('aria-valuetext',hardness.value+'%');
+  $('reset').onclick=()=>{for(const el of $('sliders').querySelectorAll('input')){el.value=el.defaultValue;el.oninput();}};
+  for(const name of textures){
+    const b=document.createElement('button');b.title=name;b.setAttribute('aria-label',name);
+    b.onclick=()=>pattern(name);$('textures').append(b);
+  }
+  $('turn').onclick=()=>{
+    flipped=!flipped;update=true;
+    $('turn').textContent=flipped?'Show shell':'Turn over';
   };
-  $('undo').onclick=()=>restore(edits,redos);
-  $('redo').onclick=()=>restore(redos,edits);
-  $('clear').onclick=()=>{finish();remember();image.data.fill(0);showPaint();};
-  $('release').onclick=()=>{
-    if(!hero||departure)return;
-    finish();departure=Date.now()+120;show('release');send();
+  $('release').onclick=async()=>{
+    if(!hero||departure||submitting)return;
+    finish();submitting=true;$('studio').inert=true;
+    const button=$('release'),label=button.firstChild;
+    label.textContent='Checking Room 3…';
+    const design={style:{species:hero.id,...style},pixels:image.data};
+    try{
+      if(installed&&params.has('paired')){
+        if(!window.heroStation?.paired)throw Error('Room 3 is unavailable');
+        if(Date.now()-projectorSeen>10000)throw Error('Waiting for projector');
+        const result=await window.heroStation.release(design);
+        if(!result.start)throw Error(result.error);
+        departure=result.start;
+      }else{
+        departure=Date.now()+120;
+        preview?.postMessage({...design,id:crypto.randomUUID().replaceAll('-',''),start:departure});
+      }
+      show('release');send(true);
+    }catch(error){
+      departure=0;notify((error.message||'Room 3 is unavailable')+'. Your design is saved here. Try again.');
+    }finally{
+      submitting=false;$('studio').inert=false;label.textContent='Release hero';lastTouch=Date.now();
+    }
   };
   if(!installed){
     document.querySelector('.utilities').hidden=false;
@@ -215,7 +232,7 @@ function cursor(e,d){
   const c=$('cursor'),r=$('paint').getBoundingClientRect();
   c.hidden=mode==='fill';
   Object.assign(c.style,{left:e.clientX-r.left+'px',top:e.clientY-r.top+'px',
-    width:d+'px',height:d+'px',background:brushPreview(mode==='erase'?'#ffffff':colour,hardness.valueAsNumber)});
+    width:d+'px',height:d+'px',background:brushPreview(mode==='erase'?'#ffffff':colour,defaultHardness)});
 }
 function stroke(e){
   const rect=$('paint').getBoundingClientRect(),d=diameter();
@@ -225,11 +242,14 @@ function stroke(e){
   if(!trace){
     const rgb=[1,3,5].map(i=>parseInt(colour.slice(i,i+2),16));
     strength.fill(0);
-    trace={mode,erase:mode==='erase',before:remember(),strength,rgb,hardness:hardness.valueAsNumber};
+    const pattern=mode==='erase'?null:texturePixels(texture,colour,hero.width,hero.height);
+    trace={mode,texture:pattern,erase:mode==='erase',before:image.data.slice(),strength,rgb,hardness:defaultHardness};
     if(mode==='fill'){
       const pixels=image.data;
       for(let i=0;i<pixels.length;i+=4){
-        pixels[i]=rgb[0];pixels[i+1]=rgb[1];pixels[i+2]=rgb[2];pixels[i+3]=255;
+        if(hero.locked?.[i/4])continue;
+        for(let c=0;c<3;c++)pixels[i+c]=pattern?pattern[i+c]:rgb[c];
+        pixels[i+3]=255;
       }
       showPaint();return;
     }
@@ -237,6 +257,7 @@ function stroke(e){
   if(trace.mode==='fill')return;
   const surface=editor.surface();
   surface.diameter=d;
+  if(hero.locked&&!surface.visible)surface.visible=hero.locked.map(x=>1-x);
   if(paintSegment(surface,trace,image.data,previous||b,b))showPaint();
   previous=b;
 }
@@ -246,13 +267,15 @@ function run(ms){
   requestAnimationFrame(run);
   if(!hero)return;
   const now=Date.now(),elapsed=departure?Math.max(0,now-departure):0;
-  if(elapsed>=duration||(!display&&now-lastTouch>180000))return reset();
+  if(elapsed>=duration||(!display&&!submitting&&now-lastTouch>180000))return reset();
   if(!display){
     if(dirty&&!departure){editor.draw(hero,style);dirty=false;}
     if(update&&ms-lastSent>=80){send();lastSent=ms;}
   }
   if(ms-lastDraw>(viewer.gpu?12:30)){
-    viewer.draw(hero,style,(now-started)/1000,elapsed);lastDraw=ms;
+    const target=flipped?Math.PI:0;
+    turn+=(target-turn)*(1-Math.exp(-Math.min(ms-lastDraw,80)/145));
+    viewer.draw(hero,style,(now-started)/1000,elapsed,turn);lastDraw=ms;
   }
 }
 if(display){

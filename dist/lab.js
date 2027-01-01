@@ -1,5 +1,7 @@
 import {alignmentPanel,orbitMarks} from './alignment.js';
 import {galleryGuides} from './pelagia-guides.js';
+import {design as heroDesign,paintBytes} from './hero-design.js';
+import {cachePreview} from './hero-skins.js';
 import {pelagia,swimDemo} from './pelagia.js';
 import {MAX_PLAYERS, clamp, sub, length, add, parseGallery, createGame, createPlayer, spawn, move, simulate, inside} from './game.js';
 import {anchors} from './forest-habitat.js';
@@ -176,6 +178,17 @@ async function main(){
     const {createLive}=await import('./live.js');
     live=createLive(room,alignment);
     if(requestedMode==='live'||location.pathname==='/operator.html')mode='live';
+  }
+  if(!live&&typeof BroadcastChannel==='function'){
+    const channel=new BroadcastChannel('pelagia-hero-preview:'+(new URLSearchParams(location.search).get('channel')||'local'));
+    channel.onmessage=({data})=>{
+      if(!game?.acceptHero||paused||!data||!/^[0-9a-f]{32}$/.test(data.id)||!Number.isFinite(data.start))return;
+      let style;
+      try{style=heroDesign(data.style);}catch{return;}
+      if(!(data.pixels instanceof Uint8ClampedArray)||data.pixels.length!==paintBytes(style.species))return;
+      cachePreview(data.id,data.pixels);
+      game.acceptHero({id:data.id,style,start:data.start});
+    };
   }
   players=readPositions(room);
   try{

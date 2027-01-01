@@ -2,15 +2,15 @@ import {randomBytes} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
 import {client,encode,version} from './school-link.mjs';
 import {design,bytes} from './dist/school-design.js';
-export function station(config){
+export function station(config,codec={version,design,size:()=>bytes}){
   const {call}=client(config);
   async function status(){
     const probe=await call('status');
-    if(probe.version!==version)throw Error('Update both applications');
+    if(probe.version!==codec.version)throw Error('Update both applications');
     return probe;
   }
   async function release({style,pixels},alive=()=>true){
-    if(pixels.byteLength!==bytes)throw Error('Paint dimensions');
+    if(pixels.byteLength!==codec.size(style.species))throw Error('Paint dimensions');
     const id=randomBytes(16).toString('hex');
     // A cold renderer can still be warming up when the last poll said Ready.
     // Re-check briefly before changing anything on the receiver.
@@ -21,7 +21,7 @@ export function station(config){
     }
     if(!alive())throw Error('Waiting for projector');
     if(probe.mode!=='Ready'||probe.rtt>650)throw Error('Room 3 is busy');
-    await call('prepare',encode(id,design(style),Buffer.from(pixels)),5500);
+    await call('prepare',encode(id,codec.design(style),Buffer.from(pixels),codec.version),5500);
     let deadline=Date.now()+13000,committing=false,offset=probe.offset;
     while(Date.now()<deadline){
       if(!committing&&!alive())throw Error('Waiting for projector');

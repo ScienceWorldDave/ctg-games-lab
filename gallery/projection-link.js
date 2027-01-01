@@ -1,3 +1,5 @@
+import {prepareHero} from './hero-skins.js';
+import {heroVersion} from './hero-design.js';
 import {prepareSkin} from './school-skins.js';
 import {selectSource} from './tracking.js';
 import {createPlayer,move,inside,MAX_PLAYERS} from './game.js';
@@ -75,17 +77,29 @@ export function connectProjection(room,game,settings,input,port,configure){
     return mouse?[...visitors,mouse]:visitors;
   }
   let gl,drawn=-Infinity,ready,failed,scheduled,staging,fast=false;
-  const accepted=new Set();
+  const accepted=new Set(),hero={version:heroVersion};
+  function stageHeroes(packet){
+    const p=packet.pending;
+    if(p&&![hero.ready,hero.failed,hero.staging].includes(p.id)){
+      hero.staging=p.id;
+      prepareHero(gl,p).then(()=>{hero.ready=p.id;},error=>{
+        console.warn('Hero not staged',error);hero.failed=p.id;
+      }).finally(()=>{hero.staging=null;});
+    }
+    if(p?.start&&hero.ready===p.id)hero.scheduled=p.id;
+    for(const job of packet.schools)game.acceptHero(job,job.start+job.plan.arrival*1000<packet.now);
+  }
   async function stateUpdate(frame){
     const playing=!!gl&&!paused&&game.id==='pelagia'&&!gl.isContextLost()&&performance.now()-drawn<2200;
-    const school={playing,version:'pilchard-1',ready,failed,scheduled};
+    const school={playing,version:'pilchard-1',ready,failed,scheduled,hero:{...hero,playing}};
     const response=await fetch('./operator/state',{
       method:'POST',headers:{'Content-Type':'application/json','X-CTG-Operator':'1'},
       body:JSON.stringify({id,frame,school}),signal:AbortSignal.timeout(3000)
     });
     if(!playing||response.status!==200){fast=false;return;}
     const packet=await response.json(),p=packet.pending;
-    fast=!!p;
+    fast=!!p||!!packet.hero?.pending;
+    if(packet.hero)stageHeroes(packet.hero);
     if(p&&ready!==p.id&&staging!==p.id&&failed!==p.id){
       staging=p.id;
       prepareSkin(gl,p).then(()=>{ready=p.id;},error=>{

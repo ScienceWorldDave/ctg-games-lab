@@ -4,22 +4,25 @@ import {isIPv4} from 'node:net';
 import {inflateSync} from 'node:zlib';
 import {matches,sign,endpoint,version} from './school-link.mjs';
 import {design,timing,bytes,slots} from './dist/school-design.js';
+import {design as heroDesign,heroVersion,paintBytes,duration} from './dist/hero-design.js';
 const validId=x=>typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);
-const maximum=bytes+8192;
-function unpack(body){
+function unpack(body,hero){
   const n=body.readUInt32BE();
   if(n<10||n>1024||n+4>=body.length)throw Error('Invalid size');
   const m=JSON.parse(body.subarray(4,4+n));
-  if(!validId(m?.id)||m.version!==version)throw Error('Incompatible school');
-  const style=design(m.style),pixels=inflateSync(body.subarray(4+n),{maxOutputLength:bytes});
-  if(pixels.length!==bytes)throw Error('Invalid paint dimensions');
+  if(!validId(m?.id)||m.version!==(hero?heroVersion:version))throw Error('Incompatible school');
+  const style=(hero?heroDesign:design)(m.style),size=hero?paintBytes(style.species):bytes;
+  const pixels=inflateSync(body.subarray(4+n),{maxOutputLength:size});
+  if(pixels.length!==size)throw Error('Invalid paint dimensions');
   return {id:m.id,style,pixels};
 }
-export function receiver(config,now=Date.now){
+export function receiver(config,now=Date.now,hero=false){
+  const protocol=hero?heroVersion:version,prefix=hero?'/heroes/':'/schools/';
+  const maximum=(hero?paintBytes('turtle'):bytes)+8192;
   const {bind,port,key,sender}=config;
   endpoint(bind,port,key);
-  if(!isIPv4(sender))throw Error('Set Room 2 sender IPv4');
-  const plan=timing(config.metresPerSecond,config.gapMetres,config.transitSeconds);
+  if(!isIPv4(sender))throw Error('Set kiosk sender IPv4');
+  const plan=hero?{arrival:duration/1000,reset:duration/1000,spread:0}:timing(config.metresPerSecond,config.gapMetres,config.transitSeconds);
   const textures=new Map(),commits=[],seen=new Map(),nonces=new Map();
   let pending,owner,last=-Infinity,busyUntil=0,failed=false;
   function discard(){if(pending)textures.delete(pending.id);pending=null;}
@@ -28,7 +31,11 @@ export function receiver(config,now=Date.now){
     if(pending&&(pending.until<t||t-last>3500))discard();
     for(const [k,d] of nonces)if(d<t)nonces.delete(k);
     for(const [k,d] of seen)if(d.until<t)seen.delete(k);
-    while(commits.length>5&&commits[0].retireAt<t)textures.delete(commits.shift().id);
+    if(hero){
+      for(let i=commits.length-1;i>=0;i--)if(commits[i].retireAt<t){
+        textures.delete(commits[i].id);commits.splice(i,1);
+      }
+    }else while(commits.length>5&&commits[0].retireAt<t)textures.delete(commits.shift().id);
   }
   function status(){
     prune();
@@ -38,7 +45,7 @@ export function receiver(config,now=Date.now){
   // Driven only by the active local Web Render TOP's pre-existing operator connection.
   function frame(id,state){
     prune();
-    if(!state?.playing||state.version!==version){
+    if(!state?.playing||state.version!==protocol){
       if(owner===id){last=-Infinity;discard();}
       return null;
     }
@@ -50,23 +57,24 @@ export function receiver(config,now=Date.now){
     if(pending?.start&&state.scheduled===pending.id){
       const job=pending;
       pending=null;
-      const old=commits.at(-5);
+      const old=hero?commits.find(c=>!c.retireAt&&c.style.species===job.style.species):commits.at(-5);
       if(old)old.retireAt=job.start+1000*(plan.arrival+plan.spread+10);
       commits.push(job);
       seen.set(job.id,{start:job.start,until:now()+600000});
       busyUntil=job.start+1000*(plan.arrival+plan.spread+10.5);
-      console.log('School scheduled',job.id,'at',new Date(job.start).toISOString());
+      console.log(hero?'Hero scheduled':'School scheduled',job.id,'at',new Date(job.start).toISOString());
     }
-    return {version,now:now(),pending:pending?meta(pending):null,schools:commits.slice(-5).map(meta)};
+    return {version:protocol,now:now(),pending:pending?meta(pending):null,
+      schools:(hero?commits.filter(job=>!job.retireAt):commits.slice(-5)).map(meta)};
   }
   function handle(path,body){
     const mode=status();
-    if(path==='/v1/status')return {mode,version,plan};
+    if(path==='/v1/status')return {mode,version:protocol,plan};
     if(path==='/v1/prepare'){
       if(mode!=='Ready')return {error:mode};
-      let data;try{data=unpack(body);}catch{return {error:'Invalid school data'};}
+      let data;try{data=unpack(body,hero);}catch{return {error:hero?'Invalid hero data':'Invalid school data'};}
       if(seen.has(data.id))return {error:'Already released'};
-      const slot=Array.from({length:slots},(_,i)=>i+1).find(i=>!commits.some(c=>c.slot===i));
+      const slot=Array.from({length:hero?4:slots},(_,i)=>i+1).find(i=>!commits.some(c=>c.slot===i));
       if(!slot)return {error:'Transferring'};
       const {pixels,...info}=data;
       textures.set(info.id,pixels);
@@ -104,16 +112,16 @@ export function receiver(config,now=Date.now){
   server.setTimeout(7500,s=>s.destroy());
   server.on('error',e=>{failed=true;console.error('School listener offline:',e.message);});
   return {frame,status,server,
-    start(){server.listen(port,bind,()=>console.log('Room 2 schools on',bind,port,'from',sender));},
+    start(){server.listen(port,bind,()=>console.log(hero?'Heroes on':'Room 2 schools on',bind,port,'from',sender));},
     local(req,res){
-      if(!req.url.startsWith('/schools/'))return false;
+      if(!req.url.startsWith(prefix))return false;
       const id=req.url.split('/')[2];
       if(req.method!=='GET'||!/^127\.0\.0\.1:\d+$/.test(req.headers.host??'')||
         req.headers.origin&&req.headers.origin!=='http://'+req.headers.host||
         req.headers['sec-fetch-site']==='cross-site'){res.writeHead(403).end();return true;}
       const headers={'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin'};
-      if(req.url==='/schools/status'){
-        res.writeHead(200,{...headers,'Content-Type':'application/json'}).end(JSON.stringify({mode:status(),bind,port,sender,version,plan,visitors:commits.slice(-5).length}));return true;
+      if(req.url===prefix+'status'){
+        res.writeHead(200,{...headers,'Content-Type':'application/json'}).end(JSON.stringify({mode:status(),bind,port,sender,version:protocol,plan,visitors:hero?commits.filter(c=>!c.retireAt).length:commits.slice(-5).length}));return true;
       }
       if(validId(id)&&textures.has(id))res.writeHead(200,{...headers,'Content-Type':'application/octet-stream'}).end(textures.get(id));
       else res.writeHead(404).end();
@@ -122,10 +130,26 @@ export function receiver(config,now=Date.now){
     close(){server.close();server.closeAllConnections();}
   };
 }
-export function configuredReceiver(){
+function listen(hero){
+  const file=hero?'hero-receiver.json':'school-receiver.json';
   try{
-    const config=JSON.parse(readFileSync(new URL('./school-receiver.json',import.meta.url),'utf8').replace(/^\uFEFF/,''));
+    const config=JSON.parse(readFileSync(new URL('./'+file,import.meta.url),'utf8').replace(/^\uFEFF/,''));
     if(!config.enabled)return;
-    const hub=receiver(config);hub.start();return hub;
-  }catch(e){if(e.code!=='ENOENT')console.error('Room 2 disabled:',e.message);}
+    const hub=receiver(config,Date.now,hero);hub.start();return hub;
+  }catch(e){if(e.code!=='ENOENT')console.error(file+' disabled:',e.message);}
+}
+// Independent senders, keys, transfer clocks and staging acknowledgements.
+// The projection's existing authenticated local state poll drives both.
+export function configuredReceiver(){
+  const fish=listen(false),heroes=listen(true);
+  if(!heroes)return fish;
+  return {
+    local:(req,res)=>heroes.local(req,res)||fish?.local(req,res),
+    close(){fish?.close();heroes.close();},
+    frame(id,state){
+      const school=fish?.frame(id,state),hero=heroes.frame(id,state?.hero);
+      if(!hero)return school;
+      return {...(school??{schools:[]}),hero};
+    }
+  };
 }

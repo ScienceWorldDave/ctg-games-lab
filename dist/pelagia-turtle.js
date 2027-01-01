@@ -7,8 +7,8 @@ function smooth(t){t=clamp(t);return t*t*(3-2*t);}
 
 // Green turtle in metres. The shell is tiled on a disk, then bent into
 // the dome. Each scute has its own paint coordinates and bevelled lip.
-export function seaTurtle(reduced=false){
-  const g=new Mesh(reduced);
+export function seaTurtle(reduced=false,chart){
+  const g=new Mesh(reduced);g.chart=chart;
   const rim=(degrees,r=.86)=>[r*sin(degrees*PI/180),-r*cos(degrees*PI/180)];
   function shell(x,z,bottom=false){
     const r2=x*x+z*z,h=pow(max(0,1-r2),.89);
@@ -64,17 +64,20 @@ export function seaTurtle(reduced=false){
   }
   // Rounded marginal keel, cream plastron, soft shoulder and pelvic folds.
   const ivory=[.925,.864,.709],leather=[.435,.414,.335];
+  g.part='belly';
   g.grid(100,24,29,ivory,(u,v)=>{
     const a=tau*u,r=sin(PI*v*.5);
     const p=shell(r*sin(a),r*cos(a),true);
     p[1]+=.011*max(0,cos(2*a))**3*v**4;
     return p;
   });
+  g.part='rim';
   g.grid(120,10,29,[.82,.757,.571],(u,v)=>{
     const a=u*tau,b=PI*(v-.5),p=shell(sin(a),cos(a));
     return [p[0]+.009*sin(a)*cos(b),p[1]+.013*sin(b),p[2]+.009*cos(a)*cos(b)];
   });
   for(const s of [-1,1]){
+    g.part='joints';
     g.oval([s*.184,-.039,-.295],[.127,.075,.127],29,leather,24);
     g.oval([s*.148,-.035,.331],[.106,.068,.121],29,leather,20);
     // The long front blades are in section coordinates. Their knobbly
@@ -105,7 +108,8 @@ export function seaTurtle(reduced=false){
     }
   }
   turtleHead(g,reduced);
-  return g.finish();
+  const mesh=g.finish();
+  return chart?Object.assign(mesh,chart.finish()):mesh;
 }
 
 // Silhouette measured in millimetres from the nose. Each station holds
@@ -309,6 +313,25 @@ export const turtleVertexGLSL=`
       P.yz=spin(nod)*P.yz;N.yz=spin(nod)*N.yz;
       P.xz=spin(turn)*P.xz;N.xz=spin(turn)*N.xz;
       P.z-=.446;
+    }
+    if(heroShape.x>0.){
+      float width=heroShape.x,len=heroShape.y,arm=heroShape.z;
+      if(kind==30){
+        float v=clamp((abs(pos.x)-.152)*12./.738,0.,12.);
+        int i=min(int(v),11),j=i*3+(side<0.?0:39);
+        vec3 o=mix(paddle[j],paddle[j+3],v-float(i)).xyz;
+        float root=.152*width+.115*max(0.,width-arm);
+        P.x+=side*(root-.152+(o.x-.152)*(arm-1.));
+        P.y+=(o.y+.088)*(arm-1.);
+        P.z+=-.34*(len-1.)+(o.z+.34)*(arm-1.);
+        float h=(P.z/len-.02)/.51,r=sq(P.x/width/.393/(1.-.19*h))+h*h;
+        P.y=mix(min(P.y,.009+.016*h),P.y,smoothstep(1.,1.16,r));
+      }else{
+        float head=kind>=32?smoothstep(.4,.54,-pos.z):0.;
+        P.x*=mix(width,1.,head);
+        P.z=P.z*len+(P.z+.47)*(1.-len)*head;
+        N=normalize(N/vec3(mix(width,1.,head),1.,mix(len,1.,head)));
+      }
     }
     mat3 m=orientation(pose.x,pose.y,pose.z);
     P=animal.xyz+m*P;N=m*N;

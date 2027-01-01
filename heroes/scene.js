@@ -1,3 +1,6 @@
+import {charts,duration} from '../dist/hero-design.js';
+import {swimTime} from './model.js';
+export {duration};
 // The chart is the original, unmorphed mesh seen by the painter. The same
 // coordinates stay attached to each vertex as the visitor changes proportions
 // and throughout the articulated swim. The two shark flanks share the design.
@@ -6,7 +9,7 @@ export const views={
   turtle:{span:1.84,center:-.105,aspect:1,angle:.55,tilt:-.26,width:2.31},
   shark:{span:13.25,center:.32,aspect:8/3,angle:.19,tilt:-.07,width:13.85}
 };
-export const duration=6200;
+
 const {sin,cos,min,max,floor,ceil}=Math;
 export function chart(id,p){
   const {span,center,aspect}=views[id],uv=new Float32Array(p.length/3*2);
@@ -19,7 +22,7 @@ export function chart(id,p){
 
 // Screen X, screen Y and signed camera depth. Positive depth faces the eye.
 // The editor is orthographic. Its inverse is also used for touch hit testing.
-export function camera(id,xyz,out,w,h,time,elapsed=0,values={}){
+export function camera(id,xyz,out,w,h,time,elapsed=0,values={},turn=0){
   if(time===null){
     let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
     for(let i=0;i<xyz.length;i+=3){
@@ -35,17 +38,21 @@ export function camera(id,xyz,out,w,h,time,elapsed=0,values={}){
     return fit*views[id].span;
   }
   const spec=views[id],ray=id==='ray',shark=id==='shark';
-  const u=min(1,max(0,elapsed/duration)),s=u*u*(2-u);
-  const angle=spec.angle+.12*sin(.88*time)+.20*sin(u*7)*u;
+  const u=min(1,max(0,elapsed/duration));
+  // Accelerate on the first beat, then cruise with a gentle pull on each stroke.
+  const s=(u-.15*(1-Math.exp(-u/.15)))/.85019;
+  const dive=s*s*(3-2*s),power=sin(Math.PI*u);
+  const angle=spec.angle+.12*sin(.88*time)+.12*power+turn*(1-dive);
   const tilt=spec.tilt+.12*sin(time*.62)-.12*sin(u*5);
   const a=cos(tilt),b=sin(tilt),c=cos(angle),d=sin(angle);
-  const roll=.063*sin(.91*time)+.08+.07*sin(6*u),e=cos(roll),f=sin(roll);
-  const ox=w*((ray?.54:.5)+.023*sin(.75*time)+1.21*s);
-  const oy=h*((ray?.525:shark?.51:.49)+.031*sin(time*.98)-(shark?.115:.061)*sin(s*3.1));
+  const roll=.045*sin(.91*time)+.035-.37*power,e=cos(roll),f=sin(roll);
+  const ox=w*((ray?.54:.5)+.023*sin(.75*time)+1.12*s);
+  const oy=h*((ray?.525:shark?.51:.49)+.031*sin(time*.98)+ .34*dive*s);
   // Reserve vertical room for an entire stroke. Scale by proportions only,
   // so a wing beat never makes the camera zoom in and out.
-  const reach=ray?max(1,(values.span??1)/1.04):max(1,(values.flippers??1)/1.08);
-  const scale=min(w*.79,h*(shark?1.96:(ray?.99:1.13)/reach))*(1-.18*s)/spec.width;
+  const reach=ray?max(1,values.span??1):max(1,(values.flippers??1)*.83+(values.width??1)*.17, .86*(values.length??1));
+  const fit=shark?max(1,values.length??1,.87*(values.tail??1)):reach;
+  const scale=min(w*.79,h*(shark?1.96:ray?.99:1.13))*(1-.27*s)/spec.width/fit;
   for(let i=0;i<xyz.length;i+=3){
     const x=xyz[i],y=xyz[i+1],z=xyz[i+2]-(ray?.55:0);
     const along=b*x-a*z,across=a*x+b*z,up=c*y-d*across;
@@ -86,7 +93,14 @@ export function raster(target,w,h,p,uv,idx,tw,th,face){
         depth[i]=z;
         const u=uv[2*A]*g+uv[2*B]*j+uv[2*C]*m;
         const v=uv[2*A+1]*g+uv[2*B+1]*j+uv[2*C+1]*m;
-        if(target.projX){target.projX[i]=u;target.projY[i]=v;continue;}
+        if(target.projX){
+          target.projX[i]=u;target.projY[i]=v;
+          if(target.jaw&&Math.round(z)===32){
+            const vtx=target.vertices;
+            target.jaw[i]=1000*(vtx[10*A+1]*g+vtx[10*B+1]*j+vtx[10*C+1]*m);
+          }
+          continue;
+        }
         if(face){
           const a1=face[2*A]*g+face[2*B]*j+face[2*C]*m;
           const b1=face[2*A+1]*g+face[2*B+1]*j+face[2*C+1]*m;
@@ -122,8 +136,57 @@ export function paintSurface({mesh,uv,width,height},points,ratio){
   return {activeTexels:indices.subarray(0,count),projX:surface.projX,projY:surface.projY};
 }
 
+// Rasterize the rest texture once onto the same UVs sampled by Room 3.
+// Projection coords are only a source for the natural markings.
+function unwrap(mesh,skin,detail,layer,width,height){
+  const {uv,base,indices,vertices:v,face}=mesh;
+  const pos=base.slice(),source=chart('turtle',base),n=width*height;
+  for(let i=0,j=0;i<pos.length;i+=3,j+=2){
+    pos[i]=uv[j]*width;pos[i+1]=uv[j+1]*height;pos[i+2]=v[j*5+9];
+    if(pos[i+2]>=32){source[j]=face[j];source[j+1]=face[j+1];}
+  }
+  const grid={jaw:new Float32Array(n),vertices:v,projX:new Float32Array(n),projY:new Float32Array(n)};
+  raster(grid,width,height,pos,source,indices,width,height);
+  const side=skin.canvas.width,raw=skin.getImageData(0,0,side,side).data;
+  const atlas=layer(width,height),image=atlas.createImageData(width,height),p=image.data;
+  const cheek=new Uint8ClampedArray(detail.buffer),locked=new Uint8Array(n);
+  for(let i=0;i<n;i++){
+    const kind=Math.round(grid.depth[i]);
+    if(kind<28)continue;
+    const u=grid.projX[i],v=grid.projY[i],head=kind>=32;
+    const w=head?768:side,h=head?512:side,tex=head?cheek:raw;
+    const j=4*(min(w-1,max(0,floor(u*w)))+w*min(h-1,max(0,floor(v*h))));
+    const x=i%width,y=floor(i/width);
+    const belly=kind===29&&x>506&&y<637;
+    const light=belly?.84+.10*Math.cos((y-320)/95)+.035*Math.sin(y*.054+x*.02):1;
+    for(let c=0;c<3;c++)p[4*i+c]=belly?[231,211,165][c]*light:tex[j+c];
+    p[4*i+3]=255;
+    if(!head)continue;
+    const d=(y+.5-22)/264*514;
+    const height=grid.jaw[i];
+    const mouth=kind===32&&d<130&&Math.abs(height+41+13*(1-Math.exp(-d/25))+.137*d)<4;
+    if(kind>=33||mouth||((u-.795)/.062)**2+((v-.641)/.061)**2<1)locked[i]=1;
+    if(mouth)for(let c=0;c<3;c++)p[i*4+c]*=.32;
+  }
+  atlas.putImageData(image,0,0);
+  return {skin:atlas,locked};
+}
+export function sharkMask(width,height){
+  // Follow the actual five curved slits, lens and lip in the mirrored side chart.
+  const locked=new Uint8Array(width*height);
+  for(let i=0;i<locked.length;i++){
+    const x=(i%width+.5)*2048/width,y=(floor(i/width)+.5)*768/height;
+    if(x<1515||y<373||y>511)continue;
+    if(((x-1908)/13)**2+((y-451)/13)**2<1||x>1981&&y>433&&y<476)locked[i]=1;
+    if(y>=378&&y<=507)for(let k=0;k<5;k++){
+      const t=(y-380)/125;
+      if(Math.abs(x-(1558+38*k-11*t-13*sin(t*Math.PI)))<9)locked[i]=1;
+    }
+  }
+  return locked;
+}
 export function prepare(id,mesh,image,face){
-  const uv=chart(id,mesh.base),width=1024,height=Math.round(width/views[id].aspect);
+  const {uv}=mesh,{width,height}=charts[id];
   function layer(w,h){
     const canvas=document.createElement('canvas');
     canvas.width=w;canvas.height=h;
@@ -141,31 +204,31 @@ export function prepare(id,mesh,image,face){
     for(const [x,y] of [[-2,0],[2,0],[0,-2],[0,2],[0,0]])cheek.drawImage(face,x,y);
     detail=new Uint32Array(cheek.getImageData(0,0,768,512).data.buffer);
   }
-  return {id,mesh,uv,ink,skin,cheek,detail,width,height,revision:0};
+  const result={id,mesh,uv,ink,skin,width,height,revision:0};
+  if(id==='turtle')Object.assign(result,unwrap(mesh,skin,detail,layer,width,height));
+  if(id==='shark')result.locked=sharkMask(width,height);
+  return result;
 }
 
 const vertex=`#version 300 es
 layout(location=0) in vec3 position;
 layout(location=1) in vec2 texel;
-layout(location=2) in vec2 profileUV;
-out vec2 faceCoord;
 uniform vec2 viewport;
 out vec3 point;
 out vec2 uv;
 void main(){
-  faceCoord=profileUV;uv=texel;point=vec3(position.xy,position.z*viewport.y);
+  uv=texel;point=vec3(position.xy,position.z*viewport.y);
   gl_Position=vec4((position.xy/viewport*2.-1.)*vec2(1.,-1.),-.0625*position.z,1.);
 }`;
 const fragment=`#version 300 es
 precision highp float;
 in vec2 uv;
 in vec3 point;
-in vec2 faceCoord;
-uniform sampler2D skin,ink,cheek;
+uniform sampler2D skin,ink;
 uniform float t,scale;
 out vec4 color;
 void main(){
-  vec3 natural=faceCoord.x<0.?texture(skin,uv).rgb:texture(cheek,faceCoord).rgb;
+  vec3 natural=texture(skin,uv).rgb;
   vec4 stroke=texture(ink,uv);
   vec3 base=mix(natural,stroke.rgb*(.63+.65*dot(natural,vec3(.25,.59,.16))),stroke.a*.91);
   if(scale>0.){
@@ -191,12 +254,12 @@ function gpu(gl){
   const uniform=name=>gl.getUniformLocation(prog,name);
   const viewport=uniform('viewport'),clock=uniform('t'),scale=uniform('scale');
   const A=gl.ARRAY_BUFFER,E=gl.ELEMENT_ARRAY_BUFFER,T=gl.TEXTURE_2D;
-  const points=gl.createBuffer(),texels=gl.createBuffer(),faces=gl.createBuffer(),profile=gl.createBuffer();
+  const points=gl.createBuffer(),texels=gl.createBuffer(),faces=gl.createBuffer();
   for(const [i,buffer] of [points,texels].entries()){
     gl.bindBuffer(A,buffer);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3-i,gl.FLOAT,false,0,0);
   }
   gl.bindBuffer(E,faces);
-  for(const [i,name] of ['skin','ink','cheek'].entries()){
+  for(const [i,name] of ['skin','ink'].entries()){
     gl.uniform1i(uniform(name),i);gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(T,gl.createTexture());
     gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     for(const mode of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(T,mode,gl.CLAMP_TO_EDGE);
@@ -211,15 +274,6 @@ function gpu(gl){
       gl.bindBuffer(A,texels);gl.bufferData(A,uv,gl.STATIC_DRAW);
       gl.bufferData(E,mesh.indices,gl.STATIC_DRAW);
       gl.activeTexture(gl.TEXTURE0);gl.texImage2D(T,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,skin.canvas);gl.generateMipmap(T);
-      gl.activeTexture(gl.TEXTURE2);
-      gl.texImage2D(T,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,obj.cheek?.canvas??skin.canvas);
-      gl.generateMipmap(T);
-      if(mesh.face){
-        gl.bindBuffer(A,profile);gl.bufferData(A,mesh.face,gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(2);gl.vertexAttribPointer(2,2,gl.FLOAT,false,0,0);
-      }else{
-        gl.disableVertexAttribArray(2);gl.vertexAttrib2f(2,-1,-1);
-      }
       last=obj;version=-1;
     }
     if(version!==revision){
@@ -234,11 +288,11 @@ function gpu(gl){
 
 export function viewport(canvas,edit=false){
   const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,preserveDrawingBuffer:edit});
-  let render=gl&&gpu(gl),frame,object,version,colors,active,marks;
+  let render=gl&&gpu(gl),frame,object,version,colors,active;
   const ctx=!gl&&canvas.getContext('2d'),surface={},touch={};
   let points,side,w,h,projection;
   if(gl)canvas.addEventListener('webglcontextrestored',()=>{render=gpu(gl);active=null;});
-  function draw(hero,values,time=null,elapsed=0){
+  function draw(hero,values,time=null,elapsed=0,turn=0){
     const ratio=window.devicePixelRatio||1;
     const rw=canvas.clientWidth,rh=canvas.clientHeight;
     if(!rw||!rh)return;
@@ -252,10 +306,17 @@ export function viewport(canvas,edit=false){
     if(!edit||active!==hero||active?.key!==JSON.stringify(values)){
       points??=new Float32Array(mesh.base.length);
       if(points.length!==mesh.base.length)points=new Float32Array(mesh.base.length);
-      camera(id,mesh.pose(values,time),points,w,h,time,elapsed,values);
+      if(edit&&id==='turtle'){
+        const fit=.965*min(w/width,h/height);
+        for(let i=0,j=0;i<points.length;i+=3,j+=2){
+          points[i]=w/2+(uv[j]-.5)*width*fit;
+          points[i+1]=h/2+(uv[j+1]-.5)*height*fit;
+          points[i+2]=0;
+        }
+      }else camera(id,mesh.pose(values,time===null?null:swimTime(id,time,elapsed)),points,w,h,time,elapsed,values,turn);
       if(edit){
-        side=dimensions(points,w,h);projection=null;
-        raster(touch,w,h,points,uv,mesh.indices,width,height,mesh.face);
+        side=dimensions(points,w,h)*(id==='turtle'?.4:1);projection=null;
+        raster(touch,w,h,points,uv,mesh.indices,width,height);
         hero.key=JSON.stringify(values);
       }
       active=hero;
@@ -269,26 +330,15 @@ export function viewport(canvas,edit=false){
       c.globalAlpha=.91;c.drawImage(ink.canvas,0,0);
       c.globalCompositeOperation='multiply';c.globalAlpha=.32;c.drawImage(skin.canvas,0,0,width,height);
       colors=new Uint32Array(c.getImageData(0,0,width,height).data.buffer);
-      if(mesh.face)marks=ink.getImageData(0,0,width,height).data;
       version=revision;object=hero;
     }
     if(!frame){
       const image=ctx.createImageData(w,h);frame={image,pixels:new Uint32Array(image.data.buffer)};
     }
-    const indices=edit?touch.map:raster(surface,w,h,points,uv,mesh.indices,width,height,mesh.face);
-    const face=mesh.face&&(edit?touch:surface).detail;
+    const indices=edit?touch.map:raster(surface,w,h,points,uv,mesh.indices,width,height);
     for(let i=0;i<indices.length;i++){
       const j=indices[i];
       frame.pixels[i]=j===-1?0:colors[j];
-      if(face&&face[i]>=0&&j!==-1){
-        // Keep the eye and cheek visible through the feathered part of a stroke.
-        const detail=hero.detail[face[i]],a=marks[4*j+3]*.91/255;
-        frame.pixels[i]=detail;
-        if(a){
-          const p=frame.image.data;
-          for(let c=0;c<3;c++)p[4*i+c]+=a*(marks[4*j+c]-p[4*i+c]);
-        }
-      }
     }
     ctx.putImageData(frame.image,0,0);
   }

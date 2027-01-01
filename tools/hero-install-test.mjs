@@ -33,6 +33,7 @@ try{
   assert.notEqual(install(dest,path.join(test,'missing')).status,0);
   const first=install(dest,donor);
   assert.equal(first.status,0,first.stderr);
+  assert.deepEqual(fs.readFileSync(path.join(app,'transfer.mjs')),fs.readFileSync(path.join(src,'room2/transfer.mjs')));
   const config=path.join(dest,'kiosk-config.json');
   const defaults=JSON.parse(fs.readFileSync(path.join(src,'kiosk-config.json'),'utf8'));
   assert.deepEqual(JSON.parse(fs.readFileSync(config,'utf8')),defaults);
@@ -40,7 +41,7 @@ try{
   fs.writeFileSync(config,JSON.stringify(custom));
   assert.equal(fs.readFileSync(path.join(donor,'resources/app/transfer.mjs'),'utf8'),'donor');
   assert.equal(fs.readFileSync(path.join(dest,'Runtime/locales/en-US.pak'),'utf8'),'donor');
-  for(const name of ['resources/app/transfer.mjs','resources/default_app.asar','resources/app.asar','station.json']){
+  for(const name of ['resources/default_app.asar','resources/app.asar','station.json']){
     assert(!fs.existsSync(path.join(dest,'Runtime',name)),name);
   }
   fs.writeFileSync(path.join(app,'heroes','stale.js'),'old');
@@ -74,7 +75,7 @@ try{
       }
     }
   }
-  for(const file of ['station.json','main.mjs','heroes/windows/host.mjs','dist/layout.json','room2/app.js','schools/status'])
+  for(const file of ['station.json','hero-station.json','preload.cjs','transfer.mjs','main.mjs','heroes/windows/host.mjs','dist/layout.json','room2/app.js','schools/status'])
     assert.equal((await fetch(editor.origin+'/'+file)).status,404,file);
   assert.equal((await fetch(editor,{method:'POST'})).status,404);
   console.log('Heroes installation, isolated update, role selection, local resources and module imports passed.');

@@ -19,6 +19,7 @@ export class Mesh {
     const start=this.verts.length/10,stride=nx+1;
     const points=[];
     for(let j=0;j<=ny;j++)for(let i=0;i<=nx;i++)points.push(at(i/nx,j/ny));
+    this.chart?.grid(this.part,m,start,nx,ny,points);
     for(let j=0,k=0;j<=ny;j++)for(let i=0;i<=nx;i++,k++){
       const a=diff(points[i<nx?k+1:k],points[i?k-1:k]);
       const b=diff(points[j<ny?k+stride:k],points[j?k-stride:k]);

@@ -1,14 +1,31 @@
 # Pelagia Heroes kiosk
 
-This station uses one Windows PC with an ELO touchscreen and an extended projector. The projector stays black behind the animal, including during its rightward exit. It runs independently of Room 3 without pairing.
+This station uses one Windows PC with an ELO touchscreen and an extended projector. The projector stays black behind the animal, including during the lower-right exit. Pair with VisVis to release painted animals into Room 3. Unpaired and one-screen installations play the exit locally.
 
 ## Browser preview
 
 Open [Heroes](https://scienceworlddave.github.io/ctg-games-lab/heroes/) to try the kiosk on one screen. For a second display, choose **Projector** on the opening screen, move the new window to the second display and double-click to enter fullscreen. Keep both windows in the same browser on the same computer.
 
-Choose a manta or turtle to paint from above. The shark is painted from the side and repeats the design on its other flank. The brush diameter defaults to 15% of the animal’s longest dimension. **Brush hardness** controls how gradually the colour fades at the edge. The outer radius stays fixed. **Fill** colours the whole animal. **Erase** uses the same diameter to reveal the natural markings. **Clear paint** removes all colour in one tap. Undo and redo keep the last ten edits.
+To see the handoff in a browser, keep [Pelagia](https://scienceworlddave.github.io/ctg-games-lab/#game=pelagia) running in another visible window of the same browser profile. Release in Heroes and watch the right edge of Wall 2. The two pages exchange preview designs in memory. They have no connection to the gallery.
 
-**Reset** returns the three sliders to their starting positions and keeps the paint. **Release** plays the swim and returns to the animal choices. An unfinished design clears after three minutes of inactivity.
+## Shape and paint
+
+The sliders show dimensions in metres on the straight, resting mesh. The turtle flipper measurement follows the shoulder-to-tip joint chain. Manta wing depth is the front-to-back chord at 48% of the distance to the wingtip. Tail length starts where the free tail leaves the disc. **Reset** restores the default shape and keeps the paint.
+
+Paint the ray from above or the shark from the side. The shark repeats the design on the opposite flank. The turtle shows its UV map. The two large islands are the upper shell and belly, with the shell rim and joints below. The right column shows the head and neck, both front flippers, then the rear pair. **Turn over** reveals the belly in the moving preview. Edits stay attached while the animal swims.
+
+Choose a colour and a texture, then brush or tap with **Fill** to cover the whole animal. **Erase** reveals its original markings. Turtle eyes and mouth and shark eyes, mouth and gill slits stay visible. The brush uses a fixed feathered edge. Three idle minutes clear an unfinished design.
+
+## Pair Heroes with Room 3
+
+1. While playback is stopped, update VisVis from Git using [the gallery install steps](README.md#shared-development-and-updates). Update Heroes from the same revision using the installer below.
+2. On VisVis, run **Pair Heroes.cmd** from the installed gallery folder. Enter the wired VisVis and Heroes IPv4 addresses. The installer uses separate files and TCP port 8788 so the fish kiosk pairing stays intact.
+3. Run **Allow Heroes.cmd** as administrator on VisVis. Copy only `hero-station.json` to the Heroes PC beside **Start Heroes.cmd**. Keep `hero-receiver.json` on VisVis. Both contain a private pairing key and must stay outside the checkout.
+4. Restart the gallery server and reload the Web Render TOP with Pelagia running. Start Heroes with the projector connected. When paired, the kiosk waits for the projection to stage the paint and confirm the start time. If the room is busy or offline the visitor can retry without losing the design.
+
+Each species has one visitor slot. The previous animal swims away during the kiosk exit. The newcomer swims in at the same edge as the fish schools, adjusts speed for nearby animals and joins the turtle circuit, outer manta route or whale shark passes. The interactive manta retains its own visitor path. Whale sharks leave view between passes. Designs live in memory until replaced or the gallery server stops.
+
+For a commissioning check, paint different colours on the shell and belly, release twice in succession, then test a maximum-size ray and shark. Check the doorway seam, tail clearance, and frame times on all five surfaces. The local VisVis status URL is `http://127.0.0.1:8080/heroes/status` on the default port.
 
 ## Adjust the brush size
 
@@ -33,6 +50,6 @@ The script runs the installer using Electron's bundled Node runtime. With Node.j
 ## Run and check
 
 - In the installation folder, open **Start Heroes.cmd**. The editor appears on the touchscreen. Both windows load assets from one temporary address on the local PC. Close other fullscreen exhibits on this PC first.
-- Choose each animal in turn, change its shape, draw an identifiable mark and release it. Confirm that its design appears on the projector and swims fully off the right edge before the next visit.
+- Choose each animal in turn, change its shape, draw an identifiable mark and release it. Confirm that its design appears on the projector and swims fully off the lower right edge before the next visit.
 - With a single display, the launcher uses preview mode automatically. **Preview on one screen.cmd** also forces that mode with two displays attached. Finish a design before adding or removing a screen, as switching modes resets the station.
 - Press **Ctrl+Alt+Shift+Q** to exit. To update, close Heroes, pull the latest main branch and run **Install Heroes.cmd** again from the checkout. For a custom installation, supply the same destination as the first argument. An existing Heroes installation reuses its own runtime.

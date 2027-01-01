@@ -80,7 +80,7 @@ for (const [name, target] of Object.entries(installationFiles)) {
   }
 }
 console.log('Gallery files installed in ' + destination);
-for (const name of ['Pair Room 2.cmd','Allow Room 2.cmd','pair-room2.mjs']) {
+for (const name of ['Pair Room 2.cmd','Allow Room 2.cmd','Pair Heroes.cmd','Allow Heroes.cmd','pair-room2.mjs']) {
   const target=path.join(destination,name.endsWith('.cmd')?'.':'tools',name);
   const code=readFileSync(path.join(source,'tools',name),'utf8');
   writeFileSync(target,name.endsWith('.cmd')?code.replace(/\r?\n/g,'\r\n'):code);

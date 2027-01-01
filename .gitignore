@@ -1,5 +1,7 @@
 # Machine-local pairing material and kiosk logs
 station.json
+hero-station.json
+hero-receiver.json
 school-receiver.json
 station.log
 _site/

@@ -1,7 +1,9 @@
+import {heroSkins} from './hero-skins.js';
+import {turtleChart,planarUV,heroes} from './hero-design.js';
 import {turtlePose} from './pelagia-turtle-route.js';
 import {seaTurtle,turtleRig} from './pelagia-turtle.js';
 import {crab,crabShelters} from './pelagia-crabs.js';
-import {whaleShark,whalePass,whalePaint,whaleRadius} from './pelagia-whale.js';
+import {whaleShark,whaleSpine,whalePass,whalePaint,whaleRadius} from './pelagia-whale.js';
 import {schoolMesh,extent} from './school-design.js';
 import {skinLibrary} from './school-skins.js';
 import {cofferRig} from './pelagia-coffer.js';
@@ -145,8 +147,16 @@ export function pelagiaProjection(gl,room,program,layout){
     return {vao,n:ids.length};
   }
   const ground=seabed(room.center),floor=upload(ground),shell=upload(scallop(room.center));
-  const swimmer=upload(whaleShark()),crawler=upload(crab()),turtle=upload(seaTurtle());
-  const ray=upload(manta()),wave=upload(field(),[2]);
+  const designs=heroSkins(gl);
+  function heroMesh(id,source){
+    const mesh=upload(source),uv=source.uv??planarUV(id,source.vertices,10);
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,uv,gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(8);gl.vertexAttribPointer(8,2,gl.FLOAT,false,8,0);
+    return mesh;
+  }
+  const swimmer=heroMesh('shark',whaleShark()),crawler=upload(crab());
+  const turtle=heroMesh('turtle',seaTurtle(false,turtleChart()));
+  const ray=heroMesh('ray',manta()),wave=upload(field(),[2]);
   for(const cam of cameras){
     cam.reefs=[];
     cam.ground=perView(floor,ground,cam);
@@ -407,8 +417,16 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.disable(gl.BLEND);resolve(flux);bind(flux.rgb);
     gl.generateMipmap(T);gl.texParameteri(T,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     profile?.timer.end();
-    const whale=whalePass(room.center,frameTime),green=turtlePose(room.center,frameTime);
-    paddle=turtleRig(green.phase,green.bank,paddle);
+    const guests=game.tide.heroes;
+    const whale=guests?.shark?guests.shark.pose:whalePass(room.center,frameTime);
+    const green=guests?.turtle?guests.turtle.pose:turtlePose(room.center,frameTime);
+    const spine=whale&&(whale.spine??whaleSpine(whale.phase));
+    if(green)paddle=turtleRig(green.phase,green.bank,paddle);
+    const paint={};
+    if(guests)for(const {id,controls} of heroes){
+      const guest=guests[id],handle=designs.get(guest);
+      if(handle)paint[id]={handle,values:controls.map(c=>guest.style[c.key])};
+    }
     const {currents,pass}=game.tide;
     for(let i=0;i<currents.length;i++){
       const c=currents[i],k=i*4;
@@ -434,26 +452,41 @@ export function pelagiaProjection(gl,room,program,layout){
         sample(u.shade,sun.depth,4);sample(u.flux,flux.rgb,3);
         sample(u.sand,maps[0],0);sample(u.rock,maps[1],1);sample(u.skin,maps[2],2);
       }
-      for(const a of game.tide.rays){
-        if(cam?.contains&&!cam.contains(...a.p,6*a.size))continue;
-        gl.uniform4f(u.animal,...a.p,a.size);gl.uniform4f(u.pose,a.yaw,a.pitch,a.bank,a.phase);
+      function costume(id){
+        const guest=guests?.[id],ink=paint[id];
+        if(guest?.pose?.gate>=0&&cam?.contains&&cam.frame.panel!==guest.pose.gate)return false;
+        if(ink){
+          gl.uniform3fv(u.heroShape,ink.values);
+          if(cam)sample(u.heroPaint,ink.handle,7);
+        }else gl.uniform3f(u.heroShape,0,0,0);
+        if(cam)gl.uniform1f(u.heroFade,guest?1-guest.visibility:0);
+        return true;
+      }
+      for(const [index,resident] of game.tide.rays.entries()){
+        const a=index&&guests?.ray?guests.ray.pose:resident;
+        if(!a||!costume(index?'ray':null))continue;
+        const size=index&&guests?.ray?.id?1:a.size;
+        if(cam?.contains&&!cam.contains(...a.p,6*size))continue;
+        gl.uniform4f(u.animal,...a.p,size);gl.uniform4f(u.pose,a.yaw,a.pitch,a.bank,a.phase);
         draw(ray);
       }
+      costume(null);
       // New wildlife never draws into the calibrated floor. World view
       // and the shared shadow pass still see each complete animal.
       if(cam?.frame.panel!==4){
-        if(whale&&(!cam?.contains||cam.contains(...whale.p,whaleRadius))){
-          gl.uniform4f(u.animal,...whale.p,whale.fade);
+        if(whale&&(!cam?.contains||cam.contains(...whale.p,guests?.shark?9:whaleRadius))&&costume('shark')){
+          gl.uniform4f(u.animal,...whale.p,whale.fade??1);
           gl.uniform4f(u.pose,whale.yaw,whale.pitch,whale.bank,whale.phase);
-          gl.uniform4fv(u.spine,whale.spine);
+          gl.uniform4fv(u.spine,spine);
           draw(swimmer);
         }
-        if(!cam?.contains||cam.contains(...green.p,1.1)){
+        if(green&&(!cam?.contains||cam.contains(...green.p,guests?.turtle?1.9:1.1))&&costume('turtle')){
           gl.uniform4f(u.animal,...green.p,1);
           gl.uniform4f(u.pose,green.yaw,green.pitch,green.bank,green.phase);
           gl.uniform4fv(u.paddle,paddle);
           draw(turtle);
         }
+        costume(null);
         for(const c of game.tide.crabs||[]){
           if(cam?.contains&&!cam.contains(...c.p,1.2*c.size))continue;
           gl.uniform4f(u.animal,...c.p,c.size);

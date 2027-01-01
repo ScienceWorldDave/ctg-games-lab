@@ -7,7 +7,7 @@ rmSync('_site',{recursive:true,force:true});
 mkdirSync('_site/room2',{recursive:true});
 for(const name of ['index.html','app.js','tank.js','style.css'])cpSync('room2/'+name,'_site/room2/'+name);
 cpSync('heroes','_site/heroes',{recursive:true,filter:p=>!p.endsWith('windows')});
-for(const name of ['model.js','app.js']){
+for(const name of ['model.js','app.js','scene.js']){
  const path='_site/heroes/'+name;
  writeFileSync(path,readFileSync(path,'utf8').replaceAll("'../dist/","'../"));
 }

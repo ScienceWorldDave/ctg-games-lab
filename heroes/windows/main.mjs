@@ -1,4 +1,7 @@
-import {app,BrowserWindow,globalShortcut,Menu,powerSaveBlocker,screen} from 'electron';
+import {readFileSync} from 'node:fs';
+import {station} from './transfer.mjs';
+import {heroVersion,design,paintBytes} from './dist/hero-design.js';
+import {app,ipcMain,BrowserWindow,globalShortcut,Menu,powerSaveBlocker,screen} from 'electron';
 import {fileURLToPath} from 'node:url';
 import {displays,startHost} from './host.mjs';
 import {readBrushSize} from './kiosk-settings.mjs';
@@ -10,6 +13,23 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 const preview=process.argv.includes('--preview');
 const brushSizePercent=readBrushSize(fileURLToPath(new URL('../../../',import.meta.url)));
 const windows=new Map();
+let bridge,sending=false;
+if(!preview){
+  try{
+    const config=JSON.parse(readFileSync(new URL('../../../hero-station.json',import.meta.url),'utf8').replace(/^\uFEFF/,''));
+    bridge=station(config,{version:heroVersion,design,size:paintBytes});
+  }catch(error){
+    if(error.code!=='ENOENT')throw error;
+  }
+}
+ipcMain.handle('hero-release',async(event,job)=>{
+  const alive=()=>windows.get('editor')?.w.webContents===event.sender&&windows.has('projector')&&!exiting;
+  if(!bridge||sending||!alive())return {error:'Waiting for projector'};
+  sending=true;
+  try{return await bridge.release(job,alive);}
+  catch(error){return {error:error.message==='Room 3 is busy'?error.message:'Room 3 is unavailable'};}
+  finally{sending=false;}
+});
 let host,timer,exiting=false;
 app.on('window-all-closed',()=>{});
 app.on('before-quit',()=>{exiting=true;clearTimeout(timer);});
@@ -27,6 +47,7 @@ function create(role,display){
     ...display.bounds,show:false,frame:false,resizable:false,movable:false,skipTaskbar:true,
     alwaysOnTop:true,focusable:role!=='projector',backgroundColor:'#000000',
     webPreferences:{
+      preload:role==='editor'&&bridge?fileURLToPath(new URL('./preload.cjs',import.meta.url)):undefined,
       sandbox:true,contextIsolation:true,nodeIntegration:false,devTools:false,backgroundThrottling:false
     }
   });
@@ -53,6 +74,7 @@ function create(role,display){
     if(!w.isFullScreen())w.setFullScreen(true);
   });
   const url=new URL(host.url(role));
+  if(bridge&&role==='editor')url.searchParams.set('paired','1');
   url.searchParams.set('brushSizePercent',brushSizePercent);
   w.loadURL(url.href).catch(recover);
 }

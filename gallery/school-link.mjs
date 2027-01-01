@@ -14,8 +14,8 @@ export function sign(key,header,body){
 export function matches(given,expected){
   return typeof given==='string'&&/^[0-9a-f]{64}$/.test(given)&&timingSafeEqual(Buffer.from(given,'hex'),Buffer.from(expected,'hex'));
 }
-export function encode(id,style,pixels){
-  const json=Buffer.from(JSON.stringify({id,version,style})),size=Buffer.alloc(4);
+export function encode(id,style,pixels,protocol=version){
+  const json=Buffer.from(JSON.stringify({id,version:protocol,style})),size=Buffer.alloc(4);
   size.writeUInt32BE(json.length);
   return Buffer.concat([size,json,deflateSync(pixels,{level:3})]);
 }

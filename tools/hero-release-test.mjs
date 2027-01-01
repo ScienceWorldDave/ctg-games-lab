@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import {readFileSync,mkdtempSync,rmSync,mkdirSync,writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {once} from 'node:events';
+import {pathToFileURL,fileURLToPath} from 'node:url';
+import {randomBytes} from 'node:crypto';
+import {createHero,heroes,swimTime} from '../dist/hero-model.js';
+import {paintBytes,duration,design,heroVersion,turtleChart} from '../dist/hero-design.js';
+import {seaTurtle} from '../dist/pelagia-turtle.js';
+import {frames,project,offAxis} from '../dist/spatial.js';
+import {parseGallery} from '../dist/game.js';
+import {heroRoutes} from '../dist/hero-routes.js';
+import {mantaNavigation} from '../dist/pelagia-navigation.js';
+import {entrance} from '../dist/school-migration.js';
+import {paintSegment} from '../dist/kiosk-brush.js';
+import {camera,sharkMask} from '../heroes/scene.js';
+import {client,encode} from '../gallery/school-link.mjs';
+
+const room=parseGallery(readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
+const eye=[room.center[0],1.54,room.center[1]],wall=frames(room)[entrance],vp=offAxis(wall,eye);
+const settings=(spec,key)=>({species:spec.id,...Object.fromEntries(spec.controls.map(c=>[c.key,c[key]??1]))});
+const t=createHero('turtle');
+assert.deepEqual(t.uv,seaTurtle(false,turtleChart()).uv);
+assert(t.uv.every(x=>x>0&&x<1));
+for(const {kind,part,start,end} of t.islands){
+  const coords=t.uv.subarray(2*start,2*end);
+  for(let i=0;i<coords.length;i+=2){
+    if(kind===28)assert(coords[i]<.33);
+    if(part==='belly')assert(coords[i]>.33&&coords[i]<.66);
+    if(kind>=30)assert(coords[i]>.66);
+  }
+}
+const mask=sharkMask(1024,384);
+for(const [x,y] of [[954,225],[998,226],[769,222],[788,222],[807,222],[826,222],[845,222]])assert(mask[x+y*1024]);
+assert(!mask[512+192*1024]);
+const ink=new Uint8ClampedArray(12),texture=Uint8ClampedArray.of(90,80,70,255,30,40,50,255,60,65,70,255);
+const surface={activeTexels:[0,1,2],visible:[1,0,1],projX:[0,1,2],projY:[0,0,0],diameter:5};
+paintSegment(surface,{before:ink.slice(),strength:new Uint8Array(3),texture,hardness:100},ink,[0,0],[2,0]);
+assert.deepEqual([...ink],[90,80,70,255,0,0,0,0,60,65,70,255]);
+console.log('Turtle chart registration, mirrored shark features and textured brush mask passed.');
+
+for(const spec of heroes){
+  const {id}=spec,style=settings(spec,'max'),joins=new Set();
+  assert.deepEqual(design(style),style);
+  assert.throws(()=>design({...style,[spec.controls[0].key]:Infinity}));
+  const mesh=createHero(id,true);
+  for(const startTime of [0,12,24,36,48,60]){
+    const tide={},routes=heroRoutes(room,tide,mantaNavigation(room,tide));
+    const job={id,style,start:1000};routes.enqueue(job);routes.enqueue(job);
+    routes.update(startTime,999);assert(!tide.heroes[id]);
+    let joined=false,previous,prevSpeed,entered=false;
+    for(let frame=0;frame<1200;frame++){
+      const age=frame/60;
+      routes.update(startTime+age,job.start+duration+age*1000);
+      const guest=tide.heroes[id],pose=guest.pose;
+      assert.equal(guest.id,id);assert(pose.p.every(Number.isFinite));
+      if(!frame){
+        assert.equal(pose.gate,entrance);
+        assert(project(vp,pose.p)[0]>1);
+        assert(Math.sin(pose.yaw)<-.99);
+      }
+      const [x,y]=project(vp,pose.p);
+      if(x<1&&x>-.95&&Math.abs(y)<1)entered=true;
+      if(previous){
+        const speed=60*Math.hypot(...pose.p.map((x,j)=>x-previous.p[j]));
+        assert(speed>.26&&speed<4.5,id+' speed '+speed);
+        assert(Math.abs(pose.phase-previous.phase)<.1);
+        if(!joined&&pose.gate==null){
+          assert(entered);
+          assert(Math.abs(speed-prevSpeed)<.14);
+          assert(Math.cos(pose.yaw-previous.yaw)>.998);
+          joins.add(frame);joined=true;
+        }
+        prevSpeed=speed;
+      }
+      previous=pose;
+    }
+    assert(joined);
+  }
+  assert(joins.size>1,'Approach timing must respond to traffic');
+  for(const elapsed of [0,1000,2500,4000,duration]){
+    const age=10+elapsed/1000,beat=swimTime(id,age,elapsed),points=mesh.base.slice();
+    camera(id,mesh.pose(style,beat),points,1920,1080,age,elapsed,style);
+    if(elapsed===duration)assert(points.every((x,i)=>i%3!==0||x>1920));
+    if(elapsed===4000){
+      const y=points.filter((v,i)=>i%3===1);
+      assert(y.reduce((s,x)=>s+x,0)/y.length>600);
+    }
+  }
+  console.log(id,'door, route continuity, varying timing and lower right exit passed');
+}
+
+// Exercise the installed applications, with an independent clock and
+// ephemeral LAN substitutes. The release must wait for texture staging.
+const root=mkdtempSync(join(tmpdir(),'pelagia-handoff-')),vis=join(root,'vis'),stationPath=join(root,'kiosk');
+const run=(name,...args)=>execFileSync(process.execPath,[fileURLToPath(new URL(name,import.meta.url)),...args]);
+let hub,timer;
+try{
+  run('install-gallery.mjs',vis);
+  const pair=join(vis,'tools/pair-room2.mjs');
+  execFileSync(process.execPath,[pair,'127.0.0.1','127.0.0.1']);
+  const fish=readFileSync(join(vis,'school-receiver.json'));
+  execFileSync(process.execPath,[pair,'--heroes','127.0.0.1','127.0.0.1']);
+  assert.deepEqual(readFileSync(join(vis,'school-receiver.json')),fish);
+  const donor=join(root,'donor');mkdirSync(donor);writeFileSync(join(donor,'electron.exe'),'test');
+  run('install-heroes.mjs',stationPath,donor);
+  const app=join(stationPath,'Runtime/resources/app');
+  const {station}=await import(pathToFileURL(join(app,'transfer.mjs')));
+  const {receiver}=await import(pathToFileURL(join(vis,'school-receiver.mjs')));
+  const cfg=JSON.parse(readFileSync(join(vis,'hero-receiver.json')));
+  const kiosk=JSON.parse(readFileSync(join(vis,'hero-station.json')));
+  let offset=26000;
+  hub=receiver(cfg,()=>Date.now()+offset,true);
+  hub.server.listen(0,'127.0.0.1');await once(hub.server,'listening');
+  kiosk.port=hub.server.address().port;
+  const api=station(kiosk,{design,version:heroVersion,size:paintBytes});
+  const probe=client(kiosk);
+  assert.equal((await api.status()).mode,'Waiting for Pelagia');
+  const state={version:heroVersion,playing:true};
+  const frame=()=>hub.frame('local',state);
+  frame();
+  const invalid=encode('a'.repeat(32),settings(heroes[1]),Buffer.alloc(24),heroVersion);
+  await assert.rejects(probe.call('prepare',invalid));
+  let pixels;
+  timer=setInterval(()=>{
+    const {pending:p}=frame();
+    if(!p)return;
+    if(state.ready!==p.id){
+      const request={url:'/heroes/'+p.id,method:'GET',headers:{host:'127.0.0.1:8080'}};
+      hub.local(request,{writeHead(code){assert.equal(code,200);return this;},end(data){assert.deepEqual(data,pixels);}});
+      state.ready=p.id;
+    }else if(p.start)state.scheduled=p.id;
+  },15);
+  for(const [i,spec] of [...heroes,heroes[2],heroes[1]].entries()){
+    pixels=randomBytes(paintBytes(spec.id));const style=settings(spec,'min');
+    const reply=await api.release({style,pixels});
+    assert(Math.abs(reply.start-Date.now()-2400)<500);
+    const jobs=frame().schools;
+    assert.equal(jobs.length,Math.min(i+1,3));
+    assert.deepEqual(jobs.at(-1).style,style);
+    assert.equal(jobs.at(-1).id,state.scheduled);
+    assert.equal((await api.status()).mode,'Transferring');
+    offset+=24000;
+  }
+  console.log('Independent pairing, paint transfer, staging, clock and repeat-species replacement passed.');
+}finally{clearInterval(timer);hub?.close();rmSync(root,{recursive:true,force:true});}

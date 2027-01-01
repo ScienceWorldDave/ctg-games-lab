@@ -34,7 +34,7 @@ if(!updating){
         // installation-specific files if the donor runtime contains any.
         return !fs.lstatSync(file).isSymbolicLink()&&
           !/^resources\/(app|app\.asar(?:\.unpacked)?|default_app\.asar)$/i.test(relative)&&
-          !/(^|\/)(station\.json|station\.log|school-receiver\.json|ctg-network\.json)$/i.test(relative);
+          !/(^|\/)((?:hero-)?station\.json|hero-receiver\.json|station\.log|school-receiver\.json|ctg-network\.json)$/i.test(relative);
       }
     });
     fs.writeFileSync(marker,markerText);
@@ -47,8 +47,13 @@ const resources=path.join(runtime,'resources'),app=path.join(resources,'app');
 fs.mkdirSync(resources,{recursive:true});
 const stage=fs.mkdtempSync(path.join(resources,'heroes-'));
 try{
-  for(const name of ['main.mjs','host.mjs','package.json'])fs.copyFileSync(path.join(windows,name),path.join(stage,name));
+  for(const name of ['main.mjs','host.mjs','package.json','preload.cjs'])fs.copyFileSync(path.join(windows,name),path.join(stage,name));
   fs.copyFileSync(path.join(source,'tools/kiosk-settings.mjs'),path.join(stage,'kiosk-settings.mjs'));
+  for(const file of ['gallery/school-link.mjs','room2/transfer.mjs']){
+    fs.copyFileSync(path.join(source,file),path.join(stage,path.basename(file)));
+  }
+  fs.mkdirSync(path.join(stage,'dist'),{recursive:true});
+  fs.copyFileSync(path.join(source,'dist/school-design.js'),path.join(stage,'dist/school-design.js'));
   const config=path.join(dest,'kiosk-config.json');
   if(!fs.existsSync(config))fs.copyFileSync(path.join(source,'kiosk-config.json'),config);
   for(const name of assets){

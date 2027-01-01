@@ -1,3 +1,4 @@
+import {heroRoutes} from './hero-routes.js';
 // The operator receives the shallow shoals' poses from the projection.
 import {whalePeriod,firstBroadside} from './pelagia-whale.js';
 import {createCrabs} from './pelagia-crabs.js';
@@ -34,13 +35,14 @@ export function pelagia(room,cue=()=>{}){
   }
   const encounter=treasure(room,tide,cue);
   const navigation=mantaNavigation(room,tide);
+  const visitors=heroRoutes(room,tide,navigation);
   // The large ray crosses the basin every circuit. Use the route's centre
   // timing for sound only, without steering the ray or inviting visitors.
   let flyby=navigation.invite(0,room.center,1);
   const advance=shallows(room,tide,navigation),alarms=new Map();
   tide.pearl=0;
   let nextCall=1.7,open=false;
-  const game={acceptSchool:advance.enqueue,id:'pelagia',garden:false,era:0,level:1,time:0,tide,charge:new Map(),tick,jump:p=>startle(p,false),duck:p=>startle(p,true),fire:()=>false};
+  const game={acceptHero:visitors.enqueue,acceptSchool:advance.enqueue,id:'pelagia',garden:false,era:0,level:1,time:0,tide,charge:new Map(),tick,jump:p=>startle(p,false),duck:p=>startle(p,true),fire:()=>false};
   function shoal(p,dx,dz,jump=false,duck=false){
     const time=game.time;
     const dir=unit([dx,dz]);
@@ -135,6 +137,7 @@ export function pelagia(room,cue=()=>{}){
     if(tide.pearl<.14)open=false;
     let phase=profile?.now();
     tide.rays=navigation.poses(now,tide.rays);
+    visitors.update(now,ms);
     profile?.end('manta',phase);phase=profile?.now();
     tide.crabs=crabs(dt,now,tide.currents,tide.runs);
     animalCues(now);

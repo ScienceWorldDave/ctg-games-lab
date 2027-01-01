@@ -51,7 +51,7 @@ export function paintSegment(surface,stroke,pixels,a,b){
       pixels[j+3]=keep*255;
     }else{
       const total=alpha+keep;
-      for(let k=0;k<3;k++)pixels[j+k]=(rgb[k]*alpha+before[j+k]*keep)/total;
+      for(let k=0;k<3;k++)pixels[j+k]=((stroke.texture?stroke.texture[j+k]:rgb[k])*alpha+before[j+k]*keep)/total;
       pixels[j+3]=total*255;
     }
     changed=true;

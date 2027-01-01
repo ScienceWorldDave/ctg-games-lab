@@ -238,12 +238,31 @@ export function sharkDetail(x,y,r,g,b){
   if(x<1713)return r<25&&g<35&&b<49;
   return ((x-1908)/13)**2+((y-451)/13)**2<1||x>1981&&y>433&&y<476;
 }
+// The side artwork already foreshortens the spots. Distribute its outer
+// rows over the opened surface instead of repeating the rim at the spine.
+function spreadSharkSpots({start,end,nx},uv,source){
+  const inset=Math.floor(.6*nx/4);
+  for(let row=start;row<end;row+=nx+1){
+    for(const dir of [-1,1]){
+      const edge=dir===1?0:nx/2;
+      const a=2*(row+edge)+1,b=a+2*dir*inset;
+      if(uv[b]===uv[a])continue;
+      const scale=(source[b]-source[a])/(uv[b]-uv[a]);
+      for(let i=1;i<inset;i++){
+        const j=edge+dir*i,k=2*(row+j)+1;
+        source[k]=source[2*(row+nx-j)+1]=source[a]+scale*(uv[k]-uv[a]);
+      }
+    }
+  }
+}
 function unwrapShark(mesh,skin,layer,width,height){
   const {uv,base,indices,islands}=mesh,n=width*height;
   const points=base.slice(),source=chart('shark',base);
   const {width:sw,height:sh}=sharkBody;
   const raw=skin.getImageData(0,0,sw,sh).data;
-  for(const [index,{part,start,end,side}] of islands.entries()){
+  for(const [index,island] of islands.entries()){
+    const {part,start,end,side,kind}=island;
+    if(part==='body'&&kind===26)spreadSharkSpots(island,uv,source);
     const prior=islands[index-1];
     const pair=side&&prior?.part===part&&prior.side===side;
     for(let i=start;i<end;i++){
@@ -280,6 +299,21 @@ function unwrapShark(mesh,skin,layer,width,height){
     const u=1060+floor(81*sin(x*.014)),v=494+floor(28*min(1,max(0,(y-edge)/96)));
     const idx=4*(u+v*sw);
     for(let c=0;c<3;c++)p[k+c]+=weight*(raw[idx+c]-p[k+c]);
+  }
+  // The two flanks meet along the chart boundary. Pad the back and belly
+  // so filtering at the seam samples skin and brush strokes on both sides.
+  const colors=new Uint32Array(p.buffer),vertical=[-width,width];
+  for(let i=0;i<n;i++){
+    if(grid.depth[i]!==1)continue;
+    for(const step of vertical){
+      if(grid.depth[i+step]>=0)continue;
+      for(let d=1;d<=8;d++){
+        const j=i+d*step;
+        if(grid.depth[j]>=0)break;
+        colors[j]=colors[i];
+        if(!locked[i])paintable[j]=1;
+      }
+    }
   }
   atlas.putImageData(image,0,0);
   return {skin:atlas,locked,paintable};

@@ -62,7 +62,9 @@ const fins={
 export function whaleShark(reduced=false,chart){
   const g=new Mesh(reduced);
   g.chart=chart;g.part='body';
-  g.grid(92,136,26,(u,v)=>{
+  // Keep vertices on both flanks and the spine at either resolution.
+  // Mesh.grid reduces 88 to 32 segments on the software path.
+  g.grid(reduced?88:92,136,26,(u,v)=>{
     const a=(2*u-1)*PI,t=11.6*v*v*(2-v);
     return [...sideUV(t,a),smooth((-.25-cos(a)+.041*sin(3.6*t)+.029*sin(7*t+a)+.12*bell(t*.81))/.33)];
   },(u,v)=>flank(11.6*v*v*(2-v),(2*u-1)*PI),-1);

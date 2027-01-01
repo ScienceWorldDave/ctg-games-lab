@@ -1,6 +1,6 @@
 import {alignmentPanel,orbitMarks} from './alignment.js';
 import {galleryGuides} from './pelagia-guides.js';
-import {design as heroDesign,paintBytes} from './hero-design.js';
+import {design as heroDesign,heroVersion,paintBytes} from './hero-design.js';
 import {cachePreview} from './hero-skins.js';
 import {pelagia,swimDemo} from './pelagia.js';
 import {MAX_PLAYERS, clamp, sub, length, add, parseGallery, createGame, createPlayer, spawn, move, simulate, inside} from './game.js';
@@ -180,7 +180,7 @@ async function main(){
     if(requestedMode==='live'||location.pathname==='/operator.html')mode='live';
   }
   if(!live&&typeof BroadcastChannel==='function'){
-    const channel=new BroadcastChannel('pelagia-hero-preview:'+(new URLSearchParams(location.search).get('channel')||'local'));
+    const channel=new BroadcastChannel('pelagia-hero-preview:'+heroVersion+':'+(new URLSearchParams(location.search).get('channel')||'local'));
     channel.onmessage=({data})=>{
       if(!game?.acceptHero||paused||!data||!/^[0-9a-f]{32}$/.test(data.id)||!Number.isFinite(data.start))return;
       let style;

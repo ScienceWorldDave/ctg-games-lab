@@ -14,7 +14,7 @@ The sliders show dimensions in metres on the straight, resting mesh. The turtle 
 
 Paint the ray from above. The turtle UV map has the head above the shell and the four flippers in swimming position. Each flipper includes its joint. The separate belly on the right includes the rim around its edge.
 
-The shark body is shown from the side. Its design repeats on the other flank. Paint the forked tail on the left, the two dorsal fins above the body and the remaining fins below. The small pelvic and large pectoral fins have separate left and right shapes. Each fin uses the same paint on both faces. Paint can reach right up to the five dark gill slits.
+The shark body opens out from the side so the top edge of the shape reaches the spine and the bottom edge reaches the middle of the belly. Its design repeats on the other flank. Paint the forked tail on the left, the two dorsal fins above the body and the remaining fins below. The small pelvic and large pectoral fins have separate left and right shapes. Each fin uses the same paint on both faces. Paint can reach right up to the five dark gill slits.
 
 Drag the swimming preview in any direction with a finger or mouse to inspect your work. From the initial view, drag up to see the underside. The projector follows your rotation while the painting surface stays put. You can also focus the preview and use the arrow keys to rotate or Home to restore the view. **Reset** restores both shape and view while keeping the paint. When released, the animal turns back into its swim.
 

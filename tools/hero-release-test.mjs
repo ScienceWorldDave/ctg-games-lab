@@ -7,7 +7,7 @@ import {once} from 'node:events';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {createHero,heroes,swimTime} from '../dist/hero-model.js';
-import {charts,paintBytes,duration,design,heroVersion,turtleChart,sharkChart} from '../dist/hero-design.js';
+import {charts,paintBytes,duration,design,heroVersion,turtleChart,sharkChart,sharkBody} from '../dist/hero-design.js';
 import {whaleShark} from '../dist/pelagia-whale.js';
 import {seaTurtle} from '../dist/pelagia-turtle.js';
 import {frames,project,offAxis} from '../dist/spatial.js';
@@ -44,6 +44,22 @@ for(const reduced of [false,true]){
   const shark=createHero('shark',reduced);
   assert.deepEqual(shark.uv,whaleShark(reduced,sharkChart()).uv);
   assert(shark.uv.every(x=>x>0&&x<1));
+  // Measure actual surface distance on the upper back. A planar side UV
+  // collapses the last few strips to nearly zero pixels at the spine.
+  const {base,uv}=shark,{start,end,nx}=shark.islands[0];
+  const target=sharkBody.width/charts.shark.span;
+  assert.equal(nx%4,0);
+  for(let row=start;row<end;row+=nx+1){
+    for(let i=0;i<nx/2;i++){
+      const a=row+i,b=row+nx-i;
+      assert.equal(uv[2*a],uv[2*b]);
+      assert.equal(uv[2*a+1],uv[2*b+1]);
+      if(i<nx*.4)continue;
+      const arc=Math.hypot(base[3*a]-base[3*a+3],base[3*a+1]-base[3*a+4]);
+      const pixels=(uv[2*a+1]-uv[2*a+3])*charts.shark.height;
+      assert(Math.abs(pixels-arc*target)<.01,'Uneven texel density across the shark’s back');
+    }
+  }
   const boxes=new Map();
   for(const {part,side,start,end} of shark.islands){
     const name=part+side;

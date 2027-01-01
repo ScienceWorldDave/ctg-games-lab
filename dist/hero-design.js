@@ -17,7 +17,7 @@ export const heroes=[
     {key:'tail',label:'Tail height',metres:3.609,min:.25,max:1.75}
   ]}
 ];
-export const duration=6200,heroVersion='heroes-3';
+export const duration=6200,heroVersion='heroes-4';
 export const charts={
   ray:{width:1536,height:1536,span:5.92,center:1.18},
   shark:{width:2304,height:1152,span:13.25,center:.32},
@@ -44,36 +44,59 @@ export function planarUV(id,p,stride=3){
   return uv;
 }
 
-// Keep the original high-resolution side projection on both flanks.
-// Each fin gets a separate silhouette. The two faces of a blade share
-// its design, with the span parameter opening up the foreshortened fins.
-export const sharkBody={left:222,top:110,width:2048,height:768};
+// Walk each rest-pose cross section from the side to the spine and belly.
+// A side projection alone loses all its vertical resolution at the spine.
+// Leave the central strip aligned with the separate eye and gill geometry,
+// then measure distance along the skin. Both flanks share the same paint.
+function sharkFlank(points,nx,ny){
+  const heights=new Float32Array(points.length),quarter=nx/4;
+  for(let row=0;row<=ny;row++){
+    const start=row*(nx+1),side=start+quarter;
+    heights[side]=heights[side+2*quarter]=points[side][1];
+    for(const dir of [-1,1]){
+      let extra=0;
+      for(let i=1;i<=quarter;i++){
+        const k=side+dir*i,[x,y]=points[k],[px,py]=points[k-dir];
+        const dy=Math.abs(y-py),arc=Math.hypot(x-px,dy);
+        const blend=Math.min(1,Math.max(0,((i-.5)/quarter-.4)*6));
+        extra+=blend*(arc-dy);
+        // Open the back fully and allow a little compression underneath.
+        heights[k]=heights[2*start+nx-k]=y+dir*extra*(dir>0?1:.68);
+      }
+    }
+  }
+  return heights;
+}
+
+// Each fin has its own silhouette. Both faces of a blade share its design.
+export const sharkBody={left:222,top:100,width:2048,height:768};
 export function sharkChart(){
   const {width,height,span,center}=charts.shark,scale=sharkBody.width/span;
   const coords=[],islands=[];
   function grid(part,kind,start,nx,ny,points){
     const side=part==='pectoral'||part==='pelvic'?Math.sign(points[0][0]):0;
-    islands.push({part,kind,side,start,end:start+points.length});
+    const flank=part==='body'&&kind===26?sharkFlank(points,nx,ny):null;
+    islands.push({part,kind,side,start,end:start+points.length,nx});
     for(let k=0;k<points.length;k++){
       const [,y,z]=points[k],t=z+6.4,v=Math.floor(k/(nx+1))/ny;
       let a,b;
       switch(part){
         case 'body':
           a=sharkBody.left+sharkBody.width/2-z*scale;
-          b=sharkBody.top+sharkBody.height/2+(center-y)*scale;
+          b=sharkBody.top+sharkBody.height/2+(center-(flank?.[k]??y))*scale;
           break;
         case 'top':case 'bottom':
           a=360-(t-10.76)*157;b=542-y*178;break;
         case 'dorsal':
-          a=1510-(t-4.87)*195;b=299-(y-.56)*195;break;
+          a=1480-(t-4.87)*166;b=234-(y-.56)*166;break;
         case 'second':
-          a=869-(t-8.51)*210;b=322-(y-.251)*210;break;
+          a=869-(t-8.51)*210;b=269-(y-.251)*210;break;
         case 'anal':
-          a=559-(t-8.76)*205;b=744+(-y-.195)*205;break;
+          a=559-(t-8.76)*205;b=786+(-y-.195)*205;break;
         case 'pelvic':
-          a=(side<0?861:1160)-(t-6.85)*193;b=763+165*v;break;
+          a=(side<0?861:1160)-(t-6.85)*193;b=804+165*v;break;
         case 'pectoral':
-          a=(side<0?1681:2223)-(t-2.92)*177;b=764+332*v;break;
+          a=(side<0?1681:2223)-(t-2.92)*177;b=804+304*v;break;
       }
       coords.push(a/width,b/height);
     }

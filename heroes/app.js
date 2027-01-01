@@ -1,4 +1,5 @@
 import {loadSheet,loadTextures,texturePixels,fillPaint} from './textures.js';
+import {heroVersion} from '../dist/hero-design.js';
 import {brushDiameter,brushPreview,defaultHardness,paintSegment} from '../dist/kiosk-brush.js';
 import {heroes,createHero} from './model.js';
 import {duration,prepare,viewport,front,rotateView,blendView} from './scene.js';
@@ -7,14 +8,14 @@ const $=id=>document.getElementById(id),body=document.body;
 const params=new URLSearchParams(location.search);
 const display=params.get('role')==='projector',installed=params.has('kiosk');
 const room=params.get('channel')||'local';
-const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('pelagia-heroes-v4:'+room):null;
+const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('pelagia-'+heroVersion+':'+room):null;
 const viewer=viewport($('swim')),editor=display?null:viewport($('paint'),true);
 const types={ray:'Mobula birostris',turtle:'Chelonia mydas',shark:'Rhincodon typus'};
 const palette={'Coral':'#ed584d','Orange':'#ff8c36','Sunshine':'#ffd54b','Lime':'#9cdc55',
   'Turquoise':'#19c398','Cyan':'#34c9eb','Blue':'#407dea','Purple':'#a279ed',
   'Pink':'#f076bf','White':'#f8f9ec','Ink':'#202436'};
 const preview=!installed&&!display&&typeof BroadcastChannel==='function'
-  ?new BroadcastChannel('pelagia-hero-preview:'+room):null;
+  ?new BroadcastChannel('pelagia-hero-preview:'+heroVersion+':'+room):null;
 let texture=null,view=front,projectionView=front,drag=null,submitting=false;
 let image,strength,projectorSeen=0,lastRevision=-1;
 let hero,style,started,departure,waiting=0,lastTouch=Date.now(),activePointer;

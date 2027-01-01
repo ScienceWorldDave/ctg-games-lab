@@ -10,9 +10,11 @@ To see the handoff in a browser, keep [Pelagia](https://scienceworlddave.github.
 
 ## Shape and paint
 
-The sliders show dimensions in metres on the straight, resting mesh. The turtle flipper measurement follows the shoulder-to-tip joint chain. Manta wing depth is the front-to-back chord at 48% of the distance to the wingtip. Tail length starts where the free tail leaves the disc. **Reset** restores the default shape and keeps the paint.
+The sliders show dimensions in metres on the straight, resting mesh. The turtle flipper measurement follows the shoulder-to-tip joint chain. Manta wing depth is the front-to-back chord at 48% of the distance to the wingtip. Tail length starts where the free tail leaves the disc.
 
-Paint the ray from above or the shark from the side. The shark repeats the design on the opposite flank. The turtle shows its UV map. The two large islands are the upper shell and belly, with the shell rim and joints below. The right column shows the head and neck, both front flippers, then the rear pair. **Turn over** reveals the belly in the moving preview. Edits stay attached while the animal swims.
+Paint the ray from above or the shark from the side. The shark repeats the design on the opposite flank. The turtle shows its UV map. The two large islands are the upper shell and belly, with the shell rim and joints below. The right column shows the head and neck, both front flippers, then the rear pair.
+
+Drag the swimming preview in any direction with a finger or mouse to inspect your work. From the initial view, drag up to see the underside. The projector follows your rotation while the painting surface stays put. You can also focus the preview and use the arrow keys to rotate or Home to restore the view. **Reset** restores both shape and view while keeping the paint. When released, the animal turns back into its swim.
 
 Choose a colour and a texture, then brush or tap with **Fill** to cover the whole animal. **Erase** reveals its original markings. Turtle eyes and mouth and shark eyes, mouth and gill slits stay visible. The brush uses a fixed feathered edge. Three idle minutes clear an unfinished design.
 

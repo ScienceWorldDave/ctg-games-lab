@@ -1,7 +1,7 @@
 import {tile,textures,texturePixels} from './textures.js';
 import {brushDiameter,brushPreview,defaultHardness,paintSegment} from '../dist/kiosk-brush.js';
 import {heroes,createHero} from './model.js';
-import {duration,prepare,viewport} from './scene.js';
+import {duration,prepare,viewport,front,rotateView,blendView} from './scene.js';
 
 const $=id=>document.getElementById(id),body=document.body;
 const params=new URLSearchParams(location.search);
@@ -15,7 +15,7 @@ const palette={'Coral':'#ed584d','Orange':'#ff8c36','Sunshine':'#ffd54b','Lime':
   'Pink':'#f076bf','White':'#f8f9ec','Ink':'#202436'};
 const preview=!installed&&!display&&typeof BroadcastChannel==='function'
   ?new BroadcastChannel('pelagia-hero-preview:'+room):null;
-let texture='Solid',turn=0,flipped=false,submitting=false;
+let texture='Solid',view=front,projectionView=front,drag=null,submitting=false;
 let image,strength,projectorSeen=0,lastRevision=-1;
 let hero,style,started,departure,waiting=0,lastTouch=Date.now(),activePointer;
 let mode='brush',colour=palette.Coral,trace,previous,dirty=false,update=false;
@@ -53,12 +53,12 @@ function send(force=false){
   if(display||!bus||Date.now()-projectorSeen>15000)return;
   if(!hero){bus.postMessage({type:'idle'});lastRevision=-1;return;}
   const paint=force||lastRevision!==hero.revision?image:null;
-  bus.postMessage({type:'design',id:hero.id,style,started,departure,flipped,paint,revision:hero.revision});
+  bus.postMessage({type:'design',id:hero.id,style,started,departure,view,paint,revision:hero.revision});
   lastRevision=hero.revision;
 }
 function reset(){
   waiting++;hero=null;departure=0;started=0;activePointer=trace=previous=null;
-  image=strength=null;flipped=false;turn=0;dirty=false;
+  image=strength=drag=null;view=projectionView=front;dirty=false;
   $('cursor').hidden=true;
   show(display?'projector':'pick');viewer.draw(null);send();
 }
@@ -84,7 +84,9 @@ if(bus)bus.onmessage=async({data})=>{
   const token=++waiting;
   const obj=await asset(data.id);
   if(token!==waiting)return;
-  hero=obj;style=data.style;started=data.started;departure=data.departure;flipped=data.flipped;
+  view=data.view??front;
+  if(!hero||data.started!==started||data.departure)projectionView=view;
+  hero=obj;style=data.style;started=data.started;departure=data.departure;
   if(data.paint){obj.ink.putImageData(data.paint,0,0);obj.revision++;obj.sourceRevision=data.revision;}
 };
 function changed(){
@@ -117,14 +119,13 @@ async function choose(spec){
   try{obj=await asset(spec.id);}
   catch{assets.delete(spec.id);notify('The animal could not load. Please try again.');return;}
   if(token!==waiting)return;
-  hero=obj;style={};flipped=false;turn=0;started=Date.now();departure=0;
+  hero=obj;style={};view=front;started=Date.now();departure=0;
   image=hero.ink.createImageData(hero.width,hero.height);
   strength=new Uint8Array(hero.width*hero.height);
   hero.ink.clearRect(0,0,hero.width,hero.height);hero.revision++;
   lastRevision=-1;
   $('name').textContent=spec.name.toLowerCase();
   $('angle').textContent=spec.id==='shark'?'Side view · both sides':spec.id==='turtle'?'UV map · shell, belly, head & flippers':'Top view';
-  $('turn').hidden=spec.id!=='turtle';$('turn').textContent='Turn over';
   $('sliders').replaceChildren();
   for(const {label,key,min,max,metres} of spec.controls){
     const el=document.createElement('label');
@@ -143,6 +144,32 @@ async function choose(spec){
   tool('brush');select($('colors').firstElementChild);
   show('paint');changed();editor.draw(hero,style);send();
 }
+function enableRotation(canvas){
+  canvas.tabIndex=0;
+  canvas.oncontextmenu=e=>e.preventDefault();
+  canvas.onpointerdown=e=>{
+    if(drag||!hero||departure||submitting||e.button!==0)return;
+    canvas.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+  };
+  canvas.onpointermove=e=>{
+    if(e.pointerId!==drag?.id)return;
+    const radians=Math.PI*1.6/Math.min(canvas.clientWidth,canvas.clientHeight);
+    view=rotateView(view,(e.clientX-drag.x)*radians,(e.clientY-drag.y)*radians);
+    drag.x=e.clientX;drag.y=e.clientY;update=true;
+  };
+  canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
+    if(e.pointerId===drag?.id)drag=null;
+  };
+  canvas.onkeydown=e=>{
+    if(!hero||departure||submitting)return;
+    const step=Math.PI/12;
+    const delta={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
+    if(!delta&&e.key!=='Home')return;
+    e.preventDefault();
+    view=delta?rotateView(view,...delta):front;update=true;
+  };
+}
 function init(){
   for(const spec of heroes){
     const b=document.createElement('button');b.className='card '+spec.id;
@@ -155,18 +182,18 @@ function init(){
   }
   for(const b of $('modes').children)b.onclick=()=>tool(b.dataset.mode);
   $('back').onclick=reset;
-  $('reset').onclick=()=>{for(const el of $('sliders').querySelectorAll('input')){el.value=el.defaultValue;el.oninput();}};
+  enableRotation($('swim'));
+  $('reset').onclick=()=>{
+    view=front;drag=null;
+    for(const el of $('sliders').querySelectorAll('input')){el.value=el.defaultValue;el.oninput();}
+  };
   for(const name of textures){
     const b=document.createElement('button');b.title=name;b.setAttribute('aria-label',name);
     b.onclick=()=>pattern(name);$('textures').append(b);
   }
-  $('turn').onclick=()=>{
-    flipped=!flipped;update=true;
-    $('turn').textContent=flipped?'Show shell':'Turn over';
-  };
   $('release').onclick=async()=>{
     if(!hero||departure||submitting)return;
-    finish();submitting=true;$('studio').inert=true;
+    finish();drag=null;submitting=true;$('studio').inert=true;
     const button=$('release'),label=button.firstChild;
     label.textContent='Checking Room 3…';
     const design={style:{species:hero.id,...style},pixels:image.data};
@@ -273,9 +300,8 @@ function run(ms){
     if(update&&ms-lastSent>=80){send();lastSent=ms;}
   }
   if(ms-lastDraw>(viewer.gpu?12:30)){
-    const target=flipped?Math.PI:0;
-    turn+=(target-turn)*(1-Math.exp(-Math.min(ms-lastDraw,80)/145));
-    viewer.draw(hero,style,(now-started)/1000,elapsed,turn);lastDraw=ms;
+    if(display)projectionView=blendView(projectionView,view,1-Math.exp(-(ms-lastDraw)/50));
+    viewer.draw(hero,style,(now-started)/1000,elapsed,display?projectionView:view);lastDraw=ms;
   }
 }
 if(display){

@@ -35,11 +35,11 @@
   <section class="edit">
    <div class="head">
     <h2>Shape your <span id="name"></span></h2>
-    <button id="reset" title="Reset shape"><svg><use href="#reset-mark"/></svg>Reset</button>
+    <button id="reset" title="Reset shape and view"><svg><use href="#reset-mark"/></svg>Reset</button>
    </div>
    <div id="tank">
-    <div id="stage"><canvas id="swim" aria-label="Swimming preview"></canvas></div>
-    <button id="turn" hidden>Turn over</button>
+    <div id="stage"><canvas id="swim" aria-label="Swimming preview" aria-describedby="rotate-hint"></canvas></div>
+    <span id="rotate-hint">Drag to rotate</span>
    </div>
    <div id="sliders"></div>
   </section>

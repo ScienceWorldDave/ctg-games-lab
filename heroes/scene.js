@@ -11,6 +11,29 @@ export const views={
 };
 
 const {sin,cos,min,max,floor,ceil}=Math;
+
+// Compose each drag about the screen axes. A finger keeps moving the
+// near side with it, even after crossing a pole or turning upside down.
+export const front=[0,0,0,1];
+function normalized(x,y,z,w){
+  const length=Math.hypot(x,y,z,w);
+  return [x/length,y/length,z/length,w/length];
+}
+export function rotateView([x,y,z,w],dx,dy){
+  const angle=Math.hypot(dx,dy);
+  if(!angle)return [x,y,z,w];
+  const k=sin(angle/2)/angle,a=dy*k,b=dx*k,c=cos(angle/2);
+  return normalized(c*x+a*w+b*z,c*y+b*w-a*z,c*z+a*y-b*x,c*w-a*x-b*y);
+}
+export function blendView(from,to,t){
+  if(t<=0)return from;
+  if(t>=1||from===to)return to;
+  // Opposite quaternion signs describe the same view. Take the short arc.
+  const dot=from.reduce((s,v,i)=>s+v*to[i],0);
+  const k=dot<0?-t:t;
+  return normalized(...from.map((v,i)=>v*(1-t)+to[i]*k));
+}
+
 export function chart(id,p){
   const {span,center,aspect}=views[id],uv=new Float32Array(p.length/3*2);
   for(let i=0,k=0;i<p.length;i+=3,k+=2){
@@ -22,7 +45,7 @@ export function chart(id,p){
 
 // Screen X, screen Y and signed camera depth. Positive depth faces the eye.
 // The editor is orthographic. Its inverse is also used for touch hit testing.
-export function camera(id,xyz,out,w,h,time,elapsed=0,values={},turn=0){
+export function camera(id,xyz,out,w,h,time,elapsed=0,values={},view=front){
   if(time===null){
     let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
     for(let i=0;i<xyz.length;i+=3){
@@ -42,7 +65,7 @@ export function camera(id,xyz,out,w,h,time,elapsed=0,values={},turn=0){
   // Accelerate on the first beat, then cruise with a gentle pull on each stroke.
   const s=(u-.15*(1-Math.exp(-u/.15)))/.85019;
   const dive=s*s*(3-2*s),power=sin(Math.PI*u);
-  const angle=spec.angle+.12*sin(.88*time)+.12*power+turn*(1-dive);
+  const angle=spec.angle+.12*sin(.88*time)+.12*power;
   const tilt=spec.tilt+.12*sin(time*.62)-.12*sin(u*5);
   const a=cos(tilt),b=sin(tilt),c=cos(angle),d=sin(angle);
   const roll=.045*sin(.91*time)+.035-.37*power,e=cos(roll),f=sin(roll);
@@ -52,13 +75,28 @@ export function camera(id,xyz,out,w,h,time,elapsed=0,values={},turn=0){
   // so a wing beat never makes the camera zoom in and out.
   const reach=ray?max(1,values.span??1):max(1,(values.flippers??1)*.83+(values.width??1)*.17, .86*(values.length??1));
   const fit=shark?max(1,values.length??1,.87*(values.tail??1)):reach;
-  const scale=min(w*.79,h*(shark?1.96:ray?.99:1.13))*(1-.27*s)/spec.width/fit;
+  let scale=min(w*.79,h*(shark?1.96:ray?.99:1.13))*(1-.27*s)/spec.width/fit;
+  // Return to the swim heading during the first propulsive stroke.
+  const t=min(1,max(0,elapsed/1550));
+  const [qx,qy,qz,qw]=blendView(view,front,t*t*(3-2*t));
+  const xx=1-2*(qy*qy+qz*qz),xy=2*(qx*qy-qw*qz),xz=2*(qx*qz+qw*qy);
+  const yx=2*(qx*qy+qw*qz),yy=1-2*(qx*qx+qz*qz),yz=2*(qy*qz-qw*qx);
+  const zx=2*(qx*qz-qw*qy),zy=2*(qy*qz+qw*qx),zz=1-2*(qx*qx+qy*qy);
+  // Leave room for the extended tail when tilted vertically. Fit to
+  // the stroke envelope, never to the changing bounds of one frame.
+  if(qx||qy||qz){
+    const radius=ray?max(3*(values.span??1),1.15+2.39*(values.tail??1)):
+      shark?Math.hypot(6.4*(values.length??1),2.25*(values.tail??1)):1.1*fit;
+    const tilt=shark?Math.abs(yx)+.14*Math.abs(yz):Math.hypot(yx,yz);
+    scale=min(scale,.43*h/radius+scale*max(0,1-tilt*2.5),.43*w/radius);
+  }
   for(let i=0;i<xyz.length;i+=3){
     const x=xyz[i],y=xyz[i+1],z=xyz[i+2]-(ray?.55:0);
     const along=b*x-a*z,across=a*x+b*z,up=c*y-d*across;
-    out[i]=ox+(along*e-up*f)*scale;
-    out[i+1]=oy-(up*e+along*f)*scale;
-    out[i+2]=c*across+d*y;
+    const right=along*e-up*f,top=up*e+along*f,depth=c*across+d*y;
+    out[i]=ox+(xx*right+xy*top+xz*depth)*scale;
+    out[i+1]=oy-(yx*right+yy*top+yz*depth)*scale;
+    out[i+2]=zx*right+zy*top+zz*depth;
   }
 }
 
@@ -292,7 +330,7 @@ export function viewport(canvas,edit=false){
   const ctx=!gl&&canvas.getContext('2d'),surface={},touch={};
   let points,side,w,h,projection;
   if(gl)canvas.addEventListener('webglcontextrestored',()=>{render=gpu(gl);active=null;});
-  function draw(hero,values,time=null,elapsed=0,turn=0){
+  function draw(hero,values,time=null,elapsed=0,view=front){
     const ratio=window.devicePixelRatio||1;
     const rw=canvas.clientWidth,rh=canvas.clientHeight;
     if(!rw||!rh)return;
@@ -313,7 +351,7 @@ export function viewport(canvas,edit=false){
           points[i+1]=h/2+(uv[j+1]-.5)*height*fit;
           points[i+2]=0;
         }
-      }else camera(id,mesh.pose(values,time===null?null:swimTime(id,time,elapsed)),points,w,h,time,elapsed,values,turn);
+      }else camera(id,mesh.pose(values,time===null?null:swimTime(id,time,elapsed)),points,w,h,time,elapsed,values,view);
       if(edit){
         side=dimensions(points,w,h)*(id==='turtle'?.4:1);projection=null;
         raster(touch,w,h,points,uv,mesh.indices,width,height);

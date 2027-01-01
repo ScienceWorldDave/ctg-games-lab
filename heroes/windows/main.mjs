@@ -6,7 +6,12 @@ import {fileURLToPath} from 'node:url';
 import {displays,startHost} from './host.mjs';
 import {readBrushSize} from './kiosk-settings.mjs';
 
+const maintenance='--pelagia-close-for-maintenance';
 if(!app.requestSingleInstanceLock())app.exit(0);
+else if(process.argv.includes(maintenance))app.exit(0);
+else app.on('second-instance',(_event,argv)=>{
+  if(argv.includes(maintenance))app.quit();
+});
 app.commandLine.appendSwitch('disable-pinch');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');

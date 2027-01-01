@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VisVis · Gallery control</title>
+<link rel="stylesheet" href="/control/panel.css">
+<script defer src="/control/panel.js"></script>
+</head>
+<body>
+<header><div class="frame bar">
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="7" fill="#b9f17b"/><path d="M7 8l5 13 5-13m-1 6 3 7 5-13" fill="none" stroke="#132525" stroke-width="2.5"/></svg>VisVis <span>/</span> <span>Gallery control</span></div>
+  <button disabled id="setup">Setup</button>
+</div></header>
+<main class="frame">
+<div class="bar heading"><div><h1>Gallery mode</h1><p id="scope">Loading local settings…</p></div>
+<button disabled id="check">Check connections</button></div>
+<section class="modes" aria-label="Switch gallery mode">
+  <button disabled id="molly">
+    <svg viewBox="0 0 180 90" aria-hidden="true"><path d="M0 90L58 24l26 30 28-43 68 79M18 90l49-39 23 22 24-32 66 49M50 90l18-17 20 14 28-22 45 25"/><circle cx="150" cy="21" r="13"/></svg>
+    <span>Switch to</span>Molly mode
+  </button>
+  <button disabled id="pelagia">
+    <svg viewBox="0 0 180 90" aria-hidden="true"><path d="M0 45Q33 11 79 34T180 22M0 60Q33 26 79 49T180 37M0 75Q33 41 79 64T180 52M0 90Q33 56 79 79T180 67"/><circle cx="94" cy="15" r="6"/><circle cx="110" cy="4" r="3"/></svg>
+    <span>Switch to</span>Pelagia mode
+  </button>
+</section>
+<div class="notice" role="status"><i></i><span id="message">Waiting for VisVis…</span><time id="time"></time></div>
+<div class="bar"><h2>Computers</h2><span class="muted">Updates use Wi-Fi on the selected PC.</span></div>
+<section class="list" id="machines" aria-label="Computers"></section>
+<div class="bar"><h2>Delta timeline</h2><button disabled id="probe">Read playhead</button></div>
+<section class="list" id="deltaRow"></section>
+<p class="foot">Check connections reads status only. Each switch checks the selected equipment, changes the stations, then cues Delta if enabled.</p>
+</main>
+<dialog id="settings" aria-labelledby="title">
+<div class="bar"><h2 id="title">Gallery setup</h2><button id="cancel">Cancel</button></div>
+<p>Run <b>Set up station.cmd</b> on each PC first. Verify the PM2 name and ID there. Fish defaults to 0 and Audio to 1. Use a dedicated app for custom PCs.</p>
+<label class="toggle"><input id="projection" type="checkbox">Select Pelagia in Live and wait for a rendered frame before switching stations</label>
+<div id="pairs"></div>
+<button id="add">+ Add computer</button>
+<hr>
+<div class="bar"><h3>DeltaServer</h3><label class="toggle"><input type="checkbox" id="enabled">Include in both modes</label></div>
+<div class="grid">
+<label>Leader IPv4<input id="host" placeholder="Wired LAN address"></label>
+<label>Control<select id="protocol"><option value="tcp">External TCP</option><option value="http">Web Service</option></select></label>
+<label>Port<input id="port" type="number" min="1" max="65535"></label>
+<label>Timeline<input id="timeline" type="number" min="1" max="32"></label>
+<label>Frames / second<input id="fps" type="number" min="1" max="120" step="any"></label>
+<label>Molly timecode<input id="mollyTime" placeholder="HH:MM:SS:FF"></label>
+<label>Pelagia timecode<input id="pelagiaTime" placeholder="HH:MM:SS:FF"></label>
+<label class="toggle"><input id="play" type="checkbox">Play after seek</label>
+</div>
+<p>Use the show’s frame rate. Save with Delta unticked to try Read playhead before enabling it. Web Service needs a whole-number frame rate.</p>
+<div class="bar save"><span role="alert" id="warning"></span><button id="save">Save setup</button></div>
+</dialog>
+</body></html>

@@ -79,6 +79,13 @@ for (const [name, target] of Object.entries(installationFiles)) {
     if (error.code !== 'EEXIST') throw error;
   }
 }
+// Local control never enters dist/ or the static preview.
+const control=path.join(destination,'gallery-control');
+mkdirSync(control,{recursive:true});
+for(const name of ['panel.cjs','manager.cjs','link.cjs','update.cjs','delta.cjs','index.html','panel.js','panel.css','README.md']){
+  copyFileSync(path.join(source,'gallery-control',name),path.join(control,name));
+}
+writeFileSync(path.join(control,'checkout.json'),JSON.stringify({checkout:source}));
 console.log('Gallery files installed in ' + destination);
 for (const name of ['Pair Room 2.cmd','Allow Room 2.cmd','Pair Heroes.cmd','Allow Heroes.cmd','pair-room2.mjs']) {
   const target=path.join(destination,name.endsWith('.cmd')?'.':'tools',name);

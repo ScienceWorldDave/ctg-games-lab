@@ -1,5 +1,5 @@
 // Loopback relay. Only the gallery page advances the game.
-export function operatorRelay(io,hub) {
+export function operatorRelay(io,hub,control={}) {
   const operators=new Set();
   const outputs=new Set();
   let output={mode:'games'};
@@ -12,6 +12,14 @@ export function operatorRelay(io,hub) {
   };
   const broadcast=(event,data)=>{
     for(const res of operators)send(res,event,data);
+  };
+  // Only a recent, rendering Pelagia frame can confirm a handover.
+  let pelagiaPlaying=false;
+  control.status=()=>({online:!!active(),games:output.mode==='games',
+    playing:!!active()&&output.mode==='games'&&pelagiaPlaying});
+  control.select=()=>{
+    if(!active()||output.mode!=='games')throw Error('Open Live and verify the Web Render TOP first.');
+    if(!pelagiaPlaying)send(projection.res,'configure',JSON.stringify({game:'pelagia',paused:false}));
   };
   return async function relay(req,res) {
     const url=new URL(req.url,'http://127.0.0.1');
@@ -50,7 +58,7 @@ export function operatorRelay(io,hub) {
       const heartbeat=setInterval(()=>send(res,'heartbeat','null'),10000);
       if(isProjection){
         const old=projection;
-        projection={id,res};snapshot=null;lastFrame=0;controller=null;
+        projection={id,res};pelagiaPlaying=false;lastFrame=0;snapshot=null;lastFrame=0;controller=null;
         old?.res.end();
         io.attach(res);
         send(res,'osc',String(io.status().config.enabled));
@@ -116,6 +124,7 @@ export function operatorRelay(io,hub) {
     if(route.endsWith('/state')){
       if(projection?.id!==data.id||typeof data.frame!=='object'||!data.frame)return end(409);
       lastFrame=Date.now();
+      pelagiaPlaying=data.school?.playing===true;
       snapshot=operators.size&&data.frame.time!=null?JSON.stringify(data.frame):null;
       if(snapshot)broadcast('frame',snapshot);
       const state=hub?.frame(data.id,output.mode==='games'?data.school:null);

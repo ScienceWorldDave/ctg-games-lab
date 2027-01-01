@@ -10,6 +10,7 @@ Run node tools/build-preview.mjs and serve _site over HTTP to test the lab and k
 Clone once on each computer into a separate source folder, e.g. from C:\CTG run
 `git clone https://github.com/ScienceWorldDave/ctg-games-lab.git ctg-games-lab`.
 
+* [VisVis gallery control](gallery-control/README.md) — switch between Molly and Pelagia, cue Delta and update one computer at a time on the gallery LAN.
 * Pelagia Heroes — see [HEROES.md](HEROES.md) for touchscreen setup and pairing with Room 3. The browser preview is at `/heroes/`.
 * Room 2 — exit the kiosk first. In the checkout run **Update Room 2.cmd**. It pulls main and uses the installed Electron runtime to refresh C:\CTG\Pelagia-Room2. Pass another installation path as the first argument if needed. Start Room 2.cmd from the installation. Preserve the runtime and station.json. See ROOM2.md for first-time setup.
 * Pelagia Audio — close the player and run **Update Pelagia Audio.cmd** from the checkout. It pulls main and installs the prebuilt Windows player and recordings in C:\CTG\Pelagia-Audio. See [audio setup and score editing](pelagia-audio/README.md).

@@ -1,6 +1,6 @@
 // Metres, Y up, nose along -Z. Keep vertex order constant from the
 // orthographic painting pose through every frame of the hero's departure.
-import {heroes,turtleChart,planarUV} from './hero-design.js';
+import {heroes,turtleChart,sharkChart,planarUV} from './hero-design.js';
 export {heroes};
 import {manta} from './pelagia-mesh.js';
 import {seaTurtle,previewTurtle} from './pelagia-turtle.js';
@@ -112,7 +112,8 @@ export function createHero(id,reduced=false){
   const spec=heroes.find(h=>h.id===id);
   if(!spec)throw new RangeError('Unknown Pelagia hero '+id);
   const [build,deform]=rigs.get(id);
-  const mesh=build(reduced,id==='turtle'?turtleChart():undefined),out=new Float32Array(mesh.vertices.length/10*3);
+  const chart=id==='turtle'?turtleChart():id==='shark'?sharkChart():undefined;
+  const mesh=build(reduced,chart),out=new Float32Array(mesh.vertices.length/10*3);
   const settings={};
   function pose(values={},time=null,beat){
     for(const c of spec.controls){

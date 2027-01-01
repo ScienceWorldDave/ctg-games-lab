@@ -12,17 +12,19 @@ To see the handoff in a browser, keep [Pelagia](https://scienceworlddave.github.
 
 The sliders show dimensions in metres on the straight, resting mesh. The turtle flipper measurement follows the shoulder-to-tip joint chain. Manta wing depth is the front-to-back chord at 48% of the distance to the wingtip. Tail length starts where the free tail leaves the disc.
 
-Paint the ray from above or the shark from the side. The shark repeats the design on the opposite flank. The turtle UV map has the head above the shell and the four flippers in swimming position. Each flipper includes its joint. The separate belly on the right includes the rim around its edge.
+Paint the ray from above. The turtle UV map has the head above the shell and the four flippers in swimming position. Each flipper includes its joint. The separate belly on the right includes the rim around its edge.
+
+The shark body is shown from the side. Its design repeats on the other flank. Paint the forked tail on the left, the two dorsal fins above the body and the remaining fins below. The small pelvic and large pectoral fins have separate left and right shapes. Each fin uses the same paint on both faces. Paint can reach right up to the five dark gill slits.
 
 Drag the swimming preview in any direction with a finger or mouse to inspect your work. From the initial view, drag up to see the underside. The projector follows your rotation while the painting surface stays put. You can also focus the preview and use the arrow keys to rotate or Home to restore the view. **Reset** restores both shape and view while keeping the paint. When released, the animal turns back into its swim.
 
 Tap a colour for solid paint or a texture for its own colours. **Brush** and **Erase** work wherever any part of the circle touches the animal. With **Fill**, tap inside the animal to cover it. Turtle eyes and mouth and shark eyes, mouth and gill slits stay visible. Three idle minutes clear an unfinished design.
 
-Choose **Turtle**, **Shark** or **Manta** to borrow another animal's skin. On the matching animal, brushing with its own skin restores the original markings in place. Filling with it restores the whole skin. **Shell** paints the turtle's shell pattern on any animal. **Erase** always reveals the original skin.
+Choose **Turtle**, **Shark** or **Manta** to borrow another animal's skin. On the matching animal, brushing with its own skin restores the original markings in place. Filling with it restores the whole skin. **Erase** always reveals the original skin. The other textures are Circuit, Flannel, Fur, Tiger, Bark, Melon, Leaves and Flowers.
 
 ## Pair Heroes with Room 3
 
-1. While playback is stopped, update VisVis from Git using [the gallery install steps](README.md#shared-development-and-updates). Update Heroes from the same revision using the installer below. The higher resolution skins and new turtle UV map require both updates. Existing pairs can skip steps 2 and 3.
+1. While playback is stopped, update VisVis from Git using [the gallery install steps](README.md#shared-development-and-updates). Update Heroes from the same revision using the installer below. The shark and turtle UV maps require matching versions. Existing pairs can skip steps 2 and 3.
 2. On VisVis, run **Pair Heroes.cmd** from the installed gallery folder. Enter the wired VisVis and Heroes IPv4 addresses. The installer uses separate files and TCP port 8788 so the fish kiosk pairing stays intact.
 3. Run **Allow Heroes.cmd** as administrator on VisVis. Copy only `hero-station.json` to the Heroes PC beside **Start Heroes.cmd**. Keep `hero-receiver.json` on VisVis. Both contain a private pairing key and must stay outside the checkout.
 4. Restart the gallery server and reload the Web Render TOP with Pelagia running. Start Heroes with the projector connected. When paired, the kiosk waits for the projection to stage the paint and confirm the start time. If the room is busy or offline the visitor can retry without losing the design.

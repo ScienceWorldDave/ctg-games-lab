@@ -7,7 +7,7 @@ const $=id=>document.getElementById(id),body=document.body;
 const params=new URLSearchParams(location.search);
 const display=params.get('role')==='projector',installed=params.has('kiosk');
 const room=params.get('channel')||'local';
-const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('pelagia-heroes-v3:'+room):null;
+const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('pelagia-heroes-v4:'+room):null;
 const viewer=viewport($('swim')),editor=display?null:viewport($('paint'),true);
 const types={ray:'Mobula birostris',turtle:'Chelonia mydas',shark:'Rhincodon typus'};
 const palette={'Coral':'#ed584d','Orange':'#ff8c36','Sunshine':'#ffd54b','Lime':'#9cdc55',
@@ -127,8 +127,9 @@ async function choose(spec){
   hero.ink.clearRect(0,0,hero.width,hero.height);hero.revision++;
   lastRevision=-1;
   $('name').textContent=spec.name.toLowerCase();
-  $('angle').textContent=spec.id==='shark'?'Side view · both sides':spec.id==='turtle'?'UV map · body & belly':'Top view';
+  $('angle').textContent=spec.id==='shark'?'UV map · body & fins':spec.id==='turtle'?'UV map · body & belly':'Top view';
   $('belly-label').hidden=spec.id!=='turtle';
+  $('fin-labels').hidden=spec.id!=='shark';
   $('sliders').replaceChildren();
   for(const {label,key,min,max,metres} of spec.controls){
     const el=document.createElement('label');

@@ -1,4 +1,4 @@
-import {charts,duration} from '../dist/hero-design.js';
+import {charts,duration,sharkBody} from '../dist/hero-design.js';
 import {swimTime} from './model.js';
 export {duration};
 // The chart is the original, unmorphed mesh seen by the painter. The same
@@ -231,19 +231,58 @@ function unwrap(mesh,skin,detail,layer,width,height){
   atlas.putImageData(image,0,0);
   return {skin:atlas,locked,paintable};
 }
-export function sharkMask(width,height){
-  // Follow the actual five curved slits, lens and lip in the mirrored side chart.
-  const locked=new Uint8Array(width*height);
-  for(let i=0;i<locked.length;i++){
-    const x=(i%width+.5)*2048/width,y=(floor(i/width)+.5)*768/height;
-    if(x<1515||y<373||y>511)continue;
-    if(((x-1908)/13)**2+((y-451)/13)**2<1||x>1981&&y>433&&y<476)locked[i]=1;
-    if(y>=378&&y<=507)for(let k=0;k<5;k++){
-      const t=(y-380)/125;
-      if(Math.abs(x-(1558+38*k-11*t-13*sin(t*Math.PI)))<9)locked[i]=1;
+// Coordinates in the original side artwork. Only the near-black pixels
+// of each opening stay protected. Paint reaches its blue leading edge.
+export function sharkDetail(x,y,r,g,b){
+  if(x<1530||y<380||y>506)return false;
+  if(x<1713)return r<25&&g<35&&b<49;
+  return ((x-1908)/13)**2+((y-451)/13)**2<1||x>1981&&y>433&&y<476;
+}
+function unwrapShark(mesh,skin,layer,width,height){
+  const {uv,base,indices,islands}=mesh,n=width*height;
+  const points=base.slice(),source=chart('shark',base);
+  const {width:sw,height:sh}=sharkBody;
+  const raw=skin.getImageData(0,0,sw,sh).data;
+  for(const [index,{part,start,end,side}] of islands.entries()){
+    const prior=islands[index-1];
+    const pair=side&&prior?.part===part&&prior.side===side;
+    for(let i=start;i<end;i++){
+      points[3*i]=uv[2*i]*width;
+      points[3*i+1]=uv[2*i+1]*height;
+      points[3*i+2]=part==='body'?1:2;
+      // For paired fins sample halfway between the two foil surfaces.
+      // Sampling the lower surface alone picks up the belly behind it.
+      if(pair){
+        const a=2*i+1,b=2*(i-start+prior.start)+1;
+        source[a]=source[b]=(source[a]+source[b])*.5;
+      }
     }
   }
-  return locked;
+  const grid={projX:new Float32Array(n),projY:new Float32Array(n)};
+  raster(grid,width,height,points,source,indices,sw,sh);
+  const atlas=layer(width,height),image=atlas.createImageData(width,height),p=image.data;
+  const paintable=new Uint8Array(n),locked=new Uint8Array(n);
+  for(let i=0;i<n;i++){
+    if(grid.depth[i]<0)continue;
+    const x=min(sw-1,max(0,floor(grid.projX[i]*sw))),y=min(sh-1,max(0,floor(grid.projY[i]*sh)));
+    const j=4*(y*sw+x),k=4*i;
+    paintable[i]=1;
+    p[k]=raw[j];p[k+1]=raw[j+1];p[k+2]=raw[j+2];p[k+3]=255;
+    if(grid.depth[i]!==1)continue;
+    if(sharkDetail(x,y,p[k],p[k+1],p[k+2])){locked[i]=1;continue;}
+    // The side artwork includes the near fins. Continue the neighbouring
+    // belly over their footprints so no copy is left when a fin is painted.
+    const pelvic=x>748&&x<951,pectoral=x>1176&&x<1558;
+    if(!pelvic&&!pectoral)continue;
+    const edge=pelvic?479:472+.00049*(x-1440)**2;
+    if(y<edge-6)continue;
+    const weight=min(1,(y-edge+6)/8,pelvic?(951-x)/15:(1558-x)/18,pelvic?(x-748)/28:(x-1176)/76);
+    const u=1060+floor(81*sin(x*.014)),v=494+floor(28*min(1,max(0,(y-edge)/96)));
+    const idx=4*(u+v*sw);
+    for(let c=0;c<3;c++)p[k+c]+=weight*(raw[idx+c]-p[k+c]);
+  }
+  atlas.putImageData(image,0,0);
+  return {skin:atlas,locked,paintable};
 }
 export function prepare(id,mesh,image,face){
   const {uv}=mesh,{width,height}=charts[id];
@@ -266,7 +305,7 @@ export function prepare(id,mesh,image,face){
   }
   const result={id,mesh,uv,ink,skin,width,height,revision:0};
   if(id==='turtle')Object.assign(result,unwrap(mesh,skin,detail,layer,width,height));
-  if(id==='shark')result.locked=sharkMask(width,height);
+  if(id==='shark')Object.assign(result,unwrapShark(mesh,skin,layer,width,height));
   return result;
 }
 
@@ -363,10 +402,10 @@ export function viewport(canvas,edit=false){
     }
     if(!hero){active=null;return gl?render(null,w,h):ctx.clearRect(0,0,w,h);}
     const {mesh,uv,id,width,height,revision}=hero;
-    if(!edit||active!==hero||(id!=='turtle'&&active?.key!==JSON.stringify(values))){
+    if(!edit||active!==hero||(!hero.paintable&&active?.key!==JSON.stringify(values))){
       points??=new Float32Array(mesh.base.length);
       if(points.length!==mesh.base.length)points=new Float32Array(mesh.base.length);
-      if(edit&&id==='turtle'){
+      if(edit&&hero.paintable){
         const fit=.965*min(w/width,h/height);
         for(let i=0,j=0;i<points.length;i+=3,j+=2){
           points[i]=w/2+(uv[j]-.5)*width*fit;
@@ -375,7 +414,7 @@ export function viewport(canvas,edit=false){
         }
       }else camera(id,mesh.pose(values,time===null?null:swimTime(id,time,elapsed)),points,w,h,time,elapsed,values,view);
       if(edit){
-        side=dimensions(points,w,h)*(id==='turtle'?.4:1);projection=null;
+        side=dimensions(points,w,h)*(hero.paintable?.4:1);projection=null;
         raster(touch,w,h,points,uv,mesh.indices,width,height);
         hero.key=JSON.stringify(values);
       }

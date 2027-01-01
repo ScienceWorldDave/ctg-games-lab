@@ -59,8 +59,9 @@ const fins={
   top:[.665,.8,.313,.18,10.71,12.85,2.24],
   bottom:[.665,.66,.225,.11,10.71,12.25,1.37]
 };
-export function whaleShark(reduced=false){
+export function whaleShark(reduced=false,chart){
   const g=new Mesh(reduced);
+  g.chart=chart;g.part='body';
   g.grid(92,136,26,(u,v)=>{
     const a=(2*u-1)*PI,t=11.6*v*v*(2-v);
     return [...sideUV(t,a),smooth((-.25-cos(a)+.041*sin(3.6*t)+.029*sin(7*t+a)+.12*bell(t*.81))/.33)];
@@ -95,7 +96,9 @@ export function whaleShark(reduced=false){
 
   // Hydrofoil cross sections. Leading and trailing edges meet on both
   // sides. The thickness drops rapidly near the trailing margin.
-  function foil(rows,point,[x,y,w,h,fore,aft],lower){
+  function foil(rows,point,part,lower){
+    g.part=part;
+    const [x,y,w,h,fore,aft]=fins[part==='anal'?'second':part];
     for(const face of [-1,1]){
       g.grid(20,32,26,(u,v,p)=>[x+w*clamp((p[2]+half-fore)/(aft-fore)),y+h*v,lower(face,u,v)],(u,v)=>{
         const [span,fore,aft,thick,drop]=section(rows,v);
@@ -111,29 +114,30 @@ export function whaleShark(reduced=false){
           [.5,3.71,4.79,.101,-.775],[.8,4.47,5.24,.059,-1.16],
           [.95,5.01,5.35,.026,-1.479],[1,5.262,5.262,0,-1.581]],
       (r,z,d,y,u)=>[s*(.81+1.9*r),y+d+.11*u*r,z],
-      fins.pectoral,(face,u,v)=>face<0?.88-.32*v:.04);
+      'pectoral',(face,u,v)=>face<0?.88-.32*v:.04);
     foil([[0,6.85,7.95,.104,-.358],[.55,7.31,7.91,.082,-.559],
           [.88,7.72,8.04,.039,-.596],[1,8.02,8.02,0,-.62]],
-      (r,z,d,y)=>[s*(.291+.68*r),y+d,z],fins.pelvic,f=>f<0?.88:.24);
+      (r,z,d,y)=>[s*(.291+.68*r),y+d,z],'pelvic',f=>f<0?.88:.24);
   }
   // First and second dorsals, anal fin and the two unequal caudal lobes.
-  const upright=(rows,rect,s=1,white=0)=>foil(rows,(v,z,d,y)=>[d,s*y,z],rect,()=>white);
+  const upright=(rows,part,s=1,white=0)=>foil(rows,(v,z,d,y)=>[d,s*y,z],part,()=>white);
   upright([[0,4.87,7.04,.137,.56],[.24,5.18,6.76,.125,.915],
            [.54,5.62,6.695,.082,1.30],[.83,6.04,6.669,.053,1.65],
            [.95,6.33,6.58,.035,1.791],[1,6.478,6.478,0,1.818]],
-           fins.dorsal);
+           'dorsal');
   upright([[0,8.51,9.64,.087,.251],[.61,8.99,9.435,.049,.643],
-           [.92,9.23,9.432,.017,.821],[1,9.37,9.37,0,.849]],fins.second);
+           [.92,9.23,9.432,.017,.821],[1,9.37,9.37,0,.849]],'second');
   upright([[0,8.76,9.68,.069,.195],[.71,9.19,9.487,.037,.54],
-           [1,9.5,9.5,0,.686]],fins.second,-1,.22);
+           [1,9.5,9.5,0,.686]],'anal',-1,.22);
   upright([[0,10.76,11.68,.135,0],[.17,10.93,11.769,.14,.38],
            [.44,11.291,12.015,.108,1.029],[.76,12.027,12.482,.066,1.791],
            [.88,12.379,12.599,.046,2.007],[.92,12.477,12.704,.032,2.102],
-           [1,12.8,12.8,0,2.244]],fins.top);
+           [1,12.8,12.8,0,2.244]],'top');
   upright([[0,10.76,11.68,.135,0],[.25,10.99,11.752,.12,.363],
            [.58,11.384,11.987,.077,.842],[.89,11.899,12.205,.042,1.25],
-           [1,12.187,12.187,0,1.365]],fins.bottom,-1);
-  return g.finish();
+           [1,12.187,12.187,0,1.365]],'bottom',-1);
+  const mesh=g.finish();
+  return chart?Object.assign(mesh,chart.finish()):mesh;
 }
 
 // A seeded single-channel paint mask. Curved, broken bars separate columns

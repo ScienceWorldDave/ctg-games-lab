@@ -7,7 +7,8 @@ import {once} from 'node:events';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {createHero,heroes,swimTime} from '../dist/hero-model.js';
-import {paintBytes,duration,design,heroVersion,turtleChart} from '../dist/hero-design.js';
+import {charts,paintBytes,duration,design,heroVersion,turtleChart,sharkChart} from '../dist/hero-design.js';
+import {whaleShark} from '../dist/pelagia-whale.js';
 import {seaTurtle} from '../dist/pelagia-turtle.js';
 import {frames,project,offAxis} from '../dist/spatial.js';
 import {parseGallery} from '../dist/game.js';
@@ -15,7 +16,7 @@ import {heroRoutes} from '../dist/hero-routes.js';
 import {mantaNavigation} from '../dist/pelagia-navigation.js';
 import {entrance} from '../dist/school-migration.js';
 import {paintSegment} from '../dist/kiosk-brush.js';
-import {camera,sharkMask} from '../heroes/scene.js';
+import {camera,sharkDetail} from '../heroes/scene.js';
 import {fillPaint,texturePixels} from '../heroes/textures.js';
 import {client,encode} from '../gallery/school-link.mjs';
 
@@ -39,9 +40,32 @@ for(const {kind,part,start,end} of t.islands){
     }
   }
 }
-const mask=sharkMask(1024,384);
-for(const [x,y] of [[954,225],[998,226],[769,222],[788,222],[807,222],[826,222],[845,222]])assert(mask[x+y*1024]);
-assert(!mask[512+192*1024]);
+for(const reduced of [false,true]){
+  const shark=createHero('shark',reduced);
+  assert.deepEqual(shark.uv,whaleShark(reduced,sharkChart()).uv);
+  assert(shark.uv.every(x=>x>0&&x<1));
+  const boxes=new Map();
+  for(const {part,side,start,end} of shark.islands){
+    const name=part+side;
+    const box=boxes.get(name)??[Infinity,Infinity,-Infinity,-Infinity];
+    for(let k=start;k<end;k++){
+      const x=shark.uv[2*k]*charts.shark.width,y=shark.uv[2*k+1]*charts.shark.height;
+      box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],y);
+      box[2]=Math.max(box[2],x);box[3]=Math.max(box[3],y);
+    }
+    boxes.set(name,box);
+  }
+  assert.equal(boxes.size,10);
+  for(const [a,l] of boxes)for(const [b,r] of boxes)if(a!==b){
+    assert(l[2]<=r[0]+.01||r[2]<=l[0]+.01||l[3]<=r[1]+.01||r[3]<=l[1]+.01,a+' overlaps '+b);
+  }
+}
+for(const x of [1538,1576,1614,1652,1690]){
+  assert(sharkDetail(x,445,4,11,18));
+  assert(!sharkDetail(x+6,445,50,98,129),'Leading edge must accept paint');
+  assert(!sharkDetail(x-6,445,44,65,85),'Skin behind the slit must accept paint');
+}
+for(const x of [1908,1996])assert(sharkDetail(x,451,99,129,153));
 const ink=new Uint8ClampedArray(12),texture=Uint8ClampedArray.of(90,80,70,255,30,40,50,255,60,65,70,255);
 const surface={activeTexels:[0,1,2],visible:[1,0,1],projX:[0,1,2],projY:[0,0,0],diameter:5};
 paintSegment(surface,{before:ink.slice(),strength:new Uint8Array(3),texture,hardness:100},ink,[0,0],[2,0]);

@@ -473,7 +473,7 @@ void main(){
   if(heroShape.x>0.){
     vec4 pigment=texture(heroPaint,paintUV);
     bool protectedPart=kind>=33||(kind==32&&C.x<130.&&abs(C.z)<4.)||
-      (kind==27&&(L.z> -4.6||L.z< -6.2||abs(L.z+5.89)<.105));
+      (kind==27&&((L.z> -4.6&&C.g<.1)||L.z< -6.2||abs(L.z+5.89)<.105));
     if(!protectedPart){
       vec3 dye=pow(pigment.rgb,vec3(2.1));
       heroCoverage=pigment.a;

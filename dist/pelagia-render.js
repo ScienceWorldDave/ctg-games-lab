@@ -1,5 +1,5 @@
 import {heroSkins} from './hero-skins.js';
-import {turtleChart,planarUV,heroes} from './hero-design.js';
+import {turtleChart,sharkChart,planarUV,heroes} from './hero-design.js';
 import {turtlePose} from './pelagia-turtle-route.js';
 import {seaTurtle,turtleRig} from './pelagia-turtle.js';
 import {crab,crabShelters} from './pelagia-crabs.js';
@@ -154,7 +154,7 @@ export function pelagiaProjection(gl,room,program,layout){
     gl.enableVertexAttribArray(8);gl.vertexAttribPointer(8,2,gl.FLOAT,false,8,0);
     return mesh;
   }
-  const swimmer=heroMesh('shark',whaleShark()),crawler=upload(crab());
+  const swimmer=heroMesh('shark',whaleShark(false,sharkChart())),crawler=upload(crab());
   const turtle=heroMesh('turtle',seaTurtle(false,turtleChart()));
   const ray=heroMesh('ray',manta()),wave=upload(field(),[2]);
   for(const cam of cameras){

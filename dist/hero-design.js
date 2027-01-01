@@ -17,10 +17,10 @@ export const heroes=[
     {key:'tail',label:'Tail height',metres:3.609,min:.25,max:1.75}
   ]}
 ];
-export const duration=6200,heroVersion='heroes-2';
+export const duration=6200,heroVersion='heroes-3';
 export const charts={
   ray:{width:1536,height:1536,span:5.92,center:1.18},
-  shark:{width:2048,height:768,span:13.25,center:.32},
+  shark:{width:2304,height:1152,span:13.25,center:.32},
   turtle:{width:2304,height:1152}
 };
 export const paintBytes=id=>charts[id].width*charts[id].height*4;
@@ -42,6 +42,43 @@ export function planarUV(id,p,stride=3){
     uv[k+1]=.5+(id==='shark'?center-p[i+1]:p[i+2]-center)*width/height/span;
   }
   return uv;
+}
+
+// Keep the original high-resolution side projection on both flanks.
+// Each fin gets a separate silhouette. The two faces of a blade share
+// its design, with the span parameter opening up the foreshortened fins.
+export const sharkBody={left:222,top:110,width:2048,height:768};
+export function sharkChart(){
+  const {width,height,span,center}=charts.shark,scale=sharkBody.width/span;
+  const coords=[],islands=[];
+  function grid(part,kind,start,nx,ny,points){
+    const side=part==='pectoral'||part==='pelvic'?Math.sign(points[0][0]):0;
+    islands.push({part,kind,side,start,end:start+points.length});
+    for(let k=0;k<points.length;k++){
+      const [,y,z]=points[k],t=z+6.4,v=Math.floor(k/(nx+1))/ny;
+      let a,b;
+      switch(part){
+        case 'body':
+          a=sharkBody.left+sharkBody.width/2-z*scale;
+          b=sharkBody.top+sharkBody.height/2+(center-y)*scale;
+          break;
+        case 'top':case 'bottom':
+          a=360-(t-10.76)*157;b=542-y*178;break;
+        case 'dorsal':
+          a=1510-(t-4.87)*195;b=299-(y-.56)*195;break;
+        case 'second':
+          a=869-(t-8.51)*210;b=322-(y-.251)*210;break;
+        case 'anal':
+          a=559-(t-8.76)*205;b=744+(-y-.195)*205;break;
+        case 'pelvic':
+          a=(side<0?861:1160)-(t-6.85)*193;b=763+165*v;break;
+        case 'pectoral':
+          a=(side<0?1681:2223)-(t-2.92)*177;b=764+332*v;break;
+      }
+      coords.push(a/width,b/height);
+    }
+  }
+  return {grid,finish:()=>({uv:Float32Array.from(coords),islands})};
 }
 
 // Place the islands in a head-up silhouette, with the belly beside it.

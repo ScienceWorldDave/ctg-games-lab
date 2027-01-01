@@ -65,7 +65,8 @@ export function seaTurtle(reduced=false,chart){
   // Rounded marginal keel, cream plastron, soft shoulder and pelvic folds.
   const ivory=[.925,.864,.709],leather=[.435,.414,.335];
   g.part='belly';
-  g.grid(100,24,29,ivory,(u,v)=>{
+  // Match the rim's angular samples so the unwrapped edges meet exactly.
+  g.grid(120,24,29,ivory,(u,v)=>{
     const a=tau*u,r=sin(PI*v*.5);
     const p=shell(r*sin(a),r*cos(a),true);
     p[1]+=.011*max(0,cos(2*a))**3*v**4;

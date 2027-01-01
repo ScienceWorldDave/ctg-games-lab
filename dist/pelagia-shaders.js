@@ -468,6 +468,7 @@ void main(){
     if(length((L.zy-vec2(-.339,.021))*vec2(.91,1.))<.039*eyeScale){base=vec3(.006);emission*=.06;}
     spec=.27;gloss=29.;
   }
+  float heroCoverage=0.;
   if(heroFade>0.&&hash(floor(gl_FragCoord.xy))<heroFade)discard;
   if(heroShape.x>0.){
     vec4 pigment=texture(heroPaint,paintUV);
@@ -475,7 +476,8 @@ void main(){
       (kind==27&&(L.z> -4.6||L.z< -6.2||abs(L.z+5.89)<.105));
     if(!protectedPart){
       vec3 dye=pow(pigment.rgb,vec3(2.1));
-      base=mix(base,dye*(.74+.36*min(1.,dot(base,vec3(.33)))),pigment.a*.95);
+      heroCoverage=pigment.a;
+      base=mix(base,dye,heroCoverage);
       emission=mix(emission,.21*dye,pigment.a);
     }
   }
@@ -516,7 +518,7 @@ void main(){
       float edge=pow(sat(abs(L.x)/2.86),1.3);
       float pulse=.5+.5*cos(3.4*t-4.*abs(L.x)-L.z*1.8);
       float detail=1.-smoothstep(.03,.16,length(fwidth(L.xz*7.1)));
-      emission+=edge*vec3(.046,.48,.69)*spot(L.xz*7.1)*(.29+pulse)*detail;
+      emission+=(1.-heroCoverage)*edge*vec3(.046,.48,.69)*spot(L.xz*7.1)*(.29+pulse)*detail;
     }
   }
   if(kind==15||kind==20||kind==16){

@@ -16,6 +16,7 @@ import {mantaNavigation} from '../dist/pelagia-navigation.js';
 import {entrance} from '../dist/school-migration.js';
 import {paintSegment} from '../dist/kiosk-brush.js';
 import {camera,sharkMask} from '../heroes/scene.js';
+import {fillPaint,texturePixels} from '../heroes/textures.js';
 import {client,encode} from '../gallery/school-link.mjs';
 
 const room=parseGallery(readFileSync(new URL('../dist/CTGWalls.obj',import.meta.url),'utf8'));
@@ -27,9 +28,15 @@ assert(t.uv.every(x=>x>0&&x<1));
 for(const {kind,part,start,end} of t.islands){
   const coords=t.uv.subarray(2*start,2*end);
   for(let i=0;i<coords.length;i+=2){
-    if(kind===28)assert(coords[i]<.33);
-    if(part==='belly')assert(coords[i]>.33&&coords[i]<.66);
-    if(kind>=30)assert(coords[i]>.66);
+    const x=coords[i]*1536,y=coords[i+1]*768;
+    if(kind===28)assert(Math.abs(x-520)<202&&y>190&&y<710);
+    else if(part==='belly'||part==='rim')assert(x>1050&&x<1520);
+    else if(kind>=32)assert(Math.abs(x-520)<137&&y<180);
+    else{
+      const left=t.vertices[10*start]<0,fore=kind===30||kind===29&&t.vertices[10*start+2]<0;
+      assert(left?x<350:x>690);
+      assert(fore?y<375:y>525);
+    }
   }
 }
 const mask=sharkMask(1024,384);
@@ -39,7 +46,24 @@ const ink=new Uint8ClampedArray(12),texture=Uint8ClampedArray.of(90,80,70,255,30
 const surface={activeTexels:[0,1,2],visible:[1,0,1],projX:[0,1,2],projY:[0,0,0],diameter:5};
 paintSegment(surface,{before:ink.slice(),strength:new Uint8Array(3),texture,hardness:100},ink,[0,0],[2,0]);
 assert.deepEqual([...ink],[90,80,70,255,0,0,0,0,60,65,70,255]);
-console.log('Turtle chart registration, mirrored shark features and textured brush mask passed.');
+// A centre outside the silhouette must still reach its nearest texel.
+const outside={...surface,diameter:4},off=[-1.3,0];
+const swipe={before:ink.slice(),strength:new Uint8Array(3),texture:null,rgb:[255,0,125],hardness:65};
+assert(paintSegment(outside,swipe,ink,off,off));
+assert.deepEqual([...ink.slice(0,4)],[255,0,125,255]);
+assert(paintSegment(outside,{...swipe,erase:true,before:ink.slice(),strength:new Uint8Array(3)},ink,off,off));
+assert.equal(ink[3],0);
+const locked=[0,1,0];
+fillPaint(ink,locked,[255,0,125],texture,false);
+assert.deepEqual([...ink.slice(0,4)],[90,80,70,255]);
+assert.equal(ink[7],0);
+fillPaint(ink,locked,[255,0,125],null,false);
+assert.deepEqual([...ink.slice(0,4)],[255,0,125,255]);
+assert.equal(ink[7],0);
+for(const {id} of heroes)assert.equal(texturePixels({native:id},{id}),null);
+fillPaint(ink,locked,null,null,true);
+assert(ink.every(x=>x===0));
+console.log('Anatomical UVs, edge strokes, protected features, untinted fills and native restoration passed.');
 
 for(const spec of heroes){
   const {id}=spec,style=settings(spec,'max'),joins=new Set();

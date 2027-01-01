@@ -174,6 +174,27 @@ export function paintSurface({mesh,uv,width,height},points,ratio){
   return {activeTexels:indices.subarray(0,count),projX:surface.projX,projY:surface.projY};
 }
 
+// The UV editor is already flat. Reuse the island mask from the unwrap
+// and visit only rows touched by the brush, without projecting the mesh again.
+function chartSurface({width,height,paintable},w,h,ratio){
+  const size=width*height,step=.965*min(w/width,h/height)*ratio;
+  const left=(w*ratio-step*width)/2,top=(h*ratio-step*height)/2;
+  const projX=new Float32Array(size),projY=new Float32Array(size);
+  const indices=new Uint32Array(size),rows=new Uint32Array(height+1);
+  let n=0;
+  for(let y=0,i=0;y<height;y++){
+    rows[y]=n;
+    for(let x=0;x<width;x++,i++)if(paintable[i]){
+      indices[n++]=i;
+      projX[i]=left+(x+.5)*step;projY[i]=top+(y+.5)*step;
+    }
+  }
+  rows[height]=n;
+  const row=y=>min(height,max(0,floor((y-top)/step)));
+  return {projX,projY,activeTexels:indices.subarray(0,n),
+    between:(a,b)=>indices.subarray(rows[row(a)],rows[min(height,row(b)+1)])};
+}
+
 // Rasterize the rest texture once onto the same UVs sampled by Room 3.
 // Projection coords are only a source for the natural markings.
 function unwrap(mesh,skin,detail,layer,width,height){
@@ -187,27 +208,28 @@ function unwrap(mesh,skin,detail,layer,width,height){
   raster(grid,width,height,pos,source,indices,width,height);
   const side=skin.canvas.width,raw=skin.getImageData(0,0,side,side).data;
   const atlas=layer(width,height),image=atlas.createImageData(width,height),p=image.data;
-  const cheek=new Uint8ClampedArray(detail.buffer),locked=new Uint8Array(n);
+  const cheek=new Uint8ClampedArray(detail.buffer),locked=new Uint8Array(n),paintable=new Uint8Array(n);
   for(let i=0;i<n;i++){
     const kind=Math.round(grid.depth[i]);
     if(kind<28)continue;
+    paintable[i]=1;
     const u=grid.projX[i],v=grid.projY[i],head=kind>=32;
     const w=head?768:side,h=head?512:side,tex=head?cheek:raw;
     const j=4*(min(w-1,max(0,floor(u*w)))+w*min(h-1,max(0,floor(v*h))));
     const x=i%width,y=floor(i/width);
-    const belly=kind===29&&x>506&&y<637;
-    const light=belly?.84+.10*Math.cos((y-320)/95)+.035*Math.sin(y*.054+x*.02):1;
+    const belly=kind===29&&x>width*.68;
+    const light=belly?.84+.10*Math.cos((y-height*.47)/(height*.13))+.035*Math.sin(y*.054+x*.02):1;
     for(let c=0;c<3;c++)p[4*i+c]=belly?[231,211,165][c]*light:tex[j+c];
     p[4*i+3]=255;
     if(!head)continue;
-    const d=(y+.5-22)/264*514;
-    const height=grid.jaw[i];
-    const mouth=kind===32&&d<130&&Math.abs(height+41+13*(1-Math.exp(-d/25))+.137*d)<4;
+    const d=((y+.5)*768/height-12)/166*514;
+    const jawHeight=grid.jaw[i];
+    const mouth=kind===32&&d<130&&Math.abs(jawHeight+41+13*(1-Math.exp(-d/25))+.137*d)<4;
     if(kind>=33||mouth||((u-.795)/.062)**2+((v-.641)/.061)**2<1)locked[i]=1;
     if(mouth)for(let c=0;c<3;c++)p[i*4+c]*=.32;
   }
   atlas.putImageData(image,0,0);
-  return {skin:atlas,locked};
+  return {skin:atlas,locked,paintable};
 }
 export function sharkMask(width,height){
   // Follow the actual five curved slits, lens and lip in the mirrored side chart.
@@ -268,7 +290,7 @@ out vec4 color;
 void main(){
   vec3 natural=texture(skin,uv).rgb;
   vec4 stroke=texture(ink,uv);
-  vec3 base=mix(natural,stroke.rgb*(.63+.65*dot(natural,vec3(.25,.59,.16))),stroke.a*.91);
+  vec3 base=mix(natural,stroke.rgb,stroke.a);
   if(scale>0.){
     vec3 p=vec3(point.xy,point.z*scale);
     vec3 n=normalize(cross(dFdy(p),dFdx(p)));
@@ -341,7 +363,7 @@ export function viewport(canvas,edit=false){
     }
     if(!hero){active=null;return gl?render(null,w,h):ctx.clearRect(0,0,w,h);}
     const {mesh,uv,id,width,height,revision}=hero;
-    if(!edit||active!==hero||active?.key!==JSON.stringify(values)){
+    if(!edit||active!==hero||(id!=='turtle'&&active?.key!==JSON.stringify(values))){
       points??=new Float32Array(mesh.base.length);
       if(points.length!==mesh.base.length)points=new Float32Array(mesh.base.length);
       if(edit&&id==='turtle'){
@@ -365,8 +387,7 @@ export function viewport(canvas,edit=false){
       const work=document.createElement('canvas');work.width=width;work.height=height;
       const c=work.getContext('2d',{willReadFrequently:true});
       c.drawImage(skin.canvas,0,0,width,height);
-      c.globalAlpha=.91;c.drawImage(ink.canvas,0,0);
-      c.globalCompositeOperation='multiply';c.globalAlpha=.32;c.drawImage(skin.canvas,0,0,width,height);
+      c.drawImage(ink.canvas,0,0);
       colors=new Uint32Array(c.getImageData(0,0,width,height).data.buffer);
       version=revision;object=hero;
     }
@@ -385,5 +406,6 @@ export function viewport(canvas,edit=false){
     return touch.map[floor(y*h)*w+floor(x*w)]>=0;
   }
   return {draw,hit,gpu:!!gl,side:()=>side*canvas.clientWidth/w,
-    surface:()=>projection??=paintSurface(active,points,canvas.clientWidth/w)};
+    surface:()=>projection??=active.paintable?chartSurface(active,w,h,canvas.clientWidth/w):
+      paintSurface(active,points,canvas.clientWidth/w)};
 }

@@ -1,96 +1,72 @@
-// Repeat a colour-tinted tile in UV space. Brush strokes and fills sample
-// the same coordinates, even across separate touches and shape changes.
-export const textures=['Solid','Scales','Circuit','Flannel','Fur','Spots','Tiger','Bubbles','Stars'];
-export function tile(name,colour){
-  const canvas=document.createElement('canvas');
-  canvas.width=canvas.height=192;
-  const c=canvas.getContext('2d');
-  let seed=4623;
-  const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
-  const light='#fff4cb',dark='#101735';
-  const line=(coords,ink,width)=>{
-    c.strokeStyle=ink;c.lineWidth=width;c.beginPath();
-    for(let i=0;i<coords.length;i+=2)c.lineTo(coords[i],coords[i+1]);
-    c.stroke();
-  };
-  const dot=(x,y,r,ink)=>{
-    c.fillStyle=ink;c.beginPath();c.arc(x,y,r,0,2*Math.PI);c.fill();
-  };
-  c.fillStyle=colour;c.fillRect(0,0,192,192);
-  if(name==='Scales'){
-    for(let j=0;j<6;j++)for(let i=0;i<4;i++){
-      const x=48*i+j%2*24,y=32*j;
-      for(const dx of [0,192])for(const dy of [0,192]){
-        c.beginPath();
-        for(let k=0;k<6;k++){
-          const a=k*Math.PI/3;
-          c.lineTo(x+dx+24*Math.sin(a)*1.15,y+dy+21.33*Math.cos(a));
-        }
-        c.closePath();c.strokeStyle=light;c.lineWidth=4;c.stroke();
-        c.fillStyle=dark+'55';c.fill();
-        line([x+dx-17,y+dy-6,x+dx,y+dy-14,x+dx+17,y+dy-6],light+'88',3);
-      }
-    }
-  }else if(name==='Circuit'){
-    c.fillStyle=dark+'90';c.fillRect(0,0,192,192);
-    for(let i=0;i<8;i++){
-      const x=8+i*24,y=18+(i*71)%132;
-      line([x,0,x,y,x+13,y+13,x+13,192],colour,5);
-      line([x+11,0,x+11,y-13],light,2);
-      dot(x+11,y-13,5,light);dot(x+11,y-13,2,dark);
-      dot(x+13,y+18,6,colour);dot(x+13,y+18,3,light);
-    }
-  }else if(name==='Flannel'){
-    for(let i=0;i<2;i++){
-      for(const x of [0,96]){
-        c.fillStyle=dark+'83';c.fillRect(x+7,0,43,192);
-        c.fillStyle=dark+'ca';c.fillRect(x+15,0,5,192);
-        c.fillStyle=light+'cc';c.fillRect(x+68,0,3,192);c.fillRect(x+76,0,2,192);
-      }
-      c.translate(192,0);c.rotate(Math.PI/2);
-    }
-    for(let i=-192;i<192;i+=4)line([i,0,i+192,192],'#ffffff33',1);
-  }else if(name==='Fur'){
-    for(let i=0;i<2200;i++){
-      const x=rand()*192,y=rand()*192,d=10+rand()*28,k=8*Math.sin(x*Math.PI/48)+rand()*6;
-      const ink=rand()<.45?light+'64':dark+'6a';
-      for(const a of [x,x-192,x+192])for(const b of [y,y-192])
-        line([a,b,a+k,b+d*.57,a+k*.65,b+d],ink,1.6);
-    }
-  }else if(name==='Tiger'){
-    c.fillStyle=dark;
-    for(let i=0;i<6;i++){
-      const x=i*32+14;
-      c.beginPath();c.moveTo(x-9,0);c.bezierCurveTo(x-6,54,x+28,44,x-3,140);
-      c.bezierCurveTo(x+9,75,x+28,83,x+9,0);c.fill();
-      c.beginPath();c.moveTo(x-9,192);c.quadraticCurveTo(x-4,97,x+27,112);
-      c.quadraticCurveTo(x+5,131,x+9,192);c.fill();
-    }
-  }else if(name!=='Solid'){
-    for(let j=0;j<4;j++)for(let i=0;i<4;i++){
-      const x=20+48*i+(j%2)*8,y=24+48*j,r=8+rand()*10;
-      if(name==='Stars'){
-        c.beginPath();
-        for(let k=0;k<10;k++){
-          const a=k*Math.PI/5,s=k%2?r*.45:r;
-          c.lineTo(x+s*Math.sin(a),y-s*Math.cos(a));
-        }
-        c.fillStyle=light;c.fill();dot(x-14,y+17,2,dark);
-      }else if(name==='Bubbles'){
-        dot(x,y,r,'#ffffffaa');dot(x,y,r-2,colour);
-        dot(x,y,r-2,'#083a7160');dot(x-r*.36,y-r*.4,r*.22,'#ffffffef');
-      }else{
-        dot(x,y,r,dark);dot(x,y,r*.66,light);dot(x-15,y+16,3,dark);
-      }
-    }
-  }
-  return canvas;
+// Native swatches sample the original artwork, clear of eyes and gills.
+// On their own species they restore the original UVs, including the exact
+// spot placement. On another animal they repeat the sampled material.
+const surfaces=[
+  {label:'Turtle',title:'Turtle scales',native:'turtle',rect:[1102,430,163,109],size:190},
+  {label:'Shell',title:'Turtle shell',source:'turtle',rect:[548,614,440,491],size:400},
+  {label:'Shark',title:'Whale shark spots',native:'shark',rect:[1000,338,472,113],size:382},
+  {label:'Manta',title:'Manta ray skin',native:'ray',rect:[336,401,266,174],size:298}
+];
+for(const [i,label] of ['Circuit','Flannel','Fur','Tiger','Bubbles','Stars'].entries()){
+  const size=[340,326,382,426,390,408][i];
+  surfaces.push({label,title:label,source:'materials',rect:[i%3*512+4,Math.floor(i/3)*512+4,504,504],size});
 }
-export function texturePixels(name,colour,width,height){
-  if(name==='Solid')return null;
-  const canvas=document.createElement('canvas');
-  canvas.width=width;canvas.height=height;
-  const c=canvas.getContext('2d'),pattern=c.createPattern(tile(name,colour),'repeat');
-  c.scale(.75,.75);c.fillStyle=pattern;c.fillRect(0,0,width*2,height*2);
-  return c.getImageData(0,0,width,height).data;
+const sheets=new Map();
+export function loadSheet(id){
+  if(!sheets.has(id)){
+    const image=new Image();
+    image.src=new URL('./'+id+'.webp',import.meta.url);
+    sheets.set(id,image.decode().then(()=>image).catch(error=>{sheets.delete(id);throw error;}));
+  }
+  return sheets.get(id);
+}
+
+function canvas(w,h){
+  const c=document.createElement('canvas');
+  c.width=w;c.height=h;
+  return c;
+}
+export async function loadTextures(){
+  return Promise.all(surfaces.map(async spec=>{
+    const source=await loadSheet(spec.native??spec.source);
+    const [x,y,w,h]=spec.rect;
+    const sample=canvas(w,h);
+    sample.getContext('2d').drawImage(source,x,y,w,h,0,0,w,h);
+    return {...spec,sample};
+  }));
+}
+
+// Mirror the four edges of the sample. The repeat is anchored to the
+// animal, so separate brush strokes and fills line up exactly.
+let cached;
+export function texturePixels(material,{width,height,id}){
+  if(!material||material.native===id)return null;
+  if(cached?.material===material&&cached.id===id)return cached.pixels;
+  const {sample,size}=material;
+  const w=Math.round(size*(id==='ray'?1.24:1)),h=Math.round(w*sample.height/sample.width);
+  const strip=canvas(2*w,2*h),tile=strip.getContext('2d');
+  tile.imageSmoothingQuality='high';
+  for(const signX of [1,-1])for(const signY of [1,-1]){
+    tile.setTransform(signX,0,0,signY,signX<0?2*w:0,signY<0?2*h:0);
+    tile.drawImage(sample,0,0,w,h);
+  }
+  const ctx=canvas(width,height).getContext('2d');
+  ctx.fillStyle=ctx.createPattern(strip,'repeat');
+  ctx.translate(-Math.round(.31*w),-Math.round(.18*h));
+  ctx.fillRect(0,0,width+w,height+h);
+  const pixels=ctx.getImageData(0,0,width,height).data;
+  cached={material,id,pixels};
+  return pixels;
+}
+
+export function fillPaint(pixels,locked,rgb,pattern,restore){
+  if(restore){pixels.fill(0);return;}
+  if(pattern)pixels.set(pattern);
+  for(let j=0;j<pixels.length;j+=4){
+    if(locked?.[j/4]){pixels[j+3]=0;continue;}
+    if(!pattern){
+      pixels[j]=rgb[0];pixels[j+1]=rgb[1];pixels[j+2]=rgb[2];
+    }
+    pixels[j+3]=255;
+  }
 }

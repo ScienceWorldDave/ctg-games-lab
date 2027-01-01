@@ -1,4 +1,4 @@
-import {tile,textures,texturePixels} from './textures.js';
+import {loadSheet,loadTextures,texturePixels,fillPaint} from './textures.js';
 import {brushDiameter,brushPreview,defaultHardness,paintSegment} from '../dist/kiosk-brush.js';
 import {heroes,createHero} from './model.js';
 import {duration,prepare,viewport,front,rotateView,blendView} from './scene.js';
@@ -7,7 +7,7 @@ const $=id=>document.getElementById(id),body=document.body;
 const params=new URLSearchParams(location.search);
 const display=params.get('role')==='projector',installed=params.has('kiosk');
 const room=params.get('channel')||'local';
-const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('pelagia-heroes-v2:'+room):null;
+const bus=typeof BroadcastChannel==='function'?new BroadcastChannel('pelagia-heroes-v3:'+room):null;
 const viewer=viewport($('swim')),editor=display?null:viewport($('paint'),true);
 const types={ray:'Mobula birostris',turtle:'Chelonia mydas',shark:'Rhincodon typus'};
 const palette={'Coral':'#ed584d','Orange':'#ff8c36','Sunshine':'#ffd54b','Lime':'#9cdc55',
@@ -15,7 +15,7 @@ const palette={'Coral':'#ed584d','Orange':'#ff8c36','Sunshine':'#ffd54b','Lime':
   'Pink':'#f076bf','White':'#f8f9ec','Ink':'#202436'};
 const preview=!installed&&!display&&typeof BroadcastChannel==='function'
   ?new BroadcastChannel('pelagia-hero-preview:'+room):null;
-let texture='Solid',view=front,projectionView=front,drag=null,submitting=false;
+let texture=null,view=front,projectionView=front,drag=null,submitting=false;
 let image,strength,projectorSeen=0,lastRevision=-1;
 let hero,style,started,departure,waiting=0,lastTouch=Date.now(),activePointer;
 let mode='brush',colour=palette.Coral,trace,previous,dirty=false,update=false;
@@ -27,11 +27,7 @@ function notify(message){
 }
 async function asset(id){
   if(!assets.has(id)){
-    const image=new Image();
-    image.src=new URL('./'+id+'.webp',import.meta.url);
-    const face=id==='turtle'?new Image():null;
-    if(face)face.src=new URL('./cheek.webp',import.meta.url);
-    assets.set(id,Promise.all([image.decode(),face?.decode()]).then(()=>
+    assets.set(id,Promise.all([loadSheet(id),id==='turtle'?loadSheet('cheek'):null]).then(([image,face])=>
       prepare(id,createHero(id,!viewer.gpu),image,face)));
   }
   return assets.get(id);
@@ -96,19 +92,25 @@ function tool(name){
   mode=name;
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
   $('cursor').hidden=true;
-  $('hint').textContent=mode==='fill'?'Tap your hero to colour the whole animal.':
-    mode==='erase'?'Rub over the paint to uncover the original markings.':'Draw on your hero to add colour.';
+  $('hint').textContent=mode==='fill'?'Tap your hero to fill the whole animal.':
+    mode==='erase'?'Rub over the paint to uncover the original markings.':'Choose a colour or texture, then paint.';
 }
-function select(button){
-  colour=button.style.getPropertyValue('--color');
-  for(const other of $('colors').children)other.setAttribute('aria-pressed',String(other===button));
+function select(button,material=null){
+  texture=material;
+  if(!texture)colour=button.style.getPropertyValue('--color');
+  for(const other of document.querySelectorAll('#colors button,#textures button'))
+    other.setAttribute('aria-pressed',String(other===button));
   if(mode==='erase')tool('brush');
-  for(const b of $('textures').children)b.replaceChildren(tile(b.title,colour),b.title);
 }
-function pattern(name){
-  texture=name;
-  for(const b of $('textures').children)b.setAttribute('aria-pressed',String(b.title===name));
-  if(mode==='erase')tool('brush');
+async function preparePalette(){
+  for(const material of await loadTextures()){
+    const b=document.createElement('button');
+    b.title=material.title;b.setAttribute('aria-label',material.title);
+    b.setAttribute('aria-pressed','false');
+    b.append(material.sample,material.label);
+    b.onclick=()=>select(b,material);
+    $('textures').append(b);
+  }
 }
 function progress(input){
   input.style.setProperty('--progress',100*(input.value-input.min)/(input.max-input.min)+'%');
@@ -125,7 +127,8 @@ async function choose(spec){
   hero.ink.clearRect(0,0,hero.width,hero.height);hero.revision++;
   lastRevision=-1;
   $('name').textContent=spec.name.toLowerCase();
-  $('angle').textContent=spec.id==='shark'?'Side view · both sides':spec.id==='turtle'?'UV map · shell, belly, head & flippers':'Top view';
+  $('angle').textContent=spec.id==='shark'?'Side view · both sides':spec.id==='turtle'?'UV map · body & belly':'Top view';
+  $('belly-label').hidden=spec.id!=='turtle';
   $('sliders').replaceChildren();
   for(const {label,key,min,max,metres} of spec.controls){
     const el=document.createElement('label');
@@ -140,7 +143,6 @@ async function choose(spec){
     };
     $('sliders').append(el);input.oninput();
   }
-  pattern('Solid');
   tool('brush');select($('colors').firstElementChild);
   show('paint');changed();editor.draw(hero,style);send();
 }
@@ -187,10 +189,7 @@ function init(){
     view=front;drag=null;
     for(const el of $('sliders').querySelectorAll('input')){el.value=el.defaultValue;el.oninput();}
   };
-  for(const name of textures){
-    const b=document.createElement('button');b.title=name;b.setAttribute('aria-label',name);
-    b.onclick=()=>pattern(name);$('textures').append(b);
-  }
+  preparePalette().catch(()=>notify('Textures could not load. You can still paint with colours.'));
   $('release').onclick=async()=>{
     if(!hero||departure||submitting)return;
     finish();drag=null;submitting=true;$('studio').inert=true;
@@ -259,33 +258,34 @@ function cursor(e,d){
   const c=$('cursor'),r=$('paint').getBoundingClientRect();
   c.hidden=mode==='fill';
   Object.assign(c.style,{left:e.clientX-r.left+'px',top:e.clientY-r.top+'px',
-    width:d+'px',height:d+'px',background:brushPreview(mode==='erase'?'#ffffff':colour,defaultHardness)});
+    width:d+'px',height:d+'px',background:texture&&mode!=='erase'?'transparent':brushPreview(mode==='erase'?'#ffffff':colour,defaultHardness)});
 }
 function stroke(e){
   const rect=$('paint').getBoundingClientRect(),d=diameter();
   cursor(e,d);
   const b=[e.clientX-rect.left,e.clientY-rect.top];
-  if(!editor.hit(b[0]/rect.width,b[1]/rect.height)){previous=null;return;}
+  // Only the bucket requires a hit at the pointer. The brush and eraser
+  // intersect the full swept circle with the paintable mesh below.
+  if(mode==='fill'&&!editor.hit(b[0]/rect.width,b[1]/rect.height))return;
   if(!trace){
     const rgb=[1,3,5].map(i=>parseInt(colour.slice(i,i+2),16));
-    strength.fill(0);
-    const pattern=mode==='erase'?null:texturePixels(texture,colour,hero.width,hero.height);
-    trace={mode,texture:pattern,erase:mode==='erase',before:image.data.slice(),strength,rgb,hardness:defaultHardness};
+    const erase=mode==='erase'||texture?.native===hero.id;
+    const pattern=erase?null:texturePixels(texture,hero);
     if(mode==='fill'){
-      const pixels=image.data;
-      for(let i=0;i<pixels.length;i+=4){
-        if(hero.locked?.[i/4])continue;
-        for(let c=0;c<3;c++)pixels[i+c]=pattern?pattern[i+c]:rgb[c];
-        pixels[i+3]=255;
-      }
+      trace={mode};
+      fillPaint(image.data,hero.locked,rgb,pattern,erase);
       showPaint();return;
     }
+    strength.fill(0);
+    trace={mode,texture:pattern,erase,before:image.data.slice(),strength,rgb,hardness:defaultHardness};
   }
   if(trace.mode==='fill')return;
   const surface=editor.surface();
   surface.diameter=d;
   if(hero.locked&&!surface.visible)surface.visible=hero.locked.map(x=>1-x);
-  if(paintSegment(surface,trace,image.data,previous||b,b))showPaint();
+  const a=previous||b;
+  const activeTexels=surface.between?.(Math.min(a[1],b[1])-d/2,Math.max(a[1],b[1])+d/2)??surface.activeTexels;
+  if(paintSegment({...surface,activeTexels},trace,image.data,a,b))showPaint();
   previous=b;
 }
 
